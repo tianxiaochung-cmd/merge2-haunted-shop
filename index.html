@@ -2,45 +2,50 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>🎃 Merge-2 Haunted Shop</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Merge-2 Haunted Shop</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <div id="app">
 
-  <!-- ── header ─────────────────────────────────────────── -->
+  <!-- header -->
   <div id="header">
-    <div id="game-title">🎃 Haunted Shop</div>
-    <div id="coins-display">
-      <span>🪙</span><span id="coin-count">0</span>
+    <div id="game-title"><img src="vendor/assets/spooky-bits/Spooky-Bits-16x16/singles/1x/pumpkins/pumpkin_grin.png" class="sprite" alt="">Haunted Shop</div>
+    <div id="header-right">
+      <span id="decree-badge" style="display:none"></span>
+      <div id="coins-display" aria-label="金币"><img class="ui-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_circle.png" alt=""><span id="coin-count">0</span></div>
+      <label id="mute-control" title="静音">
+        <input type="checkbox" id="audio-muted">静音
+      </label>
     </div>
   </div>
 
-  <!-- ── ghost customers ────────────────────────────────── -->
-  <div id="ghost-container">
-    <!-- filled by JS renderGhosts() -->
-  </div>
+  <!-- ghost customers -->
+  <div id="ghost-container"></div>
 
-  <!-- ── 3-D canvas ─────────────────────────────────────── -->
+  <!-- 3-D canvas + overlays -->
   <div id="canvas-wrapper">
-    <!-- Three.js renderer injected here -->
+    <!-- Three.js canvas injected here -->
+    <div id="imp-container"></div>
+    <div id="raid-banner" role="status">夜袭来临！捣蛋鬼要来了！</div>
+    <button type="button" id="btn-reset-view" title="重置视角" aria-label="重置视角">
+      <img src="vendor/assets/kenney-ui/Extra/Default/icon_repeat_dark.png" alt="">
+    </button>
   </div>
 
-  <!-- ── shop panel ─────────────────────────────────────── -->
-  <div id="shop-panel">
-    <!-- filled by JS renderShopUI() -->
-  </div>
+  <!-- shop panel -->
+  <div id="shop-panel"></div>
 
-  <!-- ── tray ───────────────────────────────────────────── -->
+  <!-- tray -->
   <div id="tray">
     <div class="tray-slot">
       <div class="tray-label">放这个</div>
       <div class="tray-item current" id="tray-current"></div>
     </div>
-    <div class="tray-arrow">→</div>
+    <img class="tray-arrow" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e_small.png" alt="">
     <div class="tray-slot">
       <div class="tray-label">下一个</div>
       <div class="tray-item next" id="tray-next"></div>
@@ -49,13 +54,22 @@
 
 </div><!-- #app -->
 
-<!-- ── toasts ─────────────────────────────────────────────── -->
-<div id="toast-container"></div>
+<!-- toasts -->
+<div id="toast-container" role="status"></div>
 
-<!-- ── offline earnings modal ─────────────────────────────── -->
+<!-- decree modal -->
+<div id="decree-overlay">
+  <div id="decree-modal" role="dialog" aria-modal="true" aria-labelledby="decree-title">
+    <h2 id="decree-title">领主法令</h2>
+    <p>选择本局加成（本局有效）：</p>
+    <div id="decree-cards"></div>
+  </div>
+</div>
+
+<!-- offline earnings modal -->
 <div id="offline-overlay">
   <div id="offline-modal">
-    <div id="offline-icon">🏪</div>
+    <img class="sprite" id="offline-icon" alt="">
     <h2>欢迎回来！</h2>
     <p id="offline-time"></p>
     <p id="offline-earned"></p>
@@ -63,18 +77,19 @@
   </div>
 </div>
 
-<!-- ── game-over modal ────────────────────────────────────── -->
+<!-- game-over modal -->
 <div id="overlay">
   <div id="modal">
-    <h2 id="modal-title">👻 游戏结束</h2>
+    <h2 id="modal-title">游戏结束</h2>
     <p  id="modal-body">棋盘满了，没有可合成的对子！</p>
     <div style="display:flex;gap:10px;justify-content:center">
-      <button class="btn btn-primary" id="btn-restart">🔄 再玩一次</button>
+      <button class="btn btn-primary" id="btn-restart">再玩一次</button>
     </div>
   </div>
 </div>
 
 <script src="vendor/three.min.js"></script>
+<script src="vendor/assets/webgl-data.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

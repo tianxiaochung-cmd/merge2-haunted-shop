@@ -22,15 +22,16 @@ You run a haunted shop. Place items on a 6×6 3-D board, merge two identical ite
 | Place an item | Tap any empty board cell |
 | Merge | Tap one item, then tap another of the same tier |
 | Serve a ghost | Tap an item on the board, then tap a ghost customer card |
-| Shelve an item | Select an item, then press **📦 上架选中** |
-| Collect shelf earnings | Press **💰 收钱** |
-| Buy an item | Press **🛒 买货** (costs coins) |
-| Unlock a locked cell | Press **🔓 解锁格** (starts at 50 coins, doubles each time) |
-| Expand shelf | Press **➕ 扩货架** (starts at 100 coins, doubles each time) |
-| Restart | Use the **🔄 再玩一次** button on the game-over screen |
+| Shelve an item | Select an item, then press **上架** |
+| Collect shelf earnings | Press **收钱** |
+| Buy an item | Press **买货** (costs coins) |
+| Unlock a locked cell | Press **解锁** (starts at 50 coins before decree discounts) |
+| Expand shelf | Press **扩货架** (starts at 100 coins before decree discounts) |
+| Restart | Use the **再玩一次** button on the game-over screen |
 
 **Tips:**
-- Ghost customers only ask for tier 1–4 items — good early merge targets.
+- Regular ghosts ask for tiers 1–4. VIPs ask for tiers 3–5, pay 2.5×, and leave after 45 seconds.
+- Pick a decree for a shop bonus. During a night raid, use board items to repel the imps before they reach the shop.
 - Shelved items earn coins every minute, even when the tab is closed (up to 8 hours offline).
 - Locked cells (dark tiles, bottom-right area) can be unlocked with coins.
 - Two tier-8 Golden Jack-o'-lanterns cannot merge further — they're the top tier.
@@ -50,7 +51,7 @@ python3 -m http.server 8080
 ```
 
 **Option B — double-click:**  
-Open `index.html` directly in Chrome or Safari. Everything loads from local files (`vendor/three.min.js`), no internet required.
+Open `index.html` directly in Chrome or Safari. The engine, textures, and audio are bundled locally in `vendor/`.
 
 ---
 
@@ -60,6 +61,7 @@ Open `index.html` directly in Chrome or Safari. Everything loads from local file
 - Vanilla JS, no framework, no build step
 - `localStorage` for save/load and offline earnings
 - CSS flex layout, works on mobile and desktop
+- [Asset credits and licenses](ASSETS-CREDITS.md)
 
 ---
 

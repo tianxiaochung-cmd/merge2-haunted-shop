@@ -1,0 +1,42 @@
+# 素材署名 / Asset Credits
+
+运行时只读取本地文件。下表的链接仅供查证，不参与游戏加载。
+`vendor/assets/` 下的素材按表中的来源和许可归属。受限素材包仅保留游戏运行或重建所需文件及许可。
+
+| 本地目录 / 文件 | 来源及作者 | 许可证 | 游戏内用途 |
+| --- | --- | --- | --- |
+| `kenney-ui/` | [Kenney UI Pack](https://kenney.nl/assets/ui-pack)，Kenney Vleugels（Kenney） | CC0 1.0 | `PNG/Default/` 的三种按钮/边框、静音复选框、硬币圆形、箭头、法令星形/轮廓图标；`Extra/Default/icon_repeat_dark.png` 重置视角；`Font/Kenney Future.ttf` 标题 |
+| `kenney-particles/` | [Kenney Particle Pack](https://kenney.nl/assets/particle-pack)，Kenney Vleugels；滤镜模板贡献者见包内 `LICENSE.txt` | CC0 1.0 | `spark_04.png` 合成、普通服务和击退；`star_04.png` 贵宾服务；`flare_01.png` 夜袭警报及贵宾光晕；`light_01.png` 飞币 |
+| `kenney-audio/rpg/` | [Kenney RPG Audio](https://kenney.nl/assets/rpg-audio)，Kenney Vleugels；包内 `license.txt` | CC0 1.0 | `handleCoins.ogg` 金币，`metalClick.ogg` 交单，`creak2.ogg` 夜袭警报，`metalLatch.ogg` 攻击 |
+| `kenney-audio/ui-sfx/` | [Kenney 音频素材目录](https://kenney.nl/assets/category:Audio)，Kenney Vleugels | CC0 1.0 | `click1.wav` 界面点击，`switch8.wav` 合成 |
+| `polyhaven/black_painted_planks/` | [Black Painted Planks](https://polyhaven.com/a/black_painted_planks)，Dimitrios Savva | CC0 1.0 | 木地板：`diff`、`nor_gl`、`rough` |
+| `polyhaven/broken_brick_wall/` | [Broken Brick Wall](https://polyhaven.com/a/broken_brick_wall)，Amal Kumar | CC0 1.0 | 砖墙：`diff`、`nor_gl`、`rough` |
+| `polyhaven/moonlit_golf/moonlit_golf_2k.hdr` | [Moonlit Golf](https://polyhaven.com/a/moonlit_golf)，Greg Zaal | CC0 1.0 | HDR 夜空、Three.js 环境光 |
+| `spooky-bits/Spooky-Bits-16x16/` | [Spooky Bits](https://leckie1989.itch.io/spooky-bits-free-16x16-halloween-pixel-pack)，Leckie Pixel Studio（leckie1989） | CC0 1.0，见 `LICENCE.txt` | 八级物品、标题南瓜；原图与改图对应见下表 |
+| `garebear/halloween-pack/` | [Halloween Asset & Audio SFX Pack (FREE)](https://garebearproductionz.itch.io/halloween-asset-audio-sfx-pack-free)，GareBearProductionz 发布，包内署名 TizWildin Entertainment | 包内 `LICENSE.txt` 的自定义许可：可商用、修改及随成品发行，不得作为独立素材包、素材库或训练数据集再分发，也不得冒称原创 | `sprites/1x/ghost_float_0..3.png` 用于普通/VIP 顾客；`sprites/1x/bat_0..1.png` 重配红色作为夜袭小鬼 |
+| `garebear/halloween-pack/audio/music/haunted_hollow_full_song.ogg` | 同一 itch.io 页面单独提供的《Haunted Hollow》完整版，TizWildin Entertainment / GareBearProductionz | 同页发布的素材使用条款；不是 CC0，不单独再分发 | 本地循环背景音乐 |
+| `willosuna/LICENSE.txt` | [Pixel Halloween Pack Lite](https://willosuna.itch.io/pixel-halloween-pack-lite)，Willosuna | 包内 `LICENSE.txt` 的自定义许可：个人及商用项目免版税，可修改；不得将图像本身作为素材包、素材库或合集再分发 | 本版未引用，只保留许可记录 |
+| `fallback/crown.svg` | 本项目原创 | 本项目文件；不涉及第三方授权 | 贵宾王冠装饰；同目录其余旧 SVG 不再被游戏引用 |
+
+[CC0 1.0 全文](https://creativecommons.org/publicdomain/zero/1.0/)；
+[Poly Haven 许可说明](https://polyhaven.com/license)。
+现有 Three.js 引擎（运行时 r148，另有未引用的 r160 模块）由 Three.js Authors 开发，MIT，见 [许可证](vendor/THREE-LICENSE.txt)。
+
+## 八级像素图
+
+全部原图位于 Spooky Bits 的 `singles/1x/`。没有同名成品的等级按原 PNG 组合或调色，不使用 SVG 兜底。
+
+| 等级 | 物品 | Spooky Bits 原图与改动 |
+| --- | --- | --- |
+| 1 | 蜡烛 | `props/candle.png` 原图 |
+| 2 | 南瓜 | `pumpkins/pumpkin_grin.png` 原图 |
+| 3 | 蝙蝠糖 | `creatures/bat.png` 调色 + `candy/candy_wrap.png` |
+| 4 | 幽灵饼干 | `ghosts/ghost_shy.png` 调成饼干色 |
+| 5 | 女巫药水 | `props/spooky_potion.png` 原图 |
+| 6 | 闹鬼灯笼 | `props/cauldron.png` + `props/candle.png`，重配幽绿火光 |
+| 7 | 骷髅蛋糕 | `creatures/skull.png` + 调色的 `candy/chocolate.png` 蛋糕底 |
+| 8 | 金南瓜 | `pumpkins/pumpkin_wink.png` 调成金色 |
+
+仓库根目录运行 `node vendor/tools/build-assets.cjs`（需要 Node.js、FFmpeg 和 OpenEXR 的 `exrmaketiled`），
+即可更新 `vendor/assets/webgl-data.js`。浏览器运行游戏无需生成工具。
+公开发布时保留游戏实际使用的素材及署名，不要把受限原 ZIP 或未用文件作为可独立获取的素材库发布。
