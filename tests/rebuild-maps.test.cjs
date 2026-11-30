@@ -16,10 +16,20 @@ test('opening waves raise pressure without inflating the Boss or rewards',()=>{
   assert.equal(TD.wavePlan(1,4).flat().length,8);
   assert.equal(TD.wavePlan(5,4).flat().filter(kind=>kind==='boss').length,1);
   const imp=TD.enemy('imp',1,1),boss=TD.enemy('boss',5,4);
-  assert.deepEqual([imp.hp,+imp.speed.toFixed(2),imp.coins],[24,1.21,4]);
+  assert.deepEqual([imp.hp,+imp.speed.toFixed(2),imp.coins],[31,1.21,4]);
   assert.deepEqual([boss.hp,boss.speed,boss.coins],[800,.5,200]);
-  assert.equal(TD.waveReward(5,20,false),47);
-  assert.equal(TD.waveReward(5,20,true),53);
+  assert.equal(TD.enemy('flying',2,1).hp,48);
+  assert.equal(TD.enemy('heavy',3,1).hp,107);
+  assert.equal(TD.enemy('imp',1,4).hp,59);
+  assert.equal(TD.enemy('heavy',5,4).hp,175);
+});
+
+test('leaking a wave cannot farm a completion bonus or timed objective progress',()=>{
+  assert.deepEqual(Array.from([0,2,3,5],kills=>{
+    const {reward,qualified}=TD.waveSettlement(kills,5,kills*4,false);
+    return [reward,qualified];
+  }),[[0,false],[10,false],[37,true],[47,true]]);
+  assert.equal(TD.waveSettlement(5,5,20,true).reward,53);
 });
 
 test('only configured levels use a deadline; final rush intensifies and backs off after extra time',()=>{
@@ -84,14 +94,18 @@ test('legacy pieces migrate by relative position without displacing direct match
   assert.equal(JSON.stringify(legacy),input);
 });
 
-test('offering recipes keep the specified odds, losses and reward caps',()=>{
-  assert.equal(TD.offeringRecipe(1,5),null);
-  for(const [tier,chance,hp] of [[2,.95,1],[3,.95,1],[4,.90,1],[5,.90,2],[6,.85,2],[8,.85,2]]){
-    const recipe=TD.offeringRecipe(tier,20);
-    assert.deepEqual([recipe.chance,recipe.hp,recipe.coins,recipe.energy],[chance,hp,25,25]);
+test('offering rewards increase with the value of the two towers and old charge is preserved',()=>{
+  assert.equal(TD.offeringRecipe(1),null);
+  for(const [tier,chance,hp,coins,energy] of [[2,.95,1,14,20],[3,.95,1,28,25],[4,.90,2,52,30],
+    [5,.90,2,90,35],[6,.85,3,125,40],[7,.85,3,150,45],[8,.85,4,180,50]]){
+    const recipe=TD.offeringRecipe(tier);
+    assert.deepEqual([recipe.chance,recipe.hp,recipe.coins,recipe.energy],[chance,hp,coins,energy]);
     assert.equal(TD.craftOffering(recipe,()=>chance-.0001),true);
     assert.equal(TD.craftOffering(recipe,()=>chance),false);
   }
+  assert.equal(TD.vitals({heroEnergy:25}).energy,25);
+  assert.equal(TD.vitals({heroEnergy:45}).energy,45);
+  assert.equal(TD.vitals({heroEnergy:999}).energy,0);
 });
 
 test('eight hit cues are short and simultaneous fire cannot stack unbounded',()=>{

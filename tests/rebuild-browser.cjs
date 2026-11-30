@@ -55,6 +55,7 @@ async function waitDialogClosed(p,selector){
 }
 async function mergePair(p){
   await waitDialogClosed(p,'#challenge-overlay');
+  await p.locator('#map-veil').waitFor({state:'hidden'});
   await p.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.04);
   const items=await p.evaluate(()=>boardPieces().filter(x=>x.tier===1).slice(0,2));
   assert.equal(items.length,2);
@@ -150,9 +151,23 @@ async function mergePair(p){
       tickRaid(.05);
       const max=raidImps.find(imp=>imp.kind==='boss')?.hp;
       for(let i=0;i<800&&raid;i++)tickRaid(.05);
-      return {max,won:!raid&&endlessWaveCleared,tools:Object.values(shopState.inventory).reduce((a,b)=>a+b,0)-before};
+      return {max,won:!raid&&endlessWaveCleared,tools:Object.values(shopState.inventory).reduce((a,b)=>a+b,0)-before,
+        cover:!mapVeil.hidden&&battleMap.id===0&&!canPlay()};
     });
-    assert.deepEqual(bossProof,{max:800,won:true,tools:1});
+    assert.deepEqual(bossProof,{max:800,won:true,tools:1,cover:true});
+    await boss.locator('#map-veil').waitFor({state:'hidden'});
+    assert.ok(await boss.evaluate(()=>battleMap.id!==0&&
+      battleMap.id===JSON.parse(localStorage.getItem('haunted-shop-save-rebuild-v2')).battleMapId&&canPlay()));
+    const from=await boss.evaluate(()=>battleMap.id);
+    await boss.evaluate(()=>{startMapTransition(swapEndlessMap,performance.now());backToModes();});
+    await boss.reload();await endless(boss);
+    assert.notEqual(await boss.evaluate(()=>battleMap.id),from);
+    const reduced=await boss.evaluate(()=>battleMap.id);
+    await boss.emulateMedia({reducedMotion:'reduce'});
+    assert.ok(await boss.evaluate(id=>{
+      startMapTransition(swapEndlessMap,performance.now());
+      return mapVeil.hidden&&battleMap.id!==id&&canPlay();
+    },reduced));
     await boss.context().close();
     assert.deepEqual(errors,[]);
     console.log(`Stage 2: board interaction, wave, boss, remap and save passed (${output})`);
@@ -194,10 +209,10 @@ async function mergePair(p){
     assert.equal(await altar.evaluate(()=>preparedOffering),2);
     await altar.locator('#shopkeeper').click();
     assert.deepEqual(await altar.evaluate(()=>[preparedOffering,coins,hero.hp,hero.energy]),
-      [0,initial.coins+25,initial.hp+1,initial.energy+25]);
+      [0,initial.coins+14,initial.hp+1,initial.energy+20]);
     await altar.reload();await endless(altar);
     assert.deepEqual(await altar.evaluate(()=>[preparedOffering,coins,hero.hp,hero.energy]),
-      [0,initial.coins+25,initial.hp+1,initial.energy+25]);
+      [0,initial.coins+14,initial.hp+1,initial.energy+20]);
     await altar.waitForFunction(()=>raidAudio?.state==='running');
     const audio=await altar.evaluate(()=>{
       const evidence=[];
@@ -229,6 +244,13 @@ async function mergePair(p){
     await blitz.locator('#mode-blitz').click();
     const blitzStarted=Date.now();
     await mergePair(blitz);
+    const scored=await blitz.evaluate(()=>{
+      const before=coins,score=run.score;
+      const cell=freePlots()[0],r=rowOf(cell),c=colOf(cell);
+      placeItemMesh(r,c,3,false);selected={r,c};disposeTower();
+      return [coins-before,run.score-score,board[r][c]===null];
+    });
+    assert.deepEqual(scored,[0,200,true]);
     await blitz.evaluate(()=>{
       for(const cell of freePlots())placeItemMesh(rowOf(cell),colOf(cell),8,false);
     });
@@ -239,6 +261,16 @@ async function mergePair(p){
     assert.match(await desktop.locator('#challenge-dialog-content').textContent(),/Survive 120s and clear at least 2 waves/);
     await desktop.locator('#challenge-actions .btn-primary').click();
     assert.match(await desktop.locator('#challenge-limit').textContent(),/120/);
+    await desktop.locator('#map-veil').waitFor({state:'hidden'});
+    const liveWhileCrafting=await desktop.evaluate(()=>{
+      const first=boardPieces().find(piece=>piece.tier===2);
+      selected={r:first.r,c:first.c};openOffering(offeringButton);
+      const start=battleTime,open=activeDialog()===offeringDialog;
+      tickRaid(.25);
+      closeOffering();
+      return open&&battleTime>start;
+    });
+    assert.equal(liveWhileCrafting,true);
     const rush=await desktop.evaluate(()=>{
       const before=raidNextAt-battleTime,deadline=run.deadline;
       tickRaid(1,deadline-31000);
@@ -272,7 +304,7 @@ async function mergePair(p){
       function defend(level,policy){
         lastLevelMaps=[];
         Math.random=()=>.01;
-        startChallenge(level);
+        startChallenge(level);finishMapTransition();
         if(policy==='active'){
           for(let i=0;i<25;i++){
             const empty=freePlots();
@@ -290,12 +322,12 @@ async function mergePair(p){
           board=newBoard();
         }
         const start=run.deadline-run.seconds*1000;
-        for(let i=0;i<5500&&!run.done;i++){
+        for(let i=0;i<10000&&!run.done;i++){
           const now=run.seconds?start+i*50:performance.now();
           if(run.seconds&&now>=run.deadline)tickChallenge(now);
           else tickRaid(.05,now);
         }
-        const result={hp:hero.hp,done:run.done,outcome:document.getElementById('challenge-dialog-title').textContent};
+        const result={hp:hero.hp,done:!!run.done,waves:run.cleared,outcome:run.done?document.getElementById('challenge-dialog-title').textContent:null};
         document.querySelector('#challenge-overlay').classList.remove('show');syncGameDialog();
         return result;
       }
@@ -322,6 +354,7 @@ async function mergePair(p){
     assert.ok(difficulties.idle.done&&difficulties.idle.hp===0&&/failed/i.test(difficulties.idle.outcome));
     assert.ok(difficulties.poor.done&&difficulties.poor.hp===0&&/failed/i.test(difficulties.poor.outcome));
     assert.ok(difficulties.timed.done&&difficulties.timed.hp>0&&/cleared/i.test(difficulties.timed.outcome));
+    assert.ok(difficulties.late.done&&difficulties.late.hp>0&&/cleared/i.test(difficulties.late.outcome));
     assert.equal(difficulties.endlessHp,0);
     await desktop.context().close();
 

@@ -95,11 +95,12 @@ var HauntedDefense = (function(){
     {range:2,damage:25,rate:.4,type:'blast',radius:1.65,color:0xea9bcb},
     {range:4,damage:40,rate:.8,type:'gold',color:0xffdf66}
   ];
-  var enemies={imp:[20,1.1,5,1],heavy:[60,.6,10,1],flying:[30,1.5,8,1],elite:[120,.8,20,2],boss:[800,.5,200,5]};
+  var enemies={imp:[26,1.1,5,1],heavy:[72,.6,10,1],flying:[36,1.5,8,1],elite:[144,.8,20,2],boss:[800,.5,200,5]};
+  var rankHealth=[0,5,12,22];
   function enemy(kind,wave,rank=1){
     var [hp,speed,coins,damage]=enemies[kind];
     if(kind!=='boss'){
-      hp=Math.round(hp*(1+.12*(wave-1))*(1.20+.08*(rank-1)));
+      hp=Math.round(hp*(1+.12*(wave-1))*(1.20+.08*(rank-1)))+rankHealth[rank-1];
       speed*=1.10+.04*(rank-1);
       coins=Math.floor(coins*.8);
     }
@@ -117,15 +118,16 @@ var HauntedDefense = (function(){
       return kinds.slice(Math.floor(i*kinds.length/size),Math.floor((i+1)*kinds.length/size));
     });
   }
-  function waveReward(defeated,earned,early){
-    var base=22+5*defeated;
-    return base+(early?Math.floor((base+earned)/10):0);
+  function waveSettlement(defeated,total,earned,early){
+    var qualified=defeated>=Math.ceil(total/2),base=5*defeated+(qualified?22:0);
+    return {qualified:qualified,reward:base+(early?Math.floor((base+earned)/10):0)};
   }
   function wavesFor(level){return 3+Math.floor((level-1)*7/19);}
-  function offeringCoins(mergeCoins){return Math.min(25,mergeCoins*2);}
-  function offeringRecipe(tier,mergeCoins){
+  var offerings=[[14,1,20],[28,1,25],[52,2,30],[90,2,35],[125,3,40],[150,3,45],[180,4,50]];
+  function offeringRecipe(tier){
     if(!Number.isInteger(tier)||tier<2||tier>8)return null;
-    return {chance:tier<4?.95:tier<6?.90:.85,hp:tier<5?1:2,coins:offeringCoins(mergeCoins),energy:25};
+    var [coins,hp,energy]=offerings[tier-2];
+    return {chance:tier<4?.95:tier<6?.90:.85,hp:hp,coins:coins,energy:energy};
   }
   function craftOffering(recipe,random){return random()<recipe.chance;}
   function attackRange(tier,map,cell){return towers[tier].range+(map.high.includes(cell)?.5:0);}
@@ -136,7 +138,7 @@ var HauntedDefense = (function(){
   }
   function vitals(data){
     return {hp:Number.isInteger(data.heroHp)?Math.min(10,Math.max(0,data.heroHp)):10,
-      energy:[0,25,50,75,100].includes(data.heroEnergy)?data.heroEnergy:0};
+      energy:Number.isInteger(data.heroEnergy)&&data.heroEnergy>=0&&data.heroEnergy<=100&&data.heroEnergy%5===0?data.heroEnergy:0};
   }
   function nearest(cells,origin,map){
     return cells.reduce(function(best,cell){
@@ -179,6 +181,6 @@ var HauntedDefense = (function(){
   }
   return {maps:maps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
-    enemy:enemy,wavePlan:wavePlan,waveReward:waveReward,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
+    enemy:enemy,wavePlan:wavePlan,waveSettlement:waveSettlement,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
     attackRange:attackRange,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();

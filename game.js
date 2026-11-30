@@ -945,6 +945,8 @@ var raidPortal=document.getElementById('raid-portal'),raidActors=document.getEle
 var raidHud=document.getElementById('raid-hud'),bossHud=document.getElementById('boss-hud');
 var raidFlash=document.getElementById('raid-screen');
 var raidBursts=document.getElementById('raid-bursts');
+var mapVeil=document.getElementById('map-veil'),mapTransition=null;
+var MAP_COVER_MS=240,MAP_REVEAL_MS=380;
 
 function resetRaid(firstAt){
   raid=null;raidImps=[];raidWarning=false;raidNextAt=firstAt;raidBannerUntil=0;
@@ -1098,10 +1100,10 @@ function moveEnemies(dt,speed){
   }
 }
 function tickRaid(dt,now=performance.now()){
-  if(defeatedShopkeeper||run?.done)return;
+  if(defeatedShopkeeper||run?.done||mapTransition)return;
   var pace=finalRush((run?.deadline??Infinity)-now);
   var dialog=activeDialog();
-  if(!dialog||dialog===shopOverlay){
+  if(!dialog||dialog===shopOverlay||(run?.seconds&&dialog===offeringDialog)){
     battleTime+=dt;
     var rushTime=dt*(pace.cadence-1);
     if(raid)raid.nextBatch-=rushTime;
@@ -1253,25 +1255,32 @@ function reachShop(imp){
   else finishBlitz();
 }
 function endWave(){
-  var result=raid,reward=TD.waveReward(result.defeated,result.earned,result.bonus);
+  var result=raid,total=result.batches.reduce(function(n,batch){return n+batch.length;},0);
+  var {reward,qualified}=TD.waveSettlement(result.defeated,total,result.earned,result.bonus);
   raid=null;
   if(mode==='endless')endlessWaveCleared=true;
   restoreBattlefield();
-  if(result.bossWon&&mode==='endless')swapEndlessMap();
   shots.forEach(function(shot){shot.el.remove();});shots=[];
   raidWrapper.classList.remove('raid-active');raidFlash.className='';bossHud.hidden=true;
   raidNextAt=battleTime+(mode==='endless'?60:mode==='levels'&&run.seconds?3:5);
-  raidMessage(result.bossDrop?'bossDown':'raidVictory','victory',battleTime+2.8);
-  awardBattleCoins(reward);persistRaid();playSound('coins');
+  raidMessage(result.bossWon?'bossDown':qualified?'raidVictory':'raidSurvived','victory',battleTime+2.8);
+  if(reward){awardBattleCoins(reward);playSound('coins');}
+  persistRaid();
+  if(result.bossWon&&mode==='endless')startMapTransition(swapEndlessMap,performance.now());
   if(result.bossDrop)showToast(mode==='blitz'?'blitzBossLoot':'bossLoot',result.bossDrop);
   if(run?.level){
-    run.cleared++;
+    if(!run.seconds||qualified)run.cleared++;
     if(!run.seconds&&run.cleared>=TD.wavesFor(run.level))finishLevel(levelStars(hero.hp,10));
   }
 }
 function awardBattleCoins(amount){
   if(mode==='blitz')run.score+=amount*10;
   else addWalletReward(amount);
+}
+function refundRelocation(refund){
+  if(!refund)return;
+  awardBattleCoins(refund);
+  showToast(mode==='blitz'?'relocationPoints':'relocationRefund',mode==='blitz'?refund*10:refund);
 }
 function drawBattle(){
   camera.updateMatrixWorld();
@@ -1342,7 +1351,7 @@ function fixTowerPlots(animate){
     if(animate&&!reducedMotion.matches&&tower.tier)
       flyTo(screenPoint(from),screenPoint(tower.mesh.position),0,spriteImages[ITEMS[tower.tier-1].sprite].src);
   }
-  if(refund){addWalletReward(refund);showToast('relocationRefund',refund);}
+  refundRelocation(refund);
 }
 function shiftBattlefield(count){
   if(mergeInProgress){(raid.pendingShift??=[]).push(count);return;}
@@ -1363,7 +1372,36 @@ function swapEndlessMap(){
   board=newBoard();
   lockedCells=new Set(battleMap.locks.slice(0,remaining).map(plotKey));
   putItems(pieces,previous);resetCamera();updateTileLockedVisuals();renderShopUI();
-  showToast('newBattleMap',battleMap.id);
+  showToast('newBattleMap',battleMap.id);saveGame();
+}
+function stageMapCamera(){
+  camRadius=camTargetRadius*1.12;
+  camTheta=camTargetTheta;camPhi=camTargetPhi;camX=camTargetX;camZ=camTargetZ;
+  setCameraFromSpherical();drawBattle();
+}
+function startMapTransition(replace,now){
+  if(reducedMotion.matches){replace?.();return 0;}
+  cancelCanvasPointer();
+  mapTransition={replace:replace,until:now+(replace?MAP_COVER_MS:MAP_REVEAL_MS)};
+  mapVeil.style.opacity=replace?'0':'1';mapVeil.hidden=false;
+  if(!replace)stageMapCamera();
+  return MAP_REVEAL_MS;
+}
+function finishMapTransition(){
+  var replace=mapTransition?.replace;
+  mapTransition=null;mapVeil.hidden=true;replace?.();
+}
+function tickMapTransition(now){
+  if(reducedMotion.matches){finishMapTransition();return;}
+  var motion=mapTransition;
+  if(motion.replace&&now>=motion.until){
+    var replace=motion.replace;
+    motion.replace=null;motion.until=now+MAP_REVEAL_MS;
+    replace();stageMapCamera();
+  }
+  var left=motion.until-now;
+  if(left<=0){finishMapTransition();return;}
+  mapVeil.style.opacity=motion.replace?easeOutCubic(1-left/MAP_COVER_MS):Math.pow(left/MAP_REVEAL_MS,2);
 }
 function offeringWait(){
   return Math.max(0,Math.ceil((offerReadyAt-Date.now())/1000));
@@ -1376,14 +1414,14 @@ function disposeTower(){
   var from=screenPoint(tower.mesh.position);
   var target=centerOf(recycleButton);
   if(!reducedMotion.matches)flyTo(from,target,0,spriteImages[ITEMS[tower.tier-1].sprite].src);
-  showFloatLabel3D('+'+amount,tower.mesh.position);
+  showFloatLabel3D('+'+(mode==='blitz'?amount*10:amount),tower.mesh.position);
   removeFromScene(tower.mesh);board[r][c]=null;clearSelRing();selected=null;
-  showToast('recycleReward',amount);
-  addWalletReward(amount);playSound('coins');persistRaid();drawBattle();
+  showToast(mode==='blitz'?'recyclePoints':'recycleReward',mode==='blitz'?amount*10:amount);
+  awardBattleCoins(amount);playSound('coins');persistRaid();drawBattle();
 }
 var offeringButton=document.getElementById('td-offering'),offeringDialog=document.getElementById('offering-overlay');
 var offeringMatch=document.getElementById('offering-match');
-function offeringRecipeFor(tier){return TD.offeringRecipe(tier,ITEMS[tier-1]?.mergeCoins);}
+function offeringRecipeFor(tier){return TD.offeringRecipe(tier);}
 function renderOffering(){
   offeringButton.toggleAttribute('data-ready',!!preparedOffering);
   offeringButton.querySelector('.offer-count').hidden=!preparedOffering;
@@ -1394,7 +1432,8 @@ function renderOffering(){
   if(!offeringDraft)return;
   var {recipe,tier,candidates}=offeringDraft;
   var summary=document.getElementById('offering-recipe');
-  setCopy(summary,'offeringOdds',tier,Math.round(recipe.chance*100),recipe.coins,recipe.hp,recipe.energy);
+  setCopy(summary,mode==='blitz'?'offeringOddsPoints':'offeringOdds',tier,Math.round(recipe.chance*100),
+    mode==='blitz'?recipe.coins*10:recipe.coins,recipe.hp,recipe.energy);
   var value=offeringMatch.value;
   offeringMatch.replaceChildren(...candidates.map(function({r,c},i){
     return new Option(text('offeringPlot',r+1,c+1),i);
@@ -1626,6 +1665,7 @@ function cancelCanvasPointer(){
 
 function onCanvasWheel(e){
   e.preventDefault();
+  if(mapTransition)return;
   var pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?renderer.domElement.clientHeight:1);
   zoomCamera(Math.exp(THREE.MathUtils.clamp(pixels,-240,240)*.0016));
 }
@@ -1762,6 +1802,7 @@ function animate(now){
   requestAnimationFrame(animate);
   var dt=Math.min((now-lastTime)/1000,0.1);lastTime=now;
   if(!mode)return;
+  if(mapTransition)tickMapTransition(now);
 
   // Smooth orbit
   camTheta  +=(camTargetTheta  -camTheta  )*0.08;
@@ -1993,6 +2034,7 @@ Object.assign(GAME_COPY.en,{
   craftOffering:'Craft an offering',offeringMatch:'Matching piece',offeringCancel:'Cancel',offeringCraft:'Craft',
   offeringPlot:(r,c)=>`Row ${r}, column ${c}`,
   offeringOdds:(tier,chance,coins,hp,energy)=>`2 × ${itemName(tier)} · ${chance}% chance. Success: one offering worth ${coins} coins, +${hp} HP and +${energy}% charge. Failure: lose one piece.`,
+  offeringOddsPoints:(tier,chance,points,hp,energy)=>`2 × ${itemName(tier)} · ${chance}% chance. Success: one offering worth ${points} points, +${hp} HP and +${energy}% charge. Failure: lose one piece.`,
   offeringPick:'Select a Tier 2 or higher piece to craft an offering.',
   offeringPair:'You need another piece of the same tier.',
   offeringReady:'Offering ready for the shopkeeper.',
@@ -2027,6 +2069,7 @@ Object.assign(GAME_COPY.zh,{
   craftOffering:'合制供品',offeringMatch:'配对棋子',offeringCancel:'取消',offeringCraft:'合制',
   offeringPlot:(r,c)=>`第 ${r} 行，第 ${c} 列`,
   offeringOdds:(tier,chance,coins,hp,energy)=>`消耗 2 枚${itemName(tier)}，成功率 ${chance}%。成功后可上供，获得 ${coins} 金币、恢复 ${hp} 点生命、充能 ${energy}%。失败则损失 1 枚棋子。`,
+  offeringOddsPoints:(tier,chance,points,hp,energy)=>`消耗 2 枚${itemName(tier)}，成功率 ${chance}%。成功后可上供，获得 ${points} 分、恢复 ${hp} 点生命、充能 ${energy}%。失败则损失 1 枚棋子。`,
   offeringPick:'先选择一枚 2 阶或更高的棋子。',
   offeringPair:'需要另一枚同阶棋子。',
   offeringReady:'供品已制好，可以交给店主。',
@@ -2111,6 +2154,7 @@ function showLevels(){
 }
 function backToModes(){
   if(mergeInProgress)return;
+  if(mapTransition)finishMapTransition();
   if(mode==='endless'){
     endlessPending=pendingCoins;saveGame();
   }
@@ -2156,6 +2200,9 @@ function enterBoard(){
   raidHud.hidden=false;drawBattle();updateRaidHud();
   ghosts=Array.from({length:NUM_GHOSTS},function(_,i){return makeGhost(i);});
   renderGhosts();
+  var recycleLabel=mode==='blitz'?'recycleTowerPoints':'recycleTower';
+  recycleButton.dataset.copyLabel=recycleButton.dataset.copyTitle=recycleLabel;
+  recycleButton.title=text(recycleLabel);recycleButton.setAttribute('aria-label',recycleButton.title);
   document.getElementById('btn-modes').focus({preventScroll:true});
 }
 function relocationValue(items){
@@ -2165,7 +2212,7 @@ function putItems(items,previous){
   var plan=TD.layoutPieces(items,previous,battleMap,freePlots());
   plan.placed.forEach(function(piece){placeItemMesh(piece.r,piece.c,piece.tier,false);});
   var refund=relocationValue(plan.overflow);
-  if(refund){addWalletReward(refund);showToast('relocationRefund',refund);}
+  refundRelocation(refund);
 }
 function startEndless(restart){
   var data=restart===true?null:endlessSave;
@@ -2432,6 +2479,7 @@ function showLevelBrief(id){
   showChallengeDialog('level',[id],function(body){
     if(level.seconds){
       copyLine(body,'timedMission',level.seconds,timedWaveMinimum(id)).className='mission-label';
+      copyLine(body,'timedQualification');
     }else{
       copyLine(body,'defendWaves',TD.wavesFor(id)).className='mission-label';
       copyLine(body,'movesLeft',level.moves);
@@ -2457,13 +2505,14 @@ function startChallenge(id){
     id>=6?[[2,0,3],[2,2,3],[2,4,2]]:[];
   putItems(layoutFromTuples(START_ITEMS.concat(extra)),LEGACY_LAYOUT);
   enterBoard();
-  var now=performance.now();run.deadline=run.seconds?now+run.seconds*1000:Infinity;
+  var now=performance.now(),reveal=id?startMapTransition(null,now):0;
+  run.deadline=run.seconds?now+reveal+run.seconds*1000:Infinity;
   renderChallengeHud(now);
   if(id)showToast('newBattleMap',battleMap.id);
 }
 
 function canPlay(){
-  if(!mode||defeatedShopkeeper||run?.done)return false;
+  if(!mode||defeatedShopkeeper||run?.done||mapTransition)return false;
   if(run&&performance.now()>=run.deadline){tickChallenge(performance.now());return false;}
   return true;
 }
@@ -2480,7 +2529,7 @@ function updateText(id,value){
 }
 function renderChallengeHud(now){
   var level=run.level?LEVELS[run.level-1]:null;
-  var remaining=Math.max(0,run.deadline-now),seconds=Math.ceil(remaining/1000);
+  var remaining=Math.max(0,Math.min((run.seconds??Infinity)*1000,run.deadline-now)),seconds=Math.ceil(remaining/1000);
   var hud=document.getElementById('challenge-hud');
   hud.classList.toggle('clock-rush',!!run.seconds&&seconds<=30);
   hud.classList.toggle('clock-urgent',!!run.seconds&&seconds<=10);
@@ -2561,10 +2610,11 @@ Object.assign(GAME_COPY.en,{
   raidBatch:(i,total,n)=>`${i}/${total} batches · ${n} left`,raidBreak:n=>`Next wave in ${n}s`,
   impName:'Imp',heavyName:'Heavy Ghost',flyingName:'Flying Ghost',eliteName:'Horned Elite',bossName:'The Hollow King',bossIncoming:'BOSS INCOMING!',
   bossHealth:(n,max)=>`${n} / ${max} HP`,bossHealthLabel:'Boss health',bossShuffle:'The Hollow King reshaped the battlefield!',
-  bossDown:'The Hollow King is defeated!',raidVictory:'Invasion repelled!',
+  bossDown:'The Hollow King is defeated!',raidVictory:'Invasion repelled!',raidSurvived:'You survived the wave.',
   timedMission:(seconds,waves)=>`Survive ${seconds}s and clear at least ${waves} waves.`,
   timedProgress:(cleared,needed)=>`Waves cleared: ${cleared} / ${needed} minimum`,
   timedShort:'Time is up. You didn’t clear enough waves.',
+  timedQualification:'Defeat at least half the enemies in a wave for it to count.',
   bossLoot:id=>`Boss bounty: +200 coins and ${shopName(id)} ×1`,
   blitzBossLoot:id=>`Boss bounty: +2,000 points and ${shopName(id)} ×1`,
   heroHealth:'Shopkeeper health',heroEnergy:'Pumpkin Shock charge',heroCast:'Cast Pumpkin Shock',heroOffer:'Shopkeeper',
@@ -2576,6 +2626,8 @@ Object.assign(GAME_COPY.en,{
   offerReward:(coins,hp,energy)=>`Offering accepted. +${coins} coins · +${hp} HP · ${energy}% charge`,
   offerWait:n=>`Next offering in ${n}s.`,
   recycleReward:n=>`Piece sold for ${n} coins.`,relocationRefund:n=>`No room to relocate. Refunded ${n} coins.`,
+  recycleTowerPoints:'Sell the selected piece for points',recyclePoints:n=>`Piece sold for ${n} points.`,
+  relocationPoints:n=>`No room to relocate. +${n} points.`,
   shockCast:'Pumpkin Shock!',shockWait:'Pumpkin Shock is charged. Wait for enemies to enter.',
   newBattleMap:id=>`Battlefield: ${text('mapNames',id)}`,
   mapNames:id=>['Ghost Trail','Fogwood Path','Pumpkin Maze','Graveyard Bend','Twilight Switchback','Blood Moon Arcade',
@@ -2587,10 +2639,11 @@ Object.assign(GAME_COPY.zh,{
   raidBatch:(i,total,n)=>`${i}/${total} 批 · 剩 ${n} 只`,raidBreak:n=>`下一波还有 ${n} 秒`,
   impName:'小鬼',heavyName:'胖鬼',flyingName:'飞鬼',eliteName:'长角精英',bossName:'空洞之王',bossIncoming:'BOSS 来袭！',
   bossHealth:(n,max)=>`${n} / ${max} 生命`,bossHealthLabel:'Boss 生命值',bossShuffle:'空洞之王打乱了战场！',
-  bossDown:'空洞之王已被击败！',raidVictory:'入侵已击退！',
+  bossDown:'空洞之王已被击败！',raidVictory:'入侵已击退！',raidSurvived:'已守过这一波。',
   timedMission:(seconds,waves)=>`守住 ${seconds} 秒，并至少清完 ${waves} 波。`,
   timedProgress:(cleared,needed)=>`已清完 ${cleared} 波 · 至少 ${needed} 波`,
   timedShort:'时间到了，尚未清完要求的波数。',
+  timedQualification:'每波须击败至少半数敌人，才计入清波进度。',
   bossLoot:id=>`Boss 悬赏：+200 金币和 ${shopName(id)} ×1`,
   blitzBossLoot:id=>`Boss 悬赏：+2,000 分和 ${shopName(id)} ×1`,
   heroHealth:'店主生命值',heroEnergy:'南瓜冲击能量',heroCast:'释放南瓜冲击',heroOffer:'店主',
@@ -2602,6 +2655,8 @@ Object.assign(GAME_COPY.zh,{
   offerReward:(coins,hp,energy)=>`上供成功。+${coins} 金币 · +${hp} 生命 · 能量 ${energy}%`,
   offerWait:n=>`还需 ${n} 秒才能再次上供。`,
   recycleReward:n=>`已出售棋子，获得 ${n} 金币。`,relocationRefund:n=>`没有空位搬迁，已返还 ${n} 金币。`,
+  recycleTowerPoints:'出售所选棋子换取分数',recyclePoints:n=>`已出售棋子，获得 ${n} 分。`,
+  relocationPoints:n=>`没有空位搬迁，补偿 ${n} 分。`,
   shockCast:'南瓜冲击！',shockWait:'南瓜冲击已充满，等待怪物进场。',newBattleMap:id=>`战场：${text('mapNames',id)}`,
   mapNames:id=>['幽灵小径','雾林小道','南瓜迷宫','墓园弯道','暮色折径','血月回廊',
     '长灯堤道','空洞渡口','女巫隘道','午夜螺旋','地窖长坡','亡王迷宫'][id],
@@ -2634,7 +2689,10 @@ async function startGame(){
   }
 }
 
-window.addEventListener('beforeunload',saveGame);
+window.addEventListener('beforeunload',function(){
+  if(mapTransition)finishMapTransition();
+  else saveGame();
+});
 
 if(document.readyState==='complete'){startGame();}
 else{window.addEventListener('load',startGame);}
