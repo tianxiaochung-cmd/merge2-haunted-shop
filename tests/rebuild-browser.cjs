@@ -1,0 +1,385 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const http=require('node:http');
+const path=require('node:path');
+const os=require('node:os');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright-core');
+const {PNG}=require(process.env.PNG_MODULE||'pngjs');
+
+const root=path.join(__dirname,'..');
+const output=fs.mkdtempSync(path.join(os.tmpdir(),'haunted-rebuild-'));
+const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.png':'image/png',
+  '.svg':'image/svg+xml','.wav':'audio/wav','.ogg':'audio/ogg','.ttf':'font/ttf'};
+const server=http.createServer((req,res)=>{
+  const location=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+  if(location==='/favicon.ico')return res.writeHead(204).end();
+  const file=path.resolve(root,'.'+location);
+  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile())return res.writeHead(404).end();
+  res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');
+  fs.createReadStream(file).pipe(res);
+});
+const legacy={coins:211,board:[{r:1,c:1,tier:1},{r:1,c:2,tier:1},{r:0,c:5,tier:2}],
+  shelf:[2,null,null,null],shelfSize:4,lockedCells:[],heroHp:8,heroEnergy:25,
+  canRushWave:true,battleMapId:0,levels:{unlocked:16,stars:{1:3}},blitzBest:320};
+const stage=Number(process.env.REBUILD_STAGE||4);
+const canvasSelector='#canvas-wrapper canvas';
+const boardPoint=(p,r,c,item)=>p.evaluate(([r,c,item])=>{
+  const v=cellPos(r,c);
+  if(item)v.y+=itemH(board[r][c].tier)/2;
+  return screenPoint(v);
+},[r,c,item]);
+
+function palette(buffer){
+  const {data}=PNG.sync.read(buffer),colors=new Set();
+  for(let i=0;i<data.length;i+=44)colors.add((data[i]>>3)*1024+(data[i+1]>>3)*32+(data[i+2]>>3));
+  return colors.size;
+}
+async function frame(p){
+  const points=await p.evaluate(()=>tileMeshes.flatMap(tile=>[-1,1].flatMap(x=>[-1,1].map(z=>{
+    const v=tile.position.clone().add(new THREE.Vector3(x*TILE_SIZE/2,0,z*TILE_SIZE/2)).project(camera);
+    return Math.max(Math.abs(v.x),Math.abs(v.y));
+  }))));
+  assert.ok(Math.max(...points)<1,`tile clipping: ${Math.max(...points)}`);
+}
+async function seeded(p,fn){
+  await p.evaluate(()=>{window.qaRandom=Math.random;Math.random=()=>0.01;});
+  try{return await fn();}finally{await p.evaluate(()=>{Math.random=window.qaRandom;});}
+}
+async function startLevel(p,id){
+  await p.locator('#mode-levels').click();
+  await p.locator(`[data-level="${id}"]`).click();
+  await p.locator('#challenge-actions .btn-primary').click();
+}
+async function waitDialogClosed(p,selector){
+  await p.locator(selector).waitFor({state:'hidden'});
+}
+async function mergePair(p){
+  await waitDialogClosed(p,'#challenge-overlay');
+  await p.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.04);
+  const items=await p.evaluate(()=>boardPieces().filter(x=>x.tier===1).slice(0,2));
+  assert.equal(items.length,2);
+  const before=await p.evaluate(()=>boardPieces().length);
+  for(const {r,c} of items){
+    const v=await boardPoint(p,r,c,true);
+    assert.equal(await p.evaluate(({x,y})=>document.elementFromPoint(x,y)?.tagName,v),'CANVAS',JSON.stringify({r,c,v}));
+    await p.mouse.click(v.x,v.y);
+  }
+  await p.waitForFunction(n=>!mergeInProgress&&boardPieces().length===n,before-1,{timeout:5000});
+}
+
+(async()=>{
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  let browser;
+  try{
+    browser=await chromium.launch({channel:'chrome',headless:true});
+    const errors=[];
+    async function open(viewport,save=legacy,isMobile=false){
+      const context=await browser.newContext({viewport,isMobile,hasTouch:isMobile,deviceScaleFactor:1});
+      const p=await context.newPage();
+      p.on('pageerror',e=>errors.push(e.message));
+      p.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+      p.on('response',r=>{if(r.status()>=400)errors.push(`${r.status()} ${r.url()}`);});
+      if(save)await p.addInitScript(data=>{
+        if(localStorage.getItem('haunted-shop-save-v1')===null)localStorage.setItem('haunted-shop-save-v1',JSON.stringify(data));
+      },save);
+      await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);
+      await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
+      return p;
+    }
+    async function endless(p){
+      await p.locator('#mode-endless').click();
+      if(await p.locator('#decree-overlay').isVisible()){
+        await p.locator('.decree-card').first().click();
+        await waitDialogClosed(p,'#decree-overlay');
+      }
+      await p.locator(canvasSelector).waitFor();
+    }
+    const game=await open({width:1366,height:768});
+    const home=await game.locator('#home-scenery canvas').screenshot({path:path.join(output,'stage2-home.png')});
+    assert.ok(palette(home)>30);
+    assert.equal(await game.evaluate(()=>coins),211);
+    await endless(game);
+    await frame(game);
+    await mergePair(game);
+    const empty=await game.evaluate(()=>freePlots().find(c=>colOf(c)>1&&colOf(c)<5&&rowOf(c)>0));
+    const rc=await game.evaluate(c=>[rowOf(c),colOf(c)],empty);
+    const click=await game.evaluate(([r,c])=>screenPoint(cellPos(r,c).add(new THREE.Vector3(.44,0,.40))),rc);
+    await game.mouse.click(click.x,click.y);
+    assert.equal(await game.evaluate(([r,c])=>!!board[r][c],rc),true);
+    const before=await game.evaluate(()=>boardPieces().map(p=>p.tier).sort());
+    const wave=await game.evaluate(()=>{
+      for(let i=0;i<350;i++)tickRaid(.05);
+      const preview=raidImps.find(imp=>imp.el?.dataset.arrival&&!imp.el.hidden);
+      const excluded=!preview||!activeEnemies().includes(preview);
+      for(let i=0;i<1500&&!(battleWave===1&&!raid);i++)tickRaid(.05);
+      return {excluded,complete:battleWave===1&&!raid,hp:hero.hp,coins};
+    });
+    assert.ok(wave.excluded&&wave.complete&&wave.hp>0&&wave.coins>211,JSON.stringify(wave));
+    await game.locator('#raid-result-close').click();
+    await waitDialogClosed(game,'#raid-overlay');
+    await seeded(game,()=>game.evaluate(()=>{swapEndlessMap();saveGame();}));
+    assert.deepEqual(await game.evaluate(()=>[battleMap.id,board[0].length,board.length]),[1,7,7]);
+    assert.deepEqual(await game.evaluate(()=>boardPieces().map(p=>p.tier).sort()),before);
+    await game.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.04);
+    await frame(game);
+    const board=await game.locator(canvasSelector).screenshot({path:path.join(output,'stage2-board.png')});
+    assert.ok(palette(board)>45);
+    await game.reload();await endless(game);
+    assert.equal(await game.evaluate(()=>battleMap.id),1);
+    assert.equal(await game.evaluate(()=>JSON.parse(localStorage.getItem('haunted-shop-save-v1')).coins),211);
+    assert.deepEqual(await game.evaluate(()=>boardPieces().map(p=>p.tier).sort()),before);
+    await game.locator('#btn-modes').click();
+    await seeded(game,()=>startLevel(game,6));
+    assert.equal(await game.evaluate(()=>battleMap.id),3);
+    await mergePair(game);
+    await game.evaluate(()=>saveGame());
+    await game.context().close();
+
+    const boss=await open({width:1440,height:900},{...legacy,raidWave:4});
+    await endless(boss);
+    const bossProof=await boss.evaluate(()=>{
+      for(const cell of freePlots())placeItemMesh(rowOf(cell),colOf(cell),8,false);
+      startRaidWave();
+      tickRaid(.05);
+      const max=raidImps.find(imp=>imp.kind==='boss')?.hp;
+      for(let i=0;i<800&&raid;i++)tickRaid(.05);
+      return {max,won:!document.getElementById('raid-result-boss').hidden};
+    });
+    assert.deepEqual(bossProof,{max:800,won:true});
+    await boss.context().close();
+    assert.deepEqual(errors,[]);
+    console.log(`Stage 2: board interaction, wave, boss, remap and save passed (${output})`);
+    if(stage===2)return;
+
+    const altar=await open({width:1366,height:768});
+    await endless(altar);
+    const initial=await altar.evaluate(()=>{
+      const cell=freePlots()[0];
+      placeItemMesh(rowOf(cell),colOf(cell),2,false);
+      return {pieces:boardPieces().length,coins,hp:hero.hp,energy:hero.energy};
+    });
+    async function offeringDraft(){
+      const {r,c}=await altar.evaluate(()=>boardPieces().find(p=>p.tier===2));
+      const point=await boardPoint(altar,r,c,true);
+      await altar.mouse.click(point.x,point.y);
+      await altar.locator('#td-offering').click();
+      await altar.locator('#offering-overlay').waitFor();
+      assert.match(await altar.locator('#offering-recipe').textContent(),/95% chance/);
+    }
+    await offeringDraft();
+    await altar.keyboard.press('Escape');
+    await waitDialogClosed(altar,'#offering-overlay');
+    assert.equal(await altar.evaluate(()=>document.activeElement.id),'td-offering');
+    assert.equal(await altar.evaluate(()=>boardPieces().length),initial.pieces);
+    await altar.evaluate(()=>{clearSelRing();selected=null;});
+    await offeringDraft();
+    await altar.evaluate(()=>{window.qaRandom=Math.random;Math.random=()=>.999;});
+    await altar.locator('#offering-confirm').click();
+    await altar.evaluate(()=>{Math.random=window.qaRandom;});
+    assert.deepEqual(await altar.evaluate(()=>[boardPieces().length,preparedOffering,coins]),[initial.pieces-1,0,initial.coins]);
+    await altar.evaluate(()=>{
+      const cell=freePlots()[0];placeItemMesh(rowOf(cell),colOf(cell),2,false);
+    });
+    await offeringDraft();
+    await seeded(altar,()=>altar.locator('#offering-confirm').click());
+    assert.deepEqual(await altar.evaluate(()=>[boardPieces().length,preparedOffering,coins]),[initial.pieces-2,2,initial.coins]);
+    await altar.reload();await endless(altar);
+    assert.equal(await altar.evaluate(()=>preparedOffering),2);
+    await altar.locator('#shopkeeper').click();
+    assert.deepEqual(await altar.evaluate(()=>[preparedOffering,coins,hero.hp,hero.energy]),
+      [0,initial.coins+25,initial.hp+1,initial.energy+25]);
+    await altar.reload();await endless(altar);
+    assert.deepEqual(await altar.evaluate(()=>[preparedOffering,coins,hero.hp,hero.energy]),
+      [0,initial.coins+25,initial.hp+1,initial.energy+25]);
+    await altar.waitForFunction(()=>raidAudio?.state==='running');
+    const audio=await altar.evaluate(()=>{
+      const evidence=[];
+      const original=TowerAudio.hit;
+      try{
+        resetRaid(30);startRaidWave();tickRaid(.01);
+        const imp=raidImps[0];
+        battleTime=imp.spawnsAt;
+        const plot=freePlots().find(cell=>TD.distance(cell,battleMap.path[0],battleMap)===1);
+        placeItemMesh(rowOf(plot),colOf(plot),1,false);
+        TowerAudio.hit=(ctx,tier)=>{evidence.push([tier,battleTime,imp.hp]);return original(ctx,tier);};
+        fireTowers();
+        const shot=shots.find(s=>s.tier===1);
+        const start=shot.start;
+        const silent=evidence.length===0;
+        battleTime+=shot.duration;tickShots();
+        const landed=evidence.find(([tier])=>tier===1);
+        hitShot({...shot,target:{el:null}});
+        return {silent,landed,start,hp:imp.hp,extra:evidence.filter(([tier])=>tier===1).length};
+      }finally{TowerAudio.hit=original;}
+    });
+    assert.ok(audio.silent&&audio.landed?.[1]>audio.start&&audio.landed[2]===15&&audio.extra===1,JSON.stringify(audio));
+    await altar.context().close();
+    assert.deepEqual(errors,[]);
+    console.log('Stage 3: offering cancel/fail/craft/restore/deliver and actual impact audio passed');
+    if(stage===3)return;
+
+    const blitz=await open({width:1366,height:768});
+    await blitz.locator('#mode-blitz').click();
+    const blitzStarted=Date.now();
+    await mergePair(blitz);
+    await blitz.evaluate(()=>{
+      for(const cell of freePlots())placeItemMesh(rowOf(cell),colOf(cell),8,false);
+    });
+
+    const desktop=await open({width:1920,height:1080});
+    const difficulties=await desktop.evaluate(()=>{
+      const rng=Math.random, results={};
+      function finishAnimation(){
+        for(let i=0;i<5&&mergeInProgress;i++){
+          const queue=animQueue;animQueue=[];
+          queue.forEach(t=>{if(!t.update(.1))animQueue.push(t);});
+        }
+      }
+      function defend(level,policy){
+        lastLevelMaps=[];
+        Math.random=()=>.01;
+        startChallenge(level);
+        if(policy==='active'){
+          for(let i=0;i<25;i++){
+            const empty=freePlots();
+            if(empty.length){
+              const cell=empty.reduce((a,b)=>TD.distance(a,battleMap.path[4],battleMap)<
+                TD.distance(b,battleMap.path[4],battleMap)?a:b);
+              placeTrayItem(rowOf(cell),colOf(cell));
+            }
+            const groups=[1,2,3].map(tier=>boardPieces().filter(x=>x.tier===tier));
+            const pair=groups.find(x=>x.length>=3)||(!empty.length&&groups.find(x=>x.length>=2));
+            if(pair){doMerge(pair[0].r,pair[0].c,pair[1].r,pair[1].c);finishAnimation();}
+          }
+        }else if(policy==='poor'){
+          for(const item of boardPieces())removeFromScene(board[item.r][item.c].mesh);
+          board=newBoard();
+        }
+        for(let i=0;i<5500&&!run.done;i++)tickRaid(.05);
+        const result={hp:hero.hp,done:run.done,outcome:document.getElementById('challenge-dialog-title').textContent};
+        document.querySelector('#challenge-overlay').classList.remove('show');syncGameDialog();
+        return result;
+      }
+      try{
+        for(const policy of ['idle','poor','active'])results[policy]=defend(1,policy);
+        results.late=defend(16,'active');
+        startEndless(true);
+        document.querySelector('#decree-overlay').classList.remove('show');syncGameDialog();
+        for(let i=0;i<12&&hero.hp>0;i++){
+          if(raidResult.classList.contains('show'))closeRaidResult();
+          raidNextAt=battleTime+.05;
+          const target=battleWave+1;
+          for(let j=0;j<1400&&hero.hp>0;j++){
+            tickRaid(.05);
+            if(battleWave===target&&!raid)break;
+          }
+        }
+        results.endlessHp=hero.hp;
+        return results;
+      }finally{Math.random=rng;}
+    });
+    console.log(`Difficulty: ${JSON.stringify(difficulties)}`);
+    assert.ok(difficulties.active.done&&difficulties.active.hp>0&&/cleared/i.test(difficulties.active.outcome));
+    assert.ok(difficulties.poor.done&&difficulties.poor.hp===0&&/failed/i.test(difficulties.poor.outcome));
+    assert.equal(difficulties.endlessHp,0);
+    await desktop.context().close();
+
+    for(const [width,height,mobile] of [[1920,1080,false],[1366,768,false],[390,844,true],[320,568,true],[844,390,true]]){
+      const p=await open({width,height},legacy,mobile);
+      const name=`${width}x${height}`;
+      const poster=await p.screenshot({path:path.join(output,`${name}-home.png`)});
+      assert.ok(palette(poster)>40);
+      const home=p.locator('#mode-blitz');
+      const rect=await home.boundingBox();
+      assert.ok(rect.y+rect.height<=height,`modes below fold: ${name}`);
+      await p.locator('#language-switch').click();
+      assert.match(await p.locator('#mode-title').textContent(),/闹鬼/);
+      await endless(p);
+      await frame(p);
+      const q=await p.locator(canvasSelector).boundingBox();
+      assert.ok(q.x>=0&&q.x+q.width<=width&&q.y+q.height<=height,JSON.stringify({name,q}));
+      assert.ok(await p.evaluate(()=>{
+        const controls=document.getElementById('camera-controls').getBoundingClientRect();
+        return ['raid-left','shopkeeper','rotate-hint'].every(id=>{
+          const element=document.getElementById(id);
+          if(!element.getClientRects().length)return true;
+          const other=element.getBoundingClientRect();
+          return controls.left>=other.right||controls.right<=other.left||
+            controls.top>=other.bottom||controls.bottom<=other.top;
+        });
+      }),`camera controls cover HUD: ${name}`);
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+      const pixels=await p.locator(canvasSelector).screenshot({path:path.join(output,`${name}-canvas.png`)});
+      assert.ok(palette(pixels)>45);
+      const boardSnapshot=await p.screenshot({path:path.join(output,`${name}-battle.png`)});
+      assert.ok(palette(boardSnapshot)>45);
+      assert.equal(await p.locator('#rotate-hint').isVisible(),mobile&&height>width);
+      const initialRadius=await p.evaluate(()=>camTargetRadius);
+      if(mobile&&width===390){
+        const session=await p.context().newCDPSession(p);
+        const x=q.x+q.width*.49,y=q.y+q.height*.47;
+        const touch=(type,points)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([x,y,id])=>({x,y,id}))});
+        await touch('touchStart',[[x-16,y,1],[x+16,y,2]]);
+        await touch('touchMove',[[x-46,y+15,1],[x+46,y+15,2]]);
+        await touch('touchEnd',[]);
+        assert.ok(await p.evaluate(r=>camTargetRadius<r&&Math.abs(camTargetZ)>.15,initialRadius),'pinch and pan');
+      }else if(!mobile){
+        const x=q.x+q.width*.43,y=q.y+q.height*.76;
+        await p.mouse.move(x,y);await p.mouse.wheel(0,-186);
+        await p.waitForFunction(r=>camTargetRadius<r,initialRadius);
+        await p.mouse.down();await p.mouse.move(x+45,y+12,{steps:5});await p.mouse.up();
+        assert.ok(await p.evaluate(()=>Math.abs(camTargetX)>.15));
+      }
+      await p.locator('#btn-reset-view').click();
+      await p.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.08&&Math.abs(camX)<.08);
+      await frame(p);
+      await p.locator('#open-shop').click();
+      await p.locator('#shop-tab-items').click();
+      await p.locator('.shop-good[data-rarity="legendary"] .shop-price').waitFor();
+      await p.screenshot({path:path.join(output,`${name}-shop.png`)});
+      await p.keyboard.press('Escape');
+      await waitDialogClosed(p,'#shop-overlay');
+      assert.equal(await p.evaluate(()=>document.activeElement.id),'open-shop');
+      if(width===1920){
+        const entries=new Set();
+        for(let id=0;id<12;id++){
+          const proof=await p.evaluate(id=>{
+            const map=TD.maps[id];battleMap=map;resetBoard();enterBoard();
+            const trail=scenery.getObjectByName('Battle path');
+            const pads=tileMeshes.filter(tile=>tile.userData.pad);
+            const terrain=!!scenery.getObjectByName('Terrain island')&&!scene.getObjectByName('Shop floor');
+            const hidden=tileMeshes.length===map.cells.length&&tileMeshes.every(tile=>!tile.material.visible);
+            const routed=!!trail&&trail.geometry.index.count>map.path.length*6;
+            const round=pads.length===map.build.length&&pads.every(tile=>tile.userData.pad.geometry.type==='LatheGeometry');
+            const visual=[trail?.material.color.getHex(),scenery.userData.plot];
+            startRaidWave();tickRaid(.01);
+            const imp=raidImps[0];
+            return {terrain,hidden,routed,round,visual,arrival:imp.el.dataset.arrival,active:activeEnemies().includes(imp)};
+          },id);
+          assert.ok(proof.terrain&&proof.hidden&&proof.routed&&proof.round&&!proof.active,JSON.stringify({id,proof}));
+          entries.add(proof.arrival);
+          const theme={0:'woodland-road',1:'graveyard',5:'red-castle',7:'crystal-cave'}[id];
+          if(theme){
+            await p.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.04);
+            const shot=await p.locator(canvasSelector).screenshot({path:path.join(output,`${theme}.png`)});
+            assert.ok(palette(shot)>45,theme);
+          }
+        }
+        assert.deepEqual([...entries].sort(),['cave','drop','grave','portal']);
+      }
+      assert.deepEqual(errors,[]);
+      console.log(`Matrix: ${name} HUD, home, framing, controls and shop passed`);
+      await p.context().close();
+    }
+    await blitz.locator('#challenge-overlay').waitFor({timeout:105000});
+    assert.ok(Date.now()-blitzStarted>=89000);
+    assert.match(await blitz.locator('#challenge-dialog-title').textContent(),/Blitz complete/);
+    assert.ok(await blitz.evaluate(()=>mode==='blitz'&&run.done&&!defeatedShopkeeper&&challengeProgress.blitzBest>320));
+    assert.deepEqual(errors,[]);
+    await blitz.context().close();
+    console.log(`Stage 4: real ${Math.round((Date.now()-blitzStarted)/1000)}s Blitz, five viewports, 12 map entries, zero console errors (${output})`);
+  }finally{
+    if(browser)await browser.close();
+    server.close();
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});

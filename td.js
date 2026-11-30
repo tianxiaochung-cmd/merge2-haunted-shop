@@ -1,19 +1,23 @@
 var HauntedDefense = (function(){
-  var routes=[
-    '00 01 02 03 13 23 22 21 20 30 40 41 42 43 53 54 55',
-    '00 01 11 21 20 30 40 50 51 41 31 32 42 52 53 54 55',
-    '00 10 20 30 31 32 22 12 02 03 04 14 24 34 44 54 55',
-    '00 10 20 30 31 21 22 23 24 14 15 25 35 34 44 43 53 54 55',
-    '00 01 11 21 31 41 51 52 42 43 53 54 44 34 24 25 35 45 55',
-    '00 01 02 03 13 14 04 05 15 25 24 23 22 32 42 52 53 54 55',
-    '00 01 11 21 31 32 33 34 24 25 35 45 44 43 42 41 51 52 53 54 55',
-    '00 01 11 21 22 23 24 34 44 43 42 32 31 30 40 50 51 52 53 54 55',
-    '00 01 11 10 20 30 31 41 40 50 51 52 53 43 33 23 24 34 35 45 55',
-    '00 10 11 12 13 23 33 32 42 43 53 54 44 34 24 14 04 05 15 25 35 45 55',
-    '00 10 20 30 40 50 51 41 42 52 53 54 44 34 24 23 13 14 15 25 35 45 55',
-    '00 01 11 12 02 03 13 23 33 43 42 52 53 54 44 34 24 14 15 25 35 45 55'
+  // Waypoints use row/column, and # reserves space for scenery.
+  var layouts=[
+    [19,'..#....##/........./........./........./##......#','10 13 33 36 26 28'],
+    [20,'......#/......./....#../..#..../......./......./#......','00 40 45 15 16 66'],
+    [21,'..#....#/......../......../..#...../......../#......#','01 41 44 14 16 56'],
+    [17,'......#/......./......./...#.../......./......./.......','10 15 55 51 31 30 60 63'],
+    [18,'#........#/........../...#....../........../#........#','10 13 03 07 37 35 45 48'],
+    [16,'#......./......../......../...##.../......../......../#......#','10 14 04 07 47 45 65 62'],
+    [16,'#........#/........../....#...../........../#........#','10 17 37 32 42 48'],
+    [15,'......../..#...../......../......../......../#......#','00 04 24 21 41 47 37'],
+    [14,'......#/......./..#..../......./......./....#../......./#......','00 40 44 14 16 66 63 73'],
+    [15,'#......#/......../......../...##.../...##.../......../......../#......#','10 16 66 61 31 32 52 54'],
+    [14,'......../......../...#..../......../......../..#...../#......#','00 50 51 11 15 55 57 37'],
+    [13,'#.......#/........./........./...###.../...###.../........./#.......#','10 17 57 51 31 32 22 26 36']
   ];
-  function distance(a,b){return Math.abs((a/6|0)-(b/6|0))+Math.abs(a%6-b%6);}
+  function row(cell,map){return Math.floor(cell/map.width);}
+  function col(cell,map){return cell%map.width;}
+  function index(r,c,map){return r*map.width+c;}
+  function distance(a,b,map){return Math.abs(row(a,map)-row(b,map))+Math.abs(col(a,map)-col(b,map));}
   function routeScore(path){
     var runs=[],direction=0;
     for(var i=1;i<path.length;i++){
@@ -24,15 +28,42 @@ var HauntedDefense = (function(){
     // Reward straight runs of at least four tiles and penalize each turn.
     return runs.reduce(function(score,run){return score+(run>=3?run:0)-1;},1);
   }
-  var maps=routes.map(function(route,id){
-    var path=route.split(' ').map(function(cell){return Number(cell[0])*6+Number(cell[1]);});
+  var maps=layouts.map(function([count,mask,waypoints],id){
+    var rows=mask.split('/').map(function(line){return line.trim();});
+    var map={id:id,width:rows[0].length,height:rows.length};
+    var path=[],visited=new Set(),r,c;
+    function append(){
+      var cell=index(r,c,map);
+      if(rows[r]?.[c]!=='.'||visited.has(cell))throw Error('Invalid road in map '+id+' at '+r+','+c);
+      visited.add(cell);path.push(cell);
+    }
+    waypoints.split(' ').forEach(function(token,i){
+      var toR=Number(token[0]),toC=Number(token[1]);
+      if(!i){r=toR;c=toC;append();return;}
+      if(r!==toR&&c!==toC)throw Error('Diagonal road in map '+id);
+      while(r!==toR||c!==toC){r+=Math.sign(toR-r);c+=Math.sign(toC-c);append();}
+    });
     var pathIndex=new Map(path.map(function(cell,i){return [cell,i];}));
-    var build=Array.from({length:36},function(_,i){return i;}).filter(function(i){return !pathIndex.has(i);});
+    var candidates=[];
+    rows.forEach(function(line,r){
+      if(line.length!==map.width)throw Error('Ragged mask in map '+id);
+      for(var c=0;c<map.width;c++){
+        var cell=index(r,c,map);
+        if(line[c]!=='.'||visited.has(cell))continue;
+        var roadDistance=Math.min(...path.map(function(step){return distance(step,cell,map);}));
+        candidates.push({cell:cell,score:roadDistance*10+(r*7+c*3+id)%10});
+      }
+    });
+    if(candidates.length<count)throw Error('Not enough plots in map '+id);
+    var build=candidates.sort(function(a,b){return a.score-b.score||a.cell-b.cell;})
+      .slice(0,count).map(function(p){return p.cell;}).sort(function(a,b){return a-b;});
     var high=[build[1+id%3],build[6+id%3],...(id%2?[build[10]]:[])];
     var slow=[path[4+id%3],path[path.length-5],...(id%2?[path[9]]:[])];
     var decor=[...build].reverse().find(function(cell){return !high.includes(cell);});
-    var locks=[...build].reverse().filter(function(cell){return !high.includes(cell);}).slice(0,6);
-    return {id:id,path:path,pathIndex:pathIndex,build:build,high:high,slow:slow,decor:decor,locks:locks};
+    var locks=[...build].reverse().filter(function(cell){return !high.includes(cell);}).slice(0,Math.min(6,count-10));
+    var cells=path.concat(build).sort(function(a,b){return a-b;});
+    return Object.assign(map,{path:path,pathIndex:pathIndex,build:build,buildSet:new Set(build),cells:cells,
+      high:high,slow:slow,decor:decor,locks:locks});
   });
   var routeScores=maps.map(function(map){return routeScore(map.path);});
   var weights=[[55,33,12],[40,30,15,10,5],[32,24,16,12,8,5,3],[25,22,16,13,10,7,5,2]];
@@ -84,6 +115,11 @@ var HauntedDefense = (function(){
   }
   function wavesFor(level){return 3+Math.floor((level-1)*7/19);}
   function offeringCoins(mergeCoins){return Math.min(25,mergeCoins*2);}
+  function offeringRecipe(tier,mergeCoins){
+    if(!Number.isInteger(tier)||tier<2||tier>8)return null;
+    return {chance:tier<4?.95:tier<6?.90:.85,hp:tier<5?1:2,coins:offeringCoins(mergeCoins),energy:25};
+  }
+  function craftOffering(recipe,random){return random()<recipe.chance;}
   function attackRange(tier,map,cell){return towers[tier].range+(map.high.includes(cell)?.5:0);}
   function fear(hp,progress,end){
     if(hp<2)return 'trembling';
@@ -94,8 +130,31 @@ var HauntedDefense = (function(){
     return {hp:Number.isInteger(data.heroHp)?Math.min(10,Math.max(0,data.heroHp)):10,
       energy:[0,25,50,75,100].includes(data.heroEnergy)?data.heroEnergy:0};
   }
-  function nearest(cells,origin){
-    return cells.reduce(function(best,cell){return best===undefined||distance(cell,origin)<distance(best,origin)?cell:best;},undefined);
+  function nearest(cells,origin,map){
+    return cells.reduce(function(best,cell){
+      if(best===undefined)return cell;
+      var d=distance(cell,origin,map),minimum=distance(best,origin,map);
+      return d<minimum||(d===minimum&&cell<best)?cell:best;
+    },undefined);
+  }
+  function layoutPieces(pieces,from,to,available){
+    var open=new Set(available),placed=[],deferred=[],overflow=[];
+    function place(cell,piece){
+      open.delete(cell);placed.push({r:row(cell,to),c:col(cell,to),tier:piece.tier});
+    }
+    pieces.forEach(function(piece){
+      var r=Math.round(piece.r*(to.height-1)/(from.height-1));
+      var c=Math.round(piece.c*(to.width-1)/(from.width-1));
+      var cell=index(r,c,to);
+      if(open.has(cell))place(cell,piece);
+      else deferred.push([cell,piece]);
+    });
+    deferred.forEach(function([cell,piece]){
+      var next=nearest(Array.from(open),cell,to);
+      if(next===undefined)overflow.push(piece);
+      else place(next,piece);
+    });
+    return {placed:placed,overflow:overflow};
   }
   function blockedPlots(map,locks,blocked,released,count,random){
     var eligible=map.build.filter(function(cell){return !map.high.includes(cell);});
@@ -110,6 +169,8 @@ var HauntedDefense = (function(){
     var blocks=sample(open,Math.min(count,Math.max(0,usable-10)+closed.length));
     return {blocks:blocks,opens:sample(closed,blocks.length)};
   }
-  return {maps:maps,chooseMap:chooseMap,band:band,distance:distance,nearest:nearest,pool:pool,towers:towers,
-    enemy:enemy,wavePlan:wavePlan,wavesFor:wavesFor,offeringCoins:offeringCoins,attackRange:attackRange,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
+  return {maps:maps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
+    layoutPieces:layoutPieces,pool:pool,towers:towers,
+    enemy:enemy,wavePlan:wavePlan,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
+    attackRange:attackRange,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();
