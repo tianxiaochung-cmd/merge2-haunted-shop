@@ -44,6 +44,19 @@ test('only configured levels use a deadline; final rush intensifies and backs of
   }
 });
 
+test('level stars use progressively higher HP thresholds across all 20 levels',()=>{
+  const rank=load('levels.js','levelStars');
+  const ranksByBand=[
+    [0,1,1,2,2,3,3,3,3,3,3],
+    [0,1,1,1,2,2,3,3,3,3,3],
+    [0,1,1,1,1,2,2,2,3,3,3],
+    [0,1,1,1,1,1,2,2,2,3,3]
+  ];
+  for(let level=1;level<=20;level++){
+    assert.deepEqual(Array.from({length:11},(_,hp)=>rank(level,hp)),ranksByBand[Math.floor((level-1)/5)],`level ${level}`);
+  }
+});
+
 test('12 maps have continuous roads and distinct, usable build masks',()=>{
   const sizes=[[9,5,19],[7,7,20],[8,6,21],[7,7,17],[10,5,18],[8,7,16],
     [10,5,16],[8,6,15],[7,8,14],[8,8,15],[8,7,14],[9,7,13]];

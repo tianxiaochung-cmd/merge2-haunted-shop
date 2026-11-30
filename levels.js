@@ -40,9 +40,13 @@ function readChallengeProgress(data){
     blitzBest:Number.isFinite(data.blitzBest)?Math.max(0,Math.floor(data.blitzBest)):0
   };
 }
-function levelStars(remaining,limit){
-  var percent=remaining*100/limit;
-  return percent>=60?3:percent>=30?2:1;
+var LEVEL_STAR_HP=[[3,5],[4,6],[5,8],[6,9]];
+function levelStarRequirements(level){
+  return LEVEL_STAR_HP[Math.floor((level-1)/5)];
+}
+function levelStars(level,hp){
+  var [two,three]=levelStarRequirements(level);
+  return hp>=three?3:hp>=two?2:hp>0?1:0;
 }
 function goalProgress(goal,run){
   return goal[0]==='earn'?run.earned:goal[0]==='serve'?run.served:(run.made[goal[2]]||0);

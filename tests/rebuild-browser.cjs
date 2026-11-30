@@ -259,8 +259,12 @@ async function mergePair(p){
     await desktop.locator('#mode-levels').click();
     await desktop.locator('[data-level="11"]').click();
     assert.match(await desktop.locator('#challenge-dialog-content').textContent(),/Survive 120s and clear at least 2 waves/);
+    assert.equal(await desktop.locator('.star-targets-title').textContent(),'Stars by HP at victory');
+    assert.deepEqual(await desktop.locator('.star-targets > *').allTextContents(),
+      ['1 star','1–4','2 stars','5–7','3 stars','8–10']);
     await desktop.locator('#challenge-actions .btn-primary').click();
     assert.match(await desktop.locator('#challenge-limit').textContent(),/120/);
+    assert.equal(await desktop.locator('#challenge-stars').textContent(),'HP at victory: 1★ 1–4 · 2★ 5–7 · 3★ 8+');
     await desktop.locator('#map-veil').waitFor({state:'hidden'});
     const liveWhileCrafting=await desktop.evaluate(()=>{
       const first=boardPieces().find(piece=>piece.tier===2);
@@ -291,10 +295,12 @@ async function mergePair(p){
     await desktop.screenshot({path:path.join(output,'timed-level-rush.png')});
     await desktop.evaluate(()=>tickChallenge(run.deadline));
     assert.match(await desktop.locator('#challenge-dialog-content').textContent(),/Time is up/);
+    assert.equal(await desktop.locator('[data-copy="starsEarned"]').count(),0);
     assert.equal(await desktop.evaluate(()=>mode),'levels');
     await desktop.locator('#challenge-actions .btn').last().click();
     const difficulties=await desktop.evaluate(()=>{
       const rng=Math.random, results={};
+      const resultLine=key=>document.querySelector(`#challenge-dialog-content [data-copy="${key}"]`)?.textContent??null;
       function finishAnimation(){
         for(let i=0;i<5&&mergeInProgress;i++){
           const queue=animQueue;animQueue=[];
@@ -327,7 +333,9 @@ async function mergePair(p){
           if(run.seconds&&now>=run.deadline)tickChallenge(now);
           else tickRaid(.05,now);
         }
-        const result={hp:hero.hp,done:!!run.done,waves:run.cleared,outcome:run.done?document.getElementById('challenge-dialog-title').textContent:null};
+        const result={hp:hero.hp,done:!!run.done,waves:run.cleared,
+          outcome:run.done?document.getElementById('challenge-dialog-title').textContent:null,
+          earned:resultLine('starsEarned'),hpLine:resultLine('victoryHp')};
         document.querySelector('#challenge-overlay').classList.remove('show');syncGameDialog();
         return result;
       }
@@ -335,6 +343,11 @@ async function mergePair(p){
         for(const policy of ['idle','poor','active'])results[policy]=defend(1,policy);
         results.late=defend(16,'active');
         results.timed=defend(11,'active');
+        startChallenge(11);finishMapTransition();
+        hero.hp=5;run.cleared=timedWaveMinimum(11);
+        tickChallenge(run.deadline);
+        results.replay=[resultLine('starsEarned'),resultLine('victoryHp'),JSON.parse(localStorage.getItem(SAVE_KEY)).levels.stars[11]];
+        document.querySelector('#challenge-overlay').classList.remove('show');syncGameDialog();
         startEndless(true);
         document.querySelector('#decree-overlay').classList.remove('show');syncGameDialog();
         for(let i=0;i<12&&hero.hp>0;i++){
@@ -355,6 +368,13 @@ async function mergePair(p){
     assert.ok(difficulties.poor.done&&difficulties.poor.hp===0&&/failed/i.test(difficulties.poor.outcome));
     assert.ok(difficulties.timed.done&&difficulties.timed.hp>0&&/cleared/i.test(difficulties.timed.outcome));
     assert.ok(difficulties.late.done&&difficulties.late.hp>0&&/cleared/i.test(difficulties.late.outcome));
+    assert.equal(difficulties.active.earned,'3 of 3 stars');
+    assert.equal(difficulties.idle.earned,null);
+    assert.equal(difficulties.poor.earned,null);
+    assert.equal(difficulties.timed.earned,'3 of 3 stars');
+    assert.equal(difficulties.late.earned,'1 of 3 stars');
+    assert.equal(difficulties.late.hpLine,'HP remaining: 5 / 10');
+    assert.deepEqual(difficulties.replay,['2 of 3 stars','HP remaining: 5 / 10',3]);
     assert.equal(difficulties.endlessHp,0);
     await desktop.context().close();
 
@@ -368,7 +388,26 @@ async function mergePair(p){
       assert.ok(rect.y+rect.height<=height,`modes below fold: ${name}`);
       await p.locator('#language-switch').click();
       assert.match(await p.locator('#mode-title').textContent(),/闹鬼/);
+      if(mobile){
+        await p.locator('#mode-levels').click();
+        await p.locator('[data-level="1"]').click();
+        assert.equal(await p.locator('.star-targets-title').textContent(),'星级条件：通关时剩余生命');
+        assert.deepEqual(await p.locator('.star-targets > *').allTextContents(),
+          ['1 星','1–2','2 星','3–4','3 星','5–10']);
+        const briefing=await p.locator('#challenge-dialog').boundingBox();
+        assert.ok(briefing.y>=0&&briefing.y+briefing.height<=height,`star brief clipped: ${name}`);
+        if(width===320)await p.screenshot({path:path.join(output,`${name}-star-targets.png`)});
+        await p.locator('#challenge-actions .btn-primary').click();
+        await p.locator('#map-veil').waitFor({state:'hidden'});
+        const starHud=p.locator('#challenge-stars');
+        assert.equal(await starHud.textContent(),'通关生命：1 星 1–2 · 2 星 3–4 · 3 星 5+');
+        assert.ok(await starHud.evaluate(el=>el.scrollWidth===el.clientWidth&&el.getBoundingClientRect().bottom<=innerHeight));
+        await frame(p);
+        if(width===320)await p.screenshot({path:path.join(output,`${name}-star-hud.png`)});
+        await p.locator('#btn-modes').click();
+      }
       await endless(p);
+      assert.equal(await p.locator('#challenge-stars').isVisible(),false);
       await frame(p);
       const q=await p.locator(canvasSelector).boundingBox();
       assert.ok(q.x>=0&&q.x+q.width<=width&&q.y+q.height<=height,JSON.stringify({name,q}));

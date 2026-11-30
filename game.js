@@ -1251,7 +1251,7 @@ function reachShop(imp){
   if(mode==='endless'){
     restoreBattlefield();resetRaid(30);persistRaid();
     showModal(coins,'heroLost');
-  }else if(run.level)finishLevel(0,'heroLost');
+  }else if(run.level)finishLevel('heroLost');
   else finishBlitz();
 }
 function endWave(){
@@ -1270,7 +1270,7 @@ function endWave(){
   if(result.bossDrop)showToast(mode==='blitz'?'blitzBossLoot':'bossLoot',result.bossDrop);
   if(run?.level){
     if(!run.seconds||qualified)run.cleared++;
-    if(!run.seconds&&run.cleared>=TD.wavesFor(run.level))finishLevel(levelStars(hero.hp,10));
+    if(!run.seconds&&run.cleared>=TD.wavesFor(run.level))finishLevel();
   }
 }
 function awardBattleCoins(amount){
@@ -2058,6 +2058,9 @@ Object.assign(GAME_COPY.en,{
   movesOut:'Out of moves, with no merges or orders left to play.', timeOut:'Time’s up. Give it another try!',
   noActions:'No playable moves or orders left.', walletReward:n=>`+${n} coins to your wallet`,
   starsEarned:n=>`${n} of 3 stars`, replay:'Play again', blitzTitle:'Blitz',
+  starTargets:'Stars by HP at victory', starTarget:n=>n===1?'1 star':`${n} stars`,
+  starHud:(two,three)=>`HP at victory: 1★ 1–${two-1} · 2★ ${two}–${three-1} · 3★ ${three}+`,
+  victoryHp:n=>`HP remaining: ${n} / 10`,
   score:n=>`Score: ${n}`, combo:(n,s)=>`×${n} combo · ${s}s`, noCombo:'No combo',
   blitzOrder:(name,tier,n)=>`${name} wants ${itemName(tier)}. Reward: ${n} points.`,
   blitzServed:(name,tier,n)=>`${name} got their ${itemName(tier)}. +${n} points!`,
@@ -2092,6 +2095,9 @@ Object.assign(GAME_COPY.zh,{
   movesOut:'步数用完，已没有可合成或交付的物品。', timeOut:'时间到了，再试一次吧！',
   noActions:'已没有可合成或交付的物品。', walletReward:n=>`钱包 +${n} 金币`,
   starsEarned:n=>`获得 ${n}/3 星`, replay:'再来一局', blitzTitle:'限时挑战',
+  starTargets:'星级条件：通关时剩余生命', starTarget:n=>`${n} 星`,
+  starHud:(two,three)=>`通关生命：1 星 1–${two-1} · 2 星 ${two}–${three-1} · 3 星 ${three}+`,
+  victoryHp:n=>`通关剩余生命：${n} / 10`,
   score:n=>`得分：${n}`, combo:(n,s)=>`×${n} 连锁 · ${s} 秒`, noCombo:'暂无连锁',
   blitzOrder:(name,tier,n)=>`${name} 想要${itemName(tier)}，奖励 ${n} 分。`,
   blitzServed:(name,tier,n)=>`${name} 收到了${itemName(tier)}，获得 ${n} 分！`,
@@ -2473,6 +2479,18 @@ function showChallengeDialog(title,args,content,actions){
 function copyLine(body,key,...args){
   var p=document.createElement('p');setCopy(p,key,...args);body.appendChild(p);return p;
 }
+function showStarTargets(body,id){
+  var [two,three]=levelStarRequirements(id);
+  copyLine(body,'starTargets').className='star-targets-title';
+  var rows=document.createElement('dl');rows.className='star-targets';
+  [[1,two-1],[two,three-1],[three,10]].forEach(function([min,max],i){
+    var label=document.createElement('dt'),range=document.createElement('dd');
+    setCopy(label,'starTarget',i+1);
+    range.textContent=`${min}–${max}`;
+    rows.append(label,range);
+  });
+  body.appendChild(rows);
+}
 function showLevelBrief(id){
   if(id<1||id>challengeProgress.levels.unlocked)return;
   var level=LEVELS[id-1];
@@ -2484,6 +2502,7 @@ function showLevelBrief(id){
       copyLine(body,'defendWaves',TD.wavesFor(id)).className='mission-label';
       copyLine(body,'movesLeft',level.moves);
     }
+    showStarTargets(body,id);
   },[['launch',function(){startChallenge(id);}],['backLevels',showLevels]]);
 }
 function timedWaveMinimum(id){return Math.ceil(TD.wavesFor(id)/3);}
@@ -2539,8 +2558,10 @@ function renderChallengeHud(now){
   if(run.seconds){timeBar.max=run.seconds*1000;timeBar.value=remaining;}
   var goals=document.getElementById('challenge-goals');
   goals.hidden=!level;
+  document.getElementById('challenge-stars').hidden=!level;
   if(level){
     updateText('challenge-goals',run.seconds?text('timedProgress',run.cleared,timedWaveMinimum(run.level)):text('defendWaves',TD.wavesFor(run.level)));
+    updateText('challenge-stars',text('starHud',...levelStarRequirements(run.level)));
   }
   document.getElementById('blitz-stats').hidden=!!level;
   var chain=document.getElementById('blitz-chain');chain.hidden=!!level;
@@ -2560,12 +2581,14 @@ function tickChallenge(now){
   }
   if(now<run.deadline||mergeInProgress)return;
   if(!run.level)finishBlitz();
-  else if(run.cleared>=timedWaveMinimum(run.level))finishLevel(levelStars(hero.hp,10));
-  else finishLevel(0,'timedShort');
+  else if(run.cleared>=timedWaveMinimum(run.level))finishLevel();
+  else finishLevel('timedShort');
 }
 function checkLevel(){if(run&&!run.done)renderChallengeHud(performance.now());}
-function finishLevel(stars,reason){
-  var id=run.level,level=LEVELS[id-1];run.done=true;
+function finishLevel(reason){
+  var id=run.level,level=LEVELS[id-1],hp=hero.hp;
+  var stars=reason?0:levelStars(id,hp);
+  run.done=true;
   if(offeringDraft)closeOffering();
   restoreBattlefield();resetRaid(10);drawBattle();
   if(stars){
@@ -2579,9 +2602,10 @@ function finishLevel(stars,reason){
   actions.push([stars?'replay':'retryLevel',function(){showLevelBrief(id);}]);
   actions.push(['backLevels',function(){mode=null;run=null;showLevels();}]);
   showChallengeDialog(stars?'levelWon':'levelLost',[],function(body){
-    if(!stars){copyLine(body,reason);return;}
+    if(!stars){copyLine(body,reason||'heroLost');return;}
     body.insertAdjacentHTML('beforeend',starMarkup(stars));
     copyLine(body,'starsEarned',stars);
+    copyLine(body,'victoryHp',hp);
     copyLine(body,'walletReward',level.reward).className='result-highlight';
     if(id===LEVELS.length)copyLine(body,'allLevels');
   },actions);
