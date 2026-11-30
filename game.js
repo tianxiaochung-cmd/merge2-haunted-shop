@@ -1522,7 +1522,7 @@ function initThree(){
   var rW=W>10?W:320,rH=H>10?H:320;
   renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'default'});
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
-  renderer.setSize(rW,rH);
+  renderer.setSize(rW,rH,false);
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.outputEncoding=THREE.sRGBEncoding;
   renderer.toneMapping=THREE.ACESFilmicToneMapping;
@@ -1576,11 +1576,7 @@ function initThree(){
   renderer.domElement.addEventListener('touchstart',  onCanvasTouchStart, {passive:true});
   renderer.domElement.addEventListener('touchmove',   onCanvasTouchMove,  {passive:true});
 
-  new ResizeObserver(function(){
-    var atDefault=Math.abs(camTargetRadius-defaultCameraRadius())<0.01;
-    if(!resizeBoard())return;
-    if(atDefault)camRadius=camTargetRadius=defaultCameraRadius();
-  }).observe(wrapper);
+  new ResizeObserver(resizeBoard).observe(wrapper);
 
   // Reset-view button
   var rvBtn=document.getElementById('btn-reset-view');
@@ -1691,9 +1687,16 @@ function backToModes(){
 }
 function resizeBoard(){
   var wrapper=document.getElementById('canvas-wrapper'),width=wrapper.clientWidth,height=wrapper.clientHeight;
-  if(!width||!height)return false;
-  renderer.setSize(width,height);camera.aspect=width/height;camera.updateProjectionMatrix();
-  return true;
+  if(!width||!height)return;
+  var aspect=width/height,previousFit=defaultCameraRadius();
+  renderer.setSize(width,height,false);
+  if(camera.aspect===aspect)return;
+  camera.aspect=aspect;
+  camera.updateProjectionMatrix();
+  var scale=defaultCameraRadius()/previousFit;
+  camRadius*=scale;
+  camTargetRadius*=scale;
+  setCameraFromSpherical();
 }
 function resetBoard(){
   board=newBoard();itemGroup.clear();clearSelRing();cancelCanvasPointer();
