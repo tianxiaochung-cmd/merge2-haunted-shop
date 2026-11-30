@@ -34,9 +34,10 @@ var textureLoader;
 var particleMaps = {};
 var audioClips = {
   click:'ui-sfx/click1.wav', merge:'ui-sfx/switch8.wav', coins:'rpg/handleCoins.ogg',
-  serve:'rpg/metalClick.ogg', warning:'rpg/creak2.ogg', hit:'rpg/metalLatch.ogg', tick:'ui-sfx/click2.wav'
+  serve:'rpg/metalClick.ogg', warning:'rpg/creak2.ogg', hit:'rpg/metalLatch.ogg', tick:'ui-sfx/click2.wav',
+  banish:'rpg/metalPot3.ogg', bossDown:'rpg/handleCoins2.ogg'
 };
-var muted=false, backgroundMusic;
+var muted=false, backgroundMusic, raidAudio;
 var playingSounds=new Set();
 try{muted=localStorage.getItem('haunted-shop-muted')==='1';}catch(e){}
 
@@ -52,6 +53,8 @@ function playSound(name){
 
 function startMusic(){
   if(muted)return;
+  if(!raidAudio&&window.AudioContext)raidAudio=new AudioContext();
+  if(raidAudio?.state==='suspended')raidAudio.resume().catch(function(){});
   if(!backgroundMusic){
     backgroundMusic=new Audio();
     backgroundMusic.preload='none';
@@ -68,11 +71,14 @@ muteInput.addEventListener('change',function(){
   muted=muteInput.checked;
   try{localStorage.setItem('haunted-shop-muted',muted?'1':'0');}catch(e){}
   if(!muted){startMusic();playSound('click');return;}
+  raidSignals.forEach(function(signal){signal.stop();});raidSignals.clear();
   if(backgroundMusic)backgroundMusic.pause();
   playingSounds.forEach(function(clip){clip.pause();});playingSounds.clear();
 });
 document.addEventListener('click',function(e){
-  if(e.target.closest('#mute-control,#language-switch'))return;
+  var settings=document.getElementById('game-settings');
+  if(settings.open&&!settings.contains(e.target))settings.open=false;
+  if(e.target.closest('#mute-control,#shake-control,#language-switch'))return;
   startMusic();
   if(e.target.closest('button'))playSound('click');
 });
@@ -121,13 +127,9 @@ var decree          = null;  // null | 'harvest'|'hospitality'|'expansion'|'rush
 var decreeDateKey   = '';    // 'YYYY-MM-DD' of when decree was chosen
 
 // Night Raid
-var raidWave        = 0;
-var raidImps        = [];    // [{hp, el, x (0-1 fraction), walkT}]
-var raidActive      = false;
-var raidTimer       = 0;     // seconds since game start
-var raidNextAt      = 120;   // first raid at 120s
-var raidWarned      = false;
-var gameStartMs     = 0;
+var raidWave=0,raidBosses=0,raidShake=true;
+var raid=null,raidImps=[],raidNextAt=120,raidWarning=false,gameStartMs=0;
+var raidBannerUntil=0,raidResultTimer,raidShakeMotion,raidSignals=new Set();
 var mode=null, run=null, endlessSave=null, challengeProgress=readChallengeProgress({});
 var endlessPending=0;
 var shopState=HauntedShop.read({});
@@ -152,14 +154,14 @@ function saveGame(){
     shelf:shelf.map(function(s){return s?s.tier:null;}),
     shelfSize:shelfSize, unlockCost:unlockCost, shelfExpandCost:shelfExpandCost,
     lockedCells:Array.from(lockedCells), lastSeen:Date.now(),
-    decree:decree, decreeDateKey:decreeDateKey, raidWave:raidWave,
+    decree:decree, decreeDateKey:decreeDateKey,
   };
   persistGame();
 }
 
 function persistGame(){
   try{localStorage.setItem(SAVE_KEY,JSON.stringify(Object.assign({},endlessSave,challengeProgress,shopState,{
-    coins:coins,endlessStarted:!!endlessSave
+    coins:coins,endlessStarted:!!endlessSave,raidWave:raidWave,raidBosses:raidBosses,raidShake:raidShake
   })));}catch(e){}
 }
 function loadSavedProgress(){
@@ -167,6 +169,10 @@ function loadSavedProgress(){
     var data=JSON.parse(localStorage.getItem(SAVE_KEY))||{};
     challengeProgress=readChallengeProgress(data);
     if(Number.isFinite(data.coins))coins=data.coins;
+    raidWave=Number.isSafeInteger(data.raidWave)&&data.raidWave>0?data.raidWave:0;
+    raidBosses=Number.isSafeInteger(data.raidBosses)&&data.raidBosses>=0?data.raidBosses:0;
+    raidShake=data.raidShake!==false;
+    document.getElementById('raid-shake').checked=raidShake;
     if(data.endlessStarted!==false&&Array.isArray(data.board))endlessSave=data;
     shopState=HauntedShop.read(data);
   }catch(e){}
@@ -178,7 +184,6 @@ function restoreEndless(data){
   lockedCells=new Set(data.lockedCells||[]);
   decree=data.decree||null;
   decreeDateKey=data.decreeDateKey||'';
-  raidWave=data.raidWave||0;
   var savedShelf=data.shelf||[];
   shelf=Array.from({length:shelfSize},function(_,i){return savedShelf[i]?{tier:savedShelf[i]}:null;});
   (data.board||[]).forEach(function(cell){
@@ -825,151 +830,279 @@ function expandShelf(){
 // ═══════════════════════════════════════════════════════════
 //  NIGHT RAID
 // ═══════════════════════════════════════════════════════════
-function tickRaid(dt){
-  if(raidActive){
-    // Move imps
-    raidImps.forEach(function(imp){
-      if(!imp.alive)return;
-      imp.walkT+=dt*0.04; // fraction per second; full walk ~25s
-      if(imp.walkT>=1){
-        // reached shop
-        imp.alive=false; imp.defeated=false;
-        coins=Math.max(0,coins-20);
-        updateCoinsUI();saveGame();
-        if(imp.el){impAfterimage(imp.el,'lunge');imp.el.remove();imp.el=null;}
-        showToast('theft');
-        checkRaidEnd();
-      } else {
-        // Update CSS position
-        if(imp.el){
-          imp.el.style.left=(lerp(imp.startX,imp.endX,imp.walkT)*100)+'%';
-          imp.el.style.top =(lerp(imp.startY,imp.endY,imp.walkT)*100)+'%';
-          setActorFrame(imp.el.firstElementChild,'imp',imp.walkT*25,7);
-        }
+var raidWrapper=document.getElementById('canvas-wrapper'),raidBanner=document.getElementById('raid-banner');
+var raidPortal=document.getElementById('raid-portal'),raidActors=document.getElementById('imp-container');
+var raidHud=document.getElementById('raid-hud'),bossHud=document.getElementById('boss-hud');
+var raidResult=document.getElementById('raid-overlay'),raidFlash=document.getElementById('raid-screen');
+var raidBursts=document.getElementById('raid-bursts');
+
+function raidPlan(number){
+  var hp=Math.min(3,1+Math.floor((number-1)/3));
+  return [3,4,5].map(function(size,index){
+    var wave=Array.from({length:size},function(){return ['imp',hp];});
+    if(index===2)wave.push(number%5===0?['boss',8]:['elite',2]);
+    return wave;
+  });
+}
+function raidHealthAfterHit(kind,hp,tier){
+  if(kind==='boss')return tier===null||tier>=4?hp-1:hp;
+  return tier>=hp?0:hp-1;
+}
+function raidReward(defeated){return 50+10*defeated;}
+function resetRaid(firstAt){
+  raid=null;raidImps=[];raidWarning=false;raidNextAt=firstAt;raidBannerUntil=0;
+  gameStartMs=Date.now();raidActors.replaceChildren();raidPortal.replaceChildren();
+  raidBursts.replaceChildren();clearTimeout(raidResultTimer);
+  raidBanner.hidden=raidHud.hidden=bossHud.hidden=true;
+  raidWrapper.classList.remove('raid-active');
+  raidFlash.className='';raidResult.classList.remove('show');
+  raidShakeMotion?.cancel();
+  raidSignals.forEach(function(signal){signal.stop();});raidSignals.clear();
+}
+function persistRaid(){
+  if(mode==='endless'&&!mergeInProgress)saveGame();
+  else persistGame();
+}
+function playRaidSignal(roar){
+  if(muted||raidAudio?.state!=='running')return;
+  var now=raidAudio.currentTime,duration=roar?1.3:1.95;
+  var signal=raidAudio.createOscillator(),filter=raidAudio.createBiquadFilter(),gain=raidAudio.createGain();
+  signal.type='sawtooth';
+  filter.type='lowpass';filter.frequency.value=roar?410:1380;filter.Q.value=roar?7:1;
+  if(roar){
+    signal.frequency.setValueAtTime(67,now);
+    signal.frequency.exponentialRampToValueAtTime(116,now+.19);
+    signal.frequency.exponentialRampToValueAtTime(33,now+duration);
+    filter.frequency.setValueAtTime(540,now);
+    filter.frequency.exponentialRampToValueAtTime(145,now+duration);
+  }else{
+    [400,770,400,770,400].forEach(function(f,i){signal.frequency.linearRampToValueAtTime(f,now+i*.43);});
+  }
+  gain.gain.setValueAtTime(.001,now);
+  gain.gain.exponentialRampToValueAtTime(roar?.14:.065,now+.12);
+  gain.gain.exponentialRampToValueAtTime(.001,now+duration);
+  signal.connect(filter).connect(gain).connect(raidAudio.destination);
+  raidSignals.add(signal);
+  signal.onended=function(){raidSignals.delete(signal);signal.disconnect();filter.disconnect();gain.disconnect();};
+  signal.start();signal.stop(now+duration);
+}
+function shakeRaid(strong){
+  if(!raidShake||reducedMotion.matches)return;
+  raidShakeMotion?.cancel();
+  var distance=strong?7:2;
+  var frames=[[0,0],[-1,.4],[.9,-.6],[-.7,-.25],[.45,.3],[-.24,0],[0,0]];
+  raidShakeMotion=document.getElementById('app').animate(frames.map(function([x,y]){
+    return {transform:'translate('+x*distance+'px,'+y*distance+'px)'};
+  }),{duration:strong?540:270});
+}
+function raidMessage(key,kind,until){
+  setCopy(raidBanner,key);raidBanner.dataset.kind=kind;raidBanner.hidden=false;raidBannerUntil=until;
+}
+function tickRaid(now){
+  if(raidBannerUntil&&now>=raidBannerUntil){raidBanner.hidden=true;raidBannerUntil=0;}
+  if(raid){
+    if(raid.nextAt){
+      if(now>=raid.nextAt){raid.index++;startRaidWave(now);}
+      else{
+        var seconds=Math.ceil((raid.nextAt-now)/1000);
+        if(raid.wait!==seconds){raid.wait=seconds;updateRaidHud();}
       }
-    });
+    }else{
+      raidImps.forEach(function(imp){
+        if(!imp.el)return;
+        var age=(now-raid.spawnedAt)/1000;
+        moveRaidImp(imp,Math.min(1,age/(imp.kind==='boss'?38:25)),age);
+        if(imp.walkT>=1){
+          var stolen=Math.min(coins,imp.kind==='boss'?100:imp.kind==='elite'?40:20);
+          coins-=stolen;raid.stolen+=stolen;updateCoinsUI();persistRaid();
+          resolveImp(imp,false);
+          showToast('raidStolen',imp.kind,stolen);
+        }
+      });
+      checkRaidWave(now);
+    }
     return;
   }
-
-  // Count up timer
   var elapsed=(Date.now()-gameStartMs)/1000;
-  // Warning 5s before raid
-  if(!raidWarned && elapsed >= raidNextAt-5){
-    raidWarned=true;
-    showRaidWarning();
+  var dialog=activeDialog();
+  if(!raidWarning&&mode==='endless'&&dialog&&dialog!==shopOverlay&&elapsed>=raidNextAt-5){raidNextAt=elapsed+5;return;}
+  if(!raidWarning&&elapsed>=raidNextAt-5){
+    raidWarning=true;raidNextAt=Math.max(raidNextAt,elapsed+5);raidFlash.className='raid-warning';
+    raidMessage('raidBanner','warning',0);playRaidSignal(false);
   }
-  if(elapsed >= raidNextAt){
-    raidWarned=false;
-    startRaid();
+  if(raidWarning&&elapsed>=raidNextAt){
+    raidWarning=false;raidFlash.className='';raidBanner.hidden=true;
+    raid={plan:raidPlan(++raidWave),index:0,defeated:0,stolen:0,nextAt:0,bossDrop:null};
+    raidWrapper.classList.add('raid-active');raidHud.hidden=false;
+    startRaidWave(now);persistRaid();
   }
 }
-
-function showRaidWarning(){
-  playSound('warning');
-  var banner=document.getElementById('raid-banner');
-  var wrapper=document.getElementById('canvas-wrapper'),guests=ghosts;
-  banner.classList.add('show');wrapper.classList.add('raid-warn');
-  setTimeout(function(){
-    if(guests!==ghosts)return;
-    banner.classList.remove('show');wrapper.classList.remove('raid-warn');
-  },5000);
-}
-
-function impAfterimage(el,motion){
-  if(reducedMotion.matches)return;
-  var sprite=el.firstElementChild.cloneNode();
-  sprite.className='imp-afterimage '+motion;
-  sprite.style.left=el.style.left;sprite.style.top=el.style.top;
-  el.parentNode.appendChild(sprite);
-  setTimeout(function(){sprite.remove();},460);
-}
-
-function startRaid(){
-  raidWave++;
-  raidActive=true;
-  document.getElementById('canvas-wrapper').classList.add('raid-active');
-  var hp=Math.min(3,1+Math.floor((raidWave-1)/3));
-  var count=3+Math.floor(Math.random()*3); // 3-5
-  raidImps=[];
-  var impContainer=document.getElementById('imp-container');
-  if(impContainer) impContainer.innerHTML='';
-
-  for(var i=0;i<count;i++){
-    (function(idx,impHp){
-      var el=document.createElement('button');
-      el.type='button';
-      el.className='imp';
-      var sx=10+idx*(80/(count-1||1));
-      el.style.left=sx+'%'; el.style.top='8%';
-      el.innerHTML=actorMarkup('imp')+'<span class="imp-hp">'+impHp+'</span>';
-      if(impContainer) impContainer.appendChild(el);
-
-      var imp={hp:impHp,maxHp:impHp,alive:true,defeated:false,el:el,
-        startX:sx/100,startY:0.08,endX:0.45+Math.random()*0.1,endY:0.75,walkT:0};
-      raidImps.push(imp);
-      updateImpCopy(imp,idx);
-
-      el.addEventListener('click',function(){attackImp(idx);});
-    })(i, hp);
-  }
-  showToast('raidStart',raidWave,count);
-}
-
-function updateImpCopy(imp,idx){
-  if(imp.el)imp.el.setAttribute('aria-label',text('imp',idx+1)+' · '+text('impHealth',imp.hp));
-}
-
-function attackImp(idx){
-  if(!selected){showToast('pickDefense');return;}
-  var imp=raidImps[idx];
-  if(!imp||!imp.alive)return;
-  var r=selected.r,c=selected.c,cell=board[r][c];if(!cell)return;
-  if(cell.tier===0){showToast('rainbowOnly');return;}
-
-  clearSelRing();selected=null;
-  var mesh=cell.mesh,worldPos=mesh.position.clone();
-  board[r][c]=null;
-  playSound('hit');
-  addTween({duration:0.3,ease:'out',
-    update:function(t){mesh.scale.setScalar(lerp(1,0,t));},
-    onDone:function(){removeFromScene(mesh);}
+function startRaidWave(now){
+  raid.nextAt=0;raid.spawnedAt=now;
+  var enemies=raid.plan[raid.index],boss=enemies.some(function(enemy){return enemy[0]==='boss';});
+  var bossEscortLanes=[.08,.21,.34,.72,.88];
+  raidPortal.dataset.boss=String(boss);
+  raidPortal.innerHTML='<i class="rift"></i><i class="rift-core"></i><i class="rift-smoke"></i><i class="rift-smoke"></i>';
+  raidImps=enemies.map(function([kind,hp],idx){
+    var lane=document.createElement('div'),el=document.createElement('button');
+    lane.className='imp-lane';el.type='button';el.className='imp imp-'+kind;el.dataset.imp=idx;
+    el.innerHTML=actorMarkup('imp')+'<span class="imp-hp">'+hp+'</span>'+
+      (kind==='boss'?'<img class="boss-crown" src="'+ASSETS+'fallback/crown.svg" alt="">':'');
+    lane.appendChild(el);raidActors.appendChild(lane);
+    var stride=idx/(enemies.length-1),escortLane=boss&&kind!=='boss'?bossEscortLanes[idx]:null;
+    var imp={kind:kind,hp:hp,el:el,lane:lane,stride:kind==='boss'?.5:stride,escortLane:escortLane,walkT:0};
+    moveRaidImp(imp,0,0);updateImpCopy(imp,idx);
+    el.addEventListener('click',function(){attackImp(idx);});
+    return imp;
   });
-
-  if(cell.tier>=imp.hp){
-    // Defeated
-    imp.alive=false;imp.defeated=true;
-    if(imp.el){impAfterimage(imp.el,'banish');imp.el.remove();imp.el=null;}
-    spawnParticles(worldPos.x,worldPos.y,worldPos.z,0xff4400,15);
-    showToast('repelled');
-  } else {
-    // Chip damage
-    imp.hp--;
-    if(imp.el){
-      var hpEl=imp.el.querySelector('.imp-hp');
-      if(hpEl)hpEl.textContent=imp.hp;
-      updateImpCopy(imp,idx);
-      imp.el.classList.add('imp-hit');
-      setTimeout(function(){if(imp.el)imp.el.classList.remove('imp-hit');},300);
-    }
-    showToast('impHit',imp.hp);
+  if(boss){
+    raidBosses++;persistRaid();
+    raidMessage('bossIncoming','boss',now+3200);
+    raidFlash.className='raid-boss-flash';playRaidSignal(true);shakeRaid(true);
+  }else{
+    playSound('warning');shakeRaid(false);
   }
-  checkRaidEnd();
+  updateRaidHud();
 }
-
-function checkRaidEnd(){
-  var alive=raidImps.filter(function(i){return i.alive;});
-  if(alive.length>0)return;
-  var defeated=raidImps.filter(function(i){return i.defeated;}).length;
-  raidActive=false;
-  document.getElementById('canvas-wrapper').classList.remove('raid-active');
-  var reward=50+10*defeated;
-  coins+=reward;updateCoinsUI();saveGame();
-  playSound('coins');
-  showToast('raidEnd',defeated,reward);
-  // Set next raid
-  raidNextAt=(Date.now()-gameStartMs)/1000 + 150;
-  renderShopUI();
+function moveRaidImp(imp,t,age){
+  imp.walkT=t;
+  var spread=Math.sin(Math.min(1,t/.42)*Math.PI/2);
+  var x=.5+(imp.stride-.5)*lerp(.29,.79,spread);
+  if(imp.escortLane!==null)x=lerp(.5+(imp.stride-.5)*.29,imp.escortLane,Math.min(1,age/.55));
+  var y=lerp(imp.kind==='boss'?.31:.27,.79,t);
+  imp.lane.style.transform='translate3d('+(x*100)+'%,'+(y*100)+'%,0)';
+  setActorFrame(imp.el.firstElementChild,'imp',age,imp.kind==='boss'?4:7);
 }
+function updateImpCopy(imp,idx){
+  if(imp.el)imp.el.setAttribute('aria-label',raidEnemyName(imp.kind,idx+1)+' · '+text('impHealth',imp.hp));
+}
+function raidEnemyName(kind,index){
+  return text(kind==='boss'?'bossName':kind==='elite'?'eliteName':index?'imp':'impName',index);
+}
+function updateRaidHud(){
+  if(!raid)return;
+  setCopy(document.getElementById('raid-wave'), 'raidWaveLabel',raid.index+1);
+  var living=raidImps.filter(function(imp){return imp.el;});
+  raid.remaining=living.length;
+  var boss=living.find(function(imp){return imp.kind==='boss';});
+  setCopy(document.getElementById('raid-left'),raid.nextAt?'raidBreak':'raidRemaining',raid.nextAt?raid.wait:living.length);
+  bossHud.hidden=!boss;
+  if(boss){
+    setCopy(document.getElementById('boss-health-text'),'bossHealth',boss.hp);
+    document.getElementById('boss-health').value=boss.hp;
+  }
+}
+function resolveImp(imp,defeated){
+  var el=imp.el,boss=imp.kind==='boss',focused=document.activeElement===el;
+  if(!reducedMotion.matches){
+    var sprite=el.firstElementChild.cloneNode(),at=centerOf(el);
+    sprite.className='imp-afterimage '+(defeated?'banish':'lunge');
+    sprite.style.width=sprite.style.height=(boss?68:34)+'px';
+    imp.lane.appendChild(sprite);
+    if(defeated)raidBurst(at,boss);
+  }
+  imp.el=null;el.remove();
+  if(focused)(raidImps.find(function(other){return other.el;})?.el||document.getElementById('btn-reset-view')).focus({preventScroll:true});
+  var lane=imp.lane;
+  setTimeout(function(){lane.remove();},470);
+}
+function raidBurst(at,boss){
+  var burst=document.createElement('div');burst.className='raid-burst'+(boss?' boss-burst':'');
+  burst.style.left=at.x+'px';burst.style.top=at.y+'px';raidBursts.appendChild(burst);
+  var ring=document.createElement('i');ring.className='raid-shockwave';burst.appendChild(ring);
+  var amount=boss?38:13;
+  for(var i=0;i<amount;i++){
+    var coin=i%3===0,el=document.createElement('i'),angle=i*2.39996;
+    var radius=(boss?125:45)*(.5+Math.random()*.5),x=Math.cos(angle)*radius,y=Math.sin(angle)*radius;
+    el.className=coin?'raid-splash-coin':'raid-spark';burst.appendChild(el);
+    el.animate([
+      {transform:'translate(0,0) scale(.68)',opacity:1},
+      {transform:'translate('+x+'px,'+(y*.6-(coin?radius:0))+'px) scale(1)',opacity:1,offset:.46},
+      {transform:'translate('+x*1.3+'px,'+(y+(boss&&coin?105:18))+'px) rotate('+(i*19)+'deg) scale(.64)',opacity:0}
+    ],{duration:boss?1250:520,easing:'cubic-bezier(.2,.65,.35,1)',delay:i%6*23,fill:'both'});
+  }
+  setTimeout(function(){burst.remove();},boss?1400:670);
+}
+function attackImp(idx){
+  var imp=raidImps[idx];
+  if(!canPlay()||mergeInProgress||!imp?.el)return;
+  var hammer=armedTool==='hammer'&&imp.kind==='boss';
+  if(armedTool&&!hammer)return;
+  if(!hammer&&!selected){showToast('pickDefense');return;}
+  var tier=null;
+  if(!hammer){
+    var r=selected.r,c=selected.c,cell=board[r][c];
+    if(!cell)return;
+    if(cell.tier===0){showToast('rainbowOnly');return;}
+    tier=cell.tier;
+    if(raidHealthAfterHit(imp.kind,imp.hp,tier)===imp.hp){showToast('bossGuard');return;}
+    clearSelRing();selected=null;board[r][c]=null;
+    var mesh=cell.mesh;
+    if(!reducedMotion.matches)flyTo(screenPoint(mesh.position),centerOf(imp.el),0,spriteImages[ITEMS[tier-1].sprite].src);
+    removeFromScene(mesh);
+  }else{
+    shopState.inventory.hammer--;armTool(null);
+  }
+  imp.hp=raidHealthAfterHit(imp.kind,imp.hp,tier);
+  if(!imp.hp){
+    raid.defeated++;resolveImp(imp,true);playSound(imp.kind==='boss'?'bossDown':'banish');
+    if(imp.kind==='boss'){
+      var drops=['hammer','shuffle','rainbow'];
+      raid.bossDrop=drops[Math.floor(Math.random()*drops.length)];
+      shopState.inventory[raid.bossDrop]++;coins+=200;updateCoinsUI();renderTools();
+      raidMessage('bossDown','victory',performance.now()+4000);shakeRaid(true);
+    }else showToast('repelled');
+  }else{
+    imp.el.querySelector('.imp-hp').textContent=imp.hp;updateImpCopy(imp,idx);
+    if(!reducedMotion.matches)imp.el.animate([{opacity:.48},{opacity:1}],{duration:240});
+    playSound('hit');
+    if(imp.kind==='boss'){shakeRaid(false);updateRaidHud();}
+    else showToast('impHit',imp.hp);
+  }
+  persistRaid();
+  checkRaidWave(performance.now());
+}
+function checkRaidWave(now){
+  if(raid.nextAt)return;
+  var remaining=raidImps.filter(function(imp){return imp.el;}).length;
+  if(remaining){
+    if(raid.remaining!==remaining)updateRaidHud();
+    return;
+  }
+  if(raid.index<2){
+    raid.nextAt=now+5000;raid.wait=5;updateRaidHud();return;
+  }
+  var result=raid,reward=raidReward(result.defeated);
+  raid=null;raidImps=[];raidNextAt=(Date.now()-gameStartMs)/1000+150;
+  raidWrapper.classList.remove('raid-active');raidFlash.className='';
+  raidHud.hidden=bossHud.hidden=true;raidBannerUntil=now+4800;
+  raidMessage('raidVictory','victory',raidBannerUntil);
+  coins+=reward;updateCoinsUI();persistRaid();playSound('coins');
+  showRaidResult(result,reward);
+}
+function showRaidResult(result,reward){
+  setCopy(document.getElementById('raid-result-summary'),'raidSummary',result.defeated);
+  var theftLine=document.getElementById('raid-result-loss'),bossLine=document.getElementById('raid-result-boss');
+  theftLine.hidden=!result.stolen;bossLine.hidden=!result.bossDrop;
+  if(result.stolen)setCopy(theftLine,'raidLoss',result.stolen);
+  if(result.bossDrop)setCopy(bossLine,'bossLoot',result.bossDrop);
+  setCopy(document.getElementById('raid-result-coins'),'raidPayout',reward);
+  raidResultTimer=setTimeout(function(){
+    if(run?.done)return;
+    shopOverlay.classList.remove('show');
+    raidResult.classList.add('show');syncGameDialog();
+  },result.bossDrop&&!reducedMotion.matches?1400:420);
+}
+function closeRaidResult(){
+  raidResult.classList.remove('show');syncGameDialog();
+  if(!activeDialog())document.getElementById('btn-reset-view').focus({preventScroll:true});
+}
+document.getElementById('raid-result-close').addEventListener('click',closeRaidResult);
+document.getElementById('raid-shake').addEventListener('change',function(){
+  raidShake=this.checked;
+  if(!raidShake)raidShakeMotion?.cancel();
+  persistGame();
+});
 
 // ═══════════════════════════════════════════════════════════
 //  CANVAS POINTER — orbit + game click
@@ -1048,6 +1181,10 @@ function onCanvasPointerUp(e){
   var target=itemUnderPointer();
   if(e.pointerType==='mouse')setHover(target);
   if(armedTool){
+    var bossTarget=document.elementFromPoint(e.clientX,e.clientY)?.closest('.imp-boss');
+    if(bossTarget&&armedTool==='hammer'){
+      attackImp(Number(bossTarget.dataset.imp));return;
+    }
     if(moved<=8){
       var tile=target||raycaster.intersectObjects(tileMeshes,false)[0]?.object.userData;
       if(tile)useTargetTool(tile.r,tile.c);
@@ -1058,11 +1195,11 @@ function onCanvasPointerUp(e){
     if(!source||!board[source.r][source.c])return;
     var drop=document.elementFromPoint(e.clientX,e.clientY);
     var ghost=drop&&drop.closest('.ghost-card:not(.ghost-waiting)');
-    var imp=drop&&drop.closest('.imp:not(.imp-defeated)');
+    var imp=drop&&drop.closest('.imp');
     if(ghost||imp){
       selected=source;
       if(ghost)serveGhost(Number(ghost.id.split('-')[1]));
-      else attackImp(raidImps.findIndex(function(i){return i.el===imp;}));
+      else attackImp(Number(imp.dataset.imp));
     }else if(target&&(source.r!==target.r||source.c!==target.c)){
       doMerge(source.r,source.c,target.r,target.c);
     }
@@ -1240,8 +1377,11 @@ function animate(now){
   var activeTweens=animQueue;animQueue=[];
   activeTweens.forEach(function(tw){if(!tw.update(dt))animQueue.push(tw);});
   tickIdle(dt);
-  if(mode==='endless'){tickGhostFloat(dt);tickShelfEarnings(now);tickRaid(dt);}
-  else if(!run.done){tickGhostFloat(dt);tickChallenge(now);}
+  if(mode==='endless'){tickGhostFloat(dt);tickShelfEarnings(now);tickRaid(now);}
+  else if(!run.done){
+    tickGhostFloat(dt);tickChallenge(now);
+    if(mode==='blitz'&&!run.done)tickRaid(now);
+  }
   renderer.render(scene,camera);
 }
 
@@ -1288,7 +1428,7 @@ function hideModal(){
 }
 
 var languageControl=document.getElementById('language-switch');
-var gameDialogs=['offline-overlay','decree-overlay','overlay','challenge-overlay','shop-overlay'].map(function(id){return document.getElementById(id);});
+var gameDialogs=['offline-overlay','decree-overlay','overlay','challenge-overlay','raid-overlay','shop-overlay'].map(function(id){return document.getElementById(id);});
 function activeDialog(){return gameDialogs.find(function(el){return el.classList.contains('show');});}
 function syncGameDialog(){
   var current=activeDialog();
@@ -1303,7 +1443,12 @@ function syncGameDialog(){
 document.addEventListener('keydown',function(e){
   if(e.key==='Escape'){
     if(activeDialog()===shopOverlay){e.preventDefault();closeMetaShop();}
+    else if(activeDialog()===raidResult){e.preventDefault();closeRaidResult();}
     else if(!activeDialog()&&armedTool){e.preventDefault();armTool(null);}
+    else if(!activeDialog()){
+      var settings=document.getElementById('game-settings');
+      if(settings.open){e.preventDefault();settings.open=false;settings.querySelector('summary').focus();}
+    }
     return;
   }
   if(e.key!=='Tab')return;
@@ -1536,6 +1681,7 @@ function backToModes(){
     endlessPending=pendingCoins;saveGame();
   }
   mode=null;run=null;
+  resetRaid(120);
   armTool(null);
   document.getElementById('challenge-overlay').classList.remove('show');
   document.getElementById('toast-container').replaceChildren();
@@ -1558,12 +1704,8 @@ function resetBoard(){
   animQueue=animQueue.filter(function(tween){return tween.particles;});
   lockedCells=new Set();decree=null;decreeDateKey='';
   ghostSpawnCount=0;vipActive=false;
-  raidWave=0;raidImps=[];raidActive=false;raidTimer=0;raidNextAt=120;raidWarned=false;
-  gameStartMs=Date.now();
-  document.getElementById('imp-container').replaceChildren();
-  document.getElementById('raid-banner').classList.remove('show');
+  resetRaid(mode==='blitz'?15:120);
   document.getElementById('toast-container').replaceChildren();
-  document.getElementById('canvas-wrapper').classList.remove('raid-active','raid-warn');
 }
 function enterBoard(){
   showView('play-area');resizeBoard();resetCamera();
@@ -1954,6 +2096,7 @@ function finishLevel(stars,reason){
 }
 function finishBlitz(){
   run.done=true;
+  resetRaid(15);
   var payout=HauntedShop.blitzPayout(run.score,challengeProgress.blitzBest);
   if(payout.bonus)challengeProgress.blitzBest=run.score;
   addWalletReward(payout.total);persistGame();
@@ -1967,6 +2110,31 @@ function finishBlitz(){
     copyLine(body,'walletReward',payout.total).className='result-highlight';
   },[['replay',function(){startChallenge(0);}],['backModes',backToModes]]);
 }
+
+Object.assign(GAME_COPY.en,{
+  gameSettings:'Settings',screenShake:'Screen shake',raidBanner:'Night raid incoming!',raidWaveLabel:n=>`Wave ${n} / 3`,
+  raidRemaining:n=>`${n} ${n===1?'enemy':'enemies'} left`,raidBreak:n=>`Next wave in ${n}s`,
+  impName:'Imp',eliteName:'Horned Elite',bossName:'The Hollow King',bossIncoming:'BOSS INCOMING!',
+  bossHealth:n=>`${n} / 8 HP`,bossHealthLabel:'Boss health',
+  bossGuard:'The Hollow King needs a tier 4+ piece or a hammer.',
+  raidStolen:(kind,n)=>`${raidEnemyName(kind)} reached the shop and stole ${n} coins!`,
+  bossDown:'The Hollow King is defeated!',raidVictory:'Invasion repelled!',raidContinue:'Continue',
+  raidSummary:n=>`${n} ${n===1?'enemy':'enemies'} defeated`,
+  raidLoss:n=>`Coins stolen: −${n}`,raidPayout:n=>`Raid reward: +${n} coins`,
+  bossLoot:id=>`Boss bounty: +200 coins and ${shopName(id)} ×1`
+});
+Object.assign(GAME_COPY.zh,{
+  gameSettings:'设置',screenShake:'屏幕震动',raidBanner:'夜袭即将来临！',raidWaveLabel:n=>`第 ${n} 波 / 共 3 波`,
+  raidRemaining:n=>`剩余 ${n} 只怪物`,raidBreak:n=>`下一波还有 ${n} 秒`,
+  impName:'小鬼',eliteName:'长角精英',bossName:'空洞之王',bossIncoming:'BOSS 来袭！',
+  bossHealth:n=>`${n} / 8 生命`,bossHealthLabel:'Boss 生命值',
+  bossGuard:'需要用四级以上棋子或锤子攻击空洞之王。',
+  raidStolen:(kind,n)=>`${raidEnemyName(kind)}闯进商店，偷走了 ${n} 金币！`,
+  bossDown:'空洞之王已被击败！',raidVictory:'入侵已击退！',raidContinue:'继续',
+  raidSummary:n=>`击败 ${n} 只怪物`,
+  raidLoss:n=>`被偷金币：−${n}`,raidPayout:n=>`夜袭奖励：+${n} 金币`,
+  bossLoot:id=>`Boss 悬赏：+200 金币和 ${shopName(id)} ×1`
+});
 
 // ═══════════════════════════════════════════════════════════
 //  BOOTSTRAP

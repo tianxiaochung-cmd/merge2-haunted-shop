@@ -23,9 +23,21 @@
       <button type="button" id="open-shop" class="btn btn-ghost btn-sm" aria-haspopup="dialog">
         <span aria-hidden="true" class="shop-awning"></span><span data-copy="shopOpen">Shop</span>
       </button>
-      <label id="mute-control" data-copy-title="mute" title="Mute">
-        <input type="checkbox" id="audio-muted"><span data-copy="mute">Mute</span>
-      </label>
+      <details id="game-settings">
+        <summary class="btn btn-ghost" data-copy-label="gameSettings" data-copy-title="gameSettings" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="#362a34"/><circle cx="15" cy="17" r="3" fill="#362a34"/>
+          </svg>
+        </summary>
+        <div class="settings-options">
+          <label id="mute-control" data-copy-title="mute" title="Mute">
+            <input type="checkbox" id="audio-muted"><span data-copy="mute">Mute</span>
+          </label>
+          <label id="shake-control" data-copy-title="screenShake" title="Screen shake">
+            <input type="checkbox" id="raid-shake" checked><span data-copy="screenShake">Screen shake</span>
+          </label>
+        </div>
+      </details>
       <div id="language-home">
         <button type="button" id="language-switch" data-copy-label="switchLanguage" data-copy-title="switchLanguage" aria-label="Switch to Chinese" title="Switch to Chinese"><span lang="zh-CN">中</span><span aria-hidden="true">/</span><span lang="en">EN</span></button>
       </div>
@@ -78,8 +90,17 @@
   <!-- 3-D canvas + overlays -->
   <div id="canvas-wrapper">
     <!-- Three.js canvas injected here -->
+    <div id="raid-sky" aria-hidden="true"></div>
+    <div id="raid-portal" aria-hidden="true"></div>
     <div id="imp-container"></div>
-    <div id="raid-banner" role="status" data-copy="raidBanner">Night raid! Imps incoming!</div>
+    <div id="raid-hud" hidden>
+      <strong id="raid-wave" role="status"></strong><span id="raid-left"></span>
+      <div id="boss-hud" hidden>
+        <div class="boss-heading"><strong data-copy="bossName">The Hollow King</strong><span id="boss-health-text"></span></div>
+        <progress id="boss-health" max="8" value="8" data-copy-label="bossHealthLabel" aria-label="Boss health"></progress>
+      </div>
+    </div>
+    <div id="raid-banner" role="status" hidden></div>
     <button type="button" id="btn-reset-view" data-copy-label="resetView" data-copy-title="resetView" title="Reset view" aria-label="Reset view">
       <img src="vendor/assets/kenney-ui/Extra/Default/icon_repeat_dark.png" alt="">
     </button>
@@ -107,6 +128,8 @@
 
 <!-- toasts -->
 <div id="toast-container" role="status"></div>
+<div id="raid-screen" aria-hidden="true"></div>
+<div id="raid-bursts" aria-hidden="true"></div>
 
 <!-- decree modal -->
 <div id="decree-overlay" role="dialog" aria-modal="true" aria-labelledby="decree-title">
@@ -161,6 +184,16 @@
     <div id="shop-tabs" role="tablist" aria-labelledby="meta-shop-title"></div>
     <div id="shop-goods" role="tabpanel" tabindex="0"></div>
     <p id="shop-notice" role="status"></p>
+  </section>
+</div>
+<div id="raid-overlay" role="dialog" aria-modal="true" aria-labelledby="raid-result-title">
+  <section id="raid-result">
+    <h2 id="raid-result-title" data-copy="raidVictory">Invasion repelled!</h2>
+    <p id="raid-result-summary"></p>
+    <p id="raid-result-loss" hidden></p>
+    <p id="raid-result-coins"></p>
+    <p id="raid-result-boss" hidden></p>
+    <button type="button" id="raid-result-close" class="btn btn-primary" data-copy="raidContinue">Continue</button>
   </section>
 </div>
 <script src="vendor/three.min.js"></script>
