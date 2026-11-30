@@ -8,14 +8,14 @@
 //  DATA
 // ═══════════════════════════════════════════════════════════
 var ITEMS = [
-  { tier:1, name:'蜡烛',     sprite:'candle',          color:0x6b5a38, mergeCoins:10,  orderReward:15   },
-  { tier:2, name:'南瓜',     sprite:'pumpkin',         color:0x8b4500, mergeCoins:20,  orderReward:30   },
-  { tier:3, name:'蝙蝠糖',   sprite:'bat-candy',       color:0x5b2f8e, mergeCoins:40,  orderReward:60   },
-  { tier:4, name:'幽灵饼干', sprite:'ghost-cookie',    color:0x2b5a8e, mergeCoins:80,  orderReward:120  },
-  { tier:5, name:'女巫药水', sprite:'witch-potion',     color:0x2b7a3e, mergeCoins:160, orderReward:240  },
-  { tier:6, name:'闹鬼灯笼', sprite:'haunted-lantern',  color:0x8e2b2b, mergeCoins:320, orderReward:480  },
-  { tier:7, name:'骷髅蛋糕', sprite:'skull-cake',       color:0x3a3a3a, mergeCoins:640, orderReward:960  },
-  { tier:8, name:'金南瓜',   sprite:'golden-pumpkin',  color:0xd4a000, mergeCoins:0,   orderReward:1500 },
+  { tier:1, sprite:'candle',          mergeCoins:10,  orderReward:15   },
+  { tier:2, sprite:'pumpkin',         mergeCoins:20,  orderReward:30   },
+  { tier:3, sprite:'bat-candy',       mergeCoins:40,  orderReward:60   },
+  { tier:4, sprite:'ghost-cookie',    mergeCoins:80,  orderReward:120  },
+  { tier:5, sprite:'witch-potion',    mergeCoins:160, orderReward:240  },
+  { tier:6, sprite:'haunted-lantern', mergeCoins:320, orderReward:480  },
+  { tier:7, sprite:'skull-cake',      mergeCoins:640, orderReward:960  },
+  { tier:8, sprite:'golden-pumpkin',  mergeCoins:0,   orderReward:1500 },
 ];
 
 var SHELF_RATE   = 10;
@@ -72,17 +72,17 @@ muteInput.addEventListener('change',function(){
   playingSounds.forEach(function(clip){clip.pause();});playingSounds.clear();
 });
 document.addEventListener('click',function(e){
-  if(e.target.closest('#mute-control'))return;
+  if(e.target.closest('#mute-control,#language-switch'))return;
   startMusic();
   if(e.target.closest('button'))playSound('click');
 });
 
 // Daily Decree definitions
 var DECREES = [
-  { id:'harvest',     label:'丰收令', icon:'star',                 desc:'货架收益 +25%' },
-  { id:'hospitality', label:'厚待令', icon:'icon_outline_circle',  desc:'订单奖励 +20%' },
-  { id:'expansion',   label:'开拓令', icon:'icon_outline_square',  desc:'解锁/扩格费用 -30%' },
-  { id:'rush',        label:'急行令', icon:'arrow_decorative_e_small', desc:'新幽灵出现间隔 -20%' },
+  { id:'harvest',     icon:'star' },
+  { id:'hospitality', icon:'icon_outline_circle' },
+  { id:'expansion',   icon:'icon_outline_square' },
+  { id:'rush',        icon:'arrow_decorative_e_small' },
 ];
 
 // ═══════════════════════════════════════════════════════════
@@ -230,32 +230,42 @@ function showDecreeModal(onPick){
     var btn=document.createElement('button');
     btn.type='button';
     btn.className='decree-card';
-    btn.innerHTML='<span class="decree-label">'+uiIcon(d.icon)+d.label+'</span><span class="decree-desc">'+d.desc+'</span>';
+    btn.dataset.decree=d.id;
+    btn.innerHTML='<span class="decree-label">'+uiIcon(d.icon)+'<span></span></span><span class="decree-desc"></span>';
     btn.addEventListener('click',function(){
       decree=d.id;
       decreeDateKey=todayKey();
       ov.classList.remove('show');
-      document.getElementById('app').inert=false;
+      syncGameDialog();
       updateDecreeBadge();
       renderGhosts();renderShopUI();
       saveGame();
       if(onPick) onPick();
-      document.getElementById('btn-reset-view').focus({preventScroll:true});
+      if(!activeDialog())document.getElementById('btn-reset-view').focus({preventScroll:true});
     });
     cardsEl.appendChild(btn);
   });
+  updateDecreeCopy();
   ov.classList.add('show');
-  document.getElementById('app').inert=true;
-  cardsEl.firstElementChild.focus({preventScroll:true});
+  syncGameDialog();
 }
 
+function updateDecreeCopy(){
+  document.querySelectorAll('.decree-card').forEach(function(btn){
+    var copy=text(btn.dataset.decree);
+    btn.querySelector('.decree-label span').textContent=copy[0];
+    btn.querySelector('.decree-desc').textContent=copy[1];
+  });
+  updateDecreeBadge();
+}
 function updateDecreeBadge(){
   var badge=document.getElementById('decree-badge');
   if(!badge) return;
   if(decree){
     var d=DECREES.filter(function(x){return x.id===decree;})[0];
-    badge.innerHTML=d?uiIcon(d.icon)+d.label:'';
-    badge.title=d?d.desc:'';
+    var copy=d?text(d.id):[];
+    badge.innerHTML=d?uiIcon(d.icon)+'<span>'+copy[0]+'</span>':'';
+    badge.title=copy[1]||'';
     badge.style.display='inline-flex';
   } else {
     badge.style.display='none';
@@ -372,7 +382,7 @@ function setActorFrame(image,name,time,fps){
   if(image.src!==frames[index].src)image.src=frames[index].src;
 }
 function itemSprite(def){
-  return '<img class="sprite" src="'+spriteImages[def.sprite].src+'" alt="'+def.name+'">';
+  return '<img class="sprite" data-tier="'+def.tier+'" src="'+spriteImages[def.sprite].src+'" alt="'+itemName(def.tier)+'">';
 }
 function uiIcon(name){
   return '<img class="ui-icon" src="'+UI_ICONS+name+'.png" alt="">';
@@ -530,7 +540,6 @@ function makeGhost(slot){
     vipTimer: isVIP ? 45 : 0,
   };
   base.tier = isVIP ? weightedRandom(VIP_WEIGHTS) : weightedRandom(ORDER_WEIGHTS);
-  if(isVIP) base.name = '贵宾 '+base.name;
   return base;
 }
 
@@ -547,11 +556,11 @@ function renderGhosts(slot){
     if(g.state==='active'){
       if(!g.hasArrived){card.classList.add('ghost-fly-in');g.hasArrived=true;}
       var rew=g.isVIP?Math.floor(orderReward(g.tier)*2.5):orderReward(g.tier);
-      var countdown = g.isVIP ? ' <span class="vip-timer" id="vip-timer-'+i+'">'+Math.ceil(g.vipTimer)+'s</span>' : '';
+      var countdown=g.isVIP?' <span class="vip-timer" id="vip-timer-'+i+'">'+text('seconds',Math.max(0,Math.ceil(g.vipTimer)))+'</span>':'';
       card.innerHTML=
         '<span class="ghost-icon" id="ghost-icon-'+i+'">'+actorMarkup('customer')+
           (g.isVIP?'<img class="vip-crown" src="'+ASSETS+'fallback/crown.svg" alt="">':'')+'</span>'+
-        '<div class="ghost-name"><span class="guest-name">'+g.name+'</span>'+countdown+'</div>'+
+        '<div class="ghost-name"><span class="guest-name"></span>'+countdown+'</div>'+
         '<div class="ghost-order">'+
           '<span class="ghost-want">'+itemSprite(ITEMS[g.tier-1])+'</span>'+
           '<span class="ghost-reward">+'+rew+' '+uiIcon('icon_circle')+'</span>'+
@@ -560,15 +569,32 @@ function renderGhosts(slot){
       card.disabled=true;
       card.innerHTML=
         '<span class="ghost-icon" id="ghost-icon-'+i+'">'+actorMarkup('customer')+'</span>'+
-        '<div class="ghost-name">等待中…</div>'+
+        '<div class="ghost-name" data-copy="waiting">'+text('waiting')+'</div>'+
         '<div class="ghost-order">&nbsp;</div>';
     }
     card.addEventListener('click',function(){serveGhost(i);});
+    updateGhostCopy(card,g);
     if(previous)previous.replaceWith(card);
     else container.appendChild(card);
   });
 }
 
+function updateGhostCopy(card,ghost){
+  if(ghost.state!=='active')return;
+  var name=ghostName(ghost),reward=orderReward(ghost.tier);
+  if(ghost.isVIP)reward=Math.floor(reward*2.5);
+  card.querySelector('.guest-name').textContent=name;
+  var label=text('orderSummary',name,ghost.tier,reward);
+  card.title=label;card.setAttribute('aria-label',label);
+  var timer=card.querySelector('.vip-timer');
+  if(timer)card.setAttribute('aria-describedby',timer.id);
+  updateVipTimer(timer,ghost.vipTimer);
+}
+function updateVipTimer(el,timer){
+  if(!el)return;
+  var label=text('seconds',Math.max(0,Math.ceil(timer)));
+  if(el.textContent!==label)el.textContent=label;
+}
 function tickGhostFloat(dt){
   ghostT+=dt;
   ghosts.forEach(function(g,i){
@@ -579,14 +605,13 @@ function tickGhostFloat(dt){
     // VIP countdown
     if(g.isVIP&&g.state==='active'){
       g.vipTimer-=dt;
-      var timerEl=document.getElementById('vip-timer-'+i);
-      if(timerEl) timerEl.textContent=Math.max(0,Math.ceil(g.vipTimer))+'s';
+      updateVipTimer(document.getElementById('vip-timer-'+i),g.vipTimer);
       if(g.vipTimer<=0){
         // VIP leaves
         vipActive=false;
         g.state='waiting';
         renderGhosts(i);
-        showToast('贵宾离开了！下次要快点！');
+        showToast('vipLeft');
         setTimeout(function(){
           ghosts[i]=makeGhost(i);renderGhosts(i);
         }, Math.round(900 * decreeMult('ghostspd')));
@@ -601,10 +626,10 @@ function tickGhostFloat(dt){
 function serveGhost(slot){
   var ghost=ghosts[slot];
   if(!ghost||ghost.state!=='active')return;
-  if(!selected){showToast('请先选中要交付的物品。');return;}
+  if(!selected){showToast('pickOrder');return;}
   var r=selected.r,c=selected.c,cell=board[r][c];if(!cell)return;
   if(cell.tier!==ghost.tier){
-    showToast(ghost.name+' 要的是 '+ITEMS[ghost.tier-1].name+'，不是 '+ITEMS[cell.tier-1].name+'！');
+    showToast('wrongOrder',ghost,ghost.tier,cell.tier);
     clearSelRing();selected=null;return;
   }
   var earned=orderReward(ghost.tier);
@@ -621,10 +646,10 @@ function serveGhost(slot){
   spawnCoinFly(ghostEl?centerOf(ghostEl):from);
   if(ghost.isVIP){
     spawnParticles(worldPos.x,worldPos.y+0.5,worldPos.z,0xffd700,40,'star_04');
-    showToast('贵宾满意！获得 '+earned+' 金币！');
+    showToast('vipServed',earned);
   } else {
     spawnParticles(worldPos.x,worldPos.y+0.5,worldPos.z,0xffd700);
-    showToast(ghost.name+' 收到 '+ITEMS[ghost.tier-1].name+'，给了你 '+earned+' 金币！');
+    showToast('orderServed',ghost.name,ghost.tier,earned);
   }
   showFloatLabel3D('+'+earned,worldPos);
   coins+=earned;updateCoinsUI();saveGame();
@@ -650,35 +675,35 @@ function tickShelfEarnings(nowMs){
   }
 }
 function shelveSelected(){
-  if(!selected){showToast('请先选中要上架的物品。');return;}
+  if(!selected){showToast('pickShelf');return;}
   var r=selected.r,c=selected.c,cell=board[r][c];if(!cell)return;
   var slotIdx=-1;for(var i=0;i<shelfSize;i++)if(!shelf[i]){slotIdx=i;break;}
-  if(slotIdx===-1){showToast('货架已满！');return;}
+  if(slotIdx===-1){showToast('shelfFull');return;}
   var mesh=cell.mesh;board[r][c]=null;clearSelRing();selected=null;
   addTween({duration:0.3,ease:'out',
     update:function(t){mesh.scale.setScalar(lerp(1,0,t));mesh.position.y+=0.05;},
     onDone:function(){removeFromScene(mesh);}
   });
   shelf[slotIdx]={tier:cell.tier};renderShopUI();saveGame();
-  showToast(ITEMS[cell.tier-1].name+' 已上架！');
+  showToast('stocked',cell.tier);
 }
 function unshelve(slotIdx){
   if(!shelf[slotIdx])return;
   var target=null;
   for(var r=0;r<ROWS&&!target;r++)for(var c=0;c<COLS&&!target;c++)
     if(!board[r][c]&&!lockedCells.has(r+','+c))target={r:r,c:c};
-  if(!target){showToast('棋盘没有空格，无法下架！');return;}
+  if(!target){showToast('noRoom');return;}
   var tier=shelf[slotIdx].tier;shelf[slotIdx]=null;
   placeItemMesh(target.r,target.c,tier,true);renderShopUI();saveGame();
-  showToast(ITEMS[tier-1].name+' 已下架回棋盘');
+  showToast('returned',tier);
 }
 function collectShelfCoins(){
   var amount=Math.floor(pendingCoins);
-  if(amount<=0){showToast('还没有积累的收益！');return;}
+  if(amount<=0){showToast('nothingToCollect');return;}
   spawnCoinFly(centerOf(document.getElementById('btn-collect')));
   coins+=amount;pendingCoins-=amount;updateCoinsUI();renderShopUI();saveGame();
   playSound('coins');
-  showToast('收到货架收益 +'+amount+' 金币！');
+  showToast('collected',amount);
 }
 
 function renderShopUI(){
@@ -692,23 +717,23 @@ function renderShopUI(){
     if(item){
       var def=ITEMS[item.tier-1],rpm=(def.orderReward*decreeMult('shelf')/SHELF_RATE).toFixed(1);
       slotsHtml+='<button type="button" class="shelf-slot occupied tier-'+def.tier+'" data-shelf-idx="'+i+'">'+
-        itemSprite(def)+'<span class="shelf-rpm">+'+rpm+'/m</span></button>';
+        itemSprite(def)+'<span class="shelf-rpm">'+text('perMinute',rpm)+'</span></button>';
     }else{
-      slotsHtml+='<div class="shelf-slot empty" data-shelf-idx="'+i+'"><span class="shelf-empty-label">空货架</span></div>';
+      slotsHtml+='<div class="shelf-slot empty" data-shelf-idx="'+i+'"><span class="shelf-empty-label">'+text('emptyShelf')+'</span></div>';
     }
   }
   var unlockEff=effectiveCost(unlockCost),expandEff=effectiveCost(shelfExpandCost);
   panel.innerHTML=
-    '<div class="shop-header"><span class="shop-title">闹鬼小店</span><span class="shop-rpm">+'+perMin+' / 分</span></div>'+
+    '<div class="shop-header"><span class="shop-title">'+text('shopTitle')+'</span><span class="shop-rpm">'+text('perMinute',perMin)+'</span></div>'+
     '<div class="shelf-grid">'+slotsHtml+'</div>'+
     '<div class="shop-actions">'+
-      '<button class="btn btn-gold btn-sm" id="btn-shelve">上架</button>'+
-      '<button class="btn btn-orange btn-sm" id="btn-collect"'+(pending>0?'':' disabled')+'>收钱'+(pending>0?' +'+pending:'')+'</button>'+
+      '<button class="btn btn-gold btn-sm" id="btn-shelve">'+text('stock')+'</button>'+
+      '<button class="btn btn-orange btn-sm" id="btn-collect"'+(pending>0?'':' disabled')+'>'+text('collect')+(pending>0?' +'+pending:'')+'</button>'+
     '</div>'+
     '<div class="shop-spend">'+
-      '<button class="btn btn-ghost btn-sm" id="btn-buy-item">买货 '+BUY_PRICES[0]+uiIcon('icon_circle')+'</button>'+
-      '<button class="btn btn-ghost btn-sm" id="btn-unlock-cell"'+(lockedLeft>0?'':' disabled hidden')+'>解锁 '+unlockEff+uiIcon('icon_circle')+' ×'+lockedLeft+'</button>'+
-      '<button class="btn btn-ghost btn-sm" id="btn-expand-shelf">扩货架 '+expandEff+uiIcon('icon_circle')+'</button>'+
+      '<button class="btn btn-ghost btn-sm" id="btn-buy-item">'+text('buy')+' '+BUY_PRICES[0]+uiIcon('icon_circle')+'</button>'+
+      '<button class="btn btn-ghost btn-sm" id="btn-unlock-cell"'+(lockedLeft>0?'':' disabled hidden')+'>'+text('unlock')+' '+unlockEff+uiIcon('icon_circle')+' ×'+lockedLeft+'</button>'+
+      '<button class="btn btn-ghost btn-sm" id="btn-expand-shelf">'+text('expand')+' '+expandEff+uiIcon('icon_circle')+'</button>'+
     '</div>';
   document.querySelectorAll('.shelf-slot.occupied').forEach(function(el){
     el.addEventListener('click',function(){unshelve(Number(el.dataset.shelfIdx));});
@@ -726,32 +751,32 @@ function renderShopUI(){
 // ═══════════════════════════════════════════════════════════
 function buyItem(){
   var price=BUY_PRICES[0];
-  if(coins<price){showToast('金币不够！需要 '+price+' 金币。');return;}
+  if(coins<price){showToast('buyPoor',price);return;}
   var target=null;
   for(var r=0;r<ROWS&&!target;r++)for(var c=0;c<COLS&&!target;c++)
     if(!board[r][c]&&!lockedCells.has(r+','+c))target={r:r,c:c};
-  if(!target){showToast('棋盘没有空格！');return;}
+  if(!target){showToast('noRoom');return;}
   coins-=price;updateCoinsUI();
   placeItemMesh(target.r,target.c,1,true);saveGame();
-  showToast('花了 '+price+' 金币，买入 '+ITEMS[0].name+'！');
+  showToast('bought',price);
   renderShopUI();
 }
 function unlockCell(){
-  if(lockedCells.size===0){showToast('所有格子都已解锁！');return;}
+  if(lockedCells.size===0){showToast('unlockedAll');return;}
   var cost=effectiveCost(unlockCost);
-  if(coins<cost){showToast('金币不够！解锁需要 '+cost+' 金币。');return;}
+  if(coins<cost){showToast('unlockPoor',cost);return;}
   var key=Array.from(lockedCells)[0];lockedCells.delete(key);
   coins-=cost;unlockCost*=2;
   updateCoinsUI();updateTileLockedVisuals();renderShopUI();saveGame();
-  showToast('解锁了格子！');
+  showToast('unlocked');
 }
 function expandShelf(){
-  if(shelfSize>=12){showToast('货架已扩到最大 12 格！');return;}
+  if(shelfSize>=12){showToast('shelfMax');return;}
   var cost=effectiveCost(shelfExpandCost);
-  if(coins<cost){showToast('金币不够！扩货架需要 '+cost+' 金币。');return;}
+  if(coins<cost){showToast('expandPoor',cost);return;}
   coins-=cost;shelfExpandCost*=2;shelfSize+=2;shelf.push(null,null);
   updateCoinsUI();renderShopUI();saveGame();
-  showToast('货架扩大到 '+shelfSize+' 格！');
+  showToast('expanded',shelfSize);
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -769,7 +794,7 @@ function tickRaid(dt){
         coins=Math.max(0,coins-20);
         updateCoinsUI();saveGame();
         if(imp.el){impAfterimage(imp.el,'lunge');imp.el.remove();imp.el=null;}
-        showToast('捣蛋鬼溜进了小店，偷走了 20 金币！');
+        showToast('theft');
         checkRaidEnd();
       } else {
         // Update CSS position
@@ -826,7 +851,7 @@ function startRaid(){
   for(var i=0;i<count;i++){
     (function(idx,impHp){
       var el=document.createElement('button');
-      el.type='button';el.setAttribute('aria-label','捣蛋鬼 '+(idx+1));
+      el.type='button';
       el.className='imp';
       var sx=10+idx*(80/(count-1||1));
       el.style.left=sx+'%'; el.style.top='8%';
@@ -836,15 +861,20 @@ function startRaid(){
       var imp={hp:impHp,maxHp:impHp,alive:true,defeated:false,el:el,
         startX:sx/100,startY:0.08,endX:0.45+Math.random()*0.1,endY:0.75,walkT:0};
       raidImps.push(imp);
+      updateImpCopy(imp,idx);
 
       el.addEventListener('click',function(){attackImp(idx);});
     })(i, hp);
   }
-  showToast('第 '+raidWave+' 波夜袭开始！共 '+count+' 只捣蛋鬼！');
+  showToast('raidStart',raidWave,count);
+}
+
+function updateImpCopy(imp,idx){
+  if(imp.el)imp.el.setAttribute('aria-label',text('imp',idx+1)+' · '+text('impHealth',imp.hp));
 }
 
 function attackImp(idx){
-  if(!selected){showToast('请先选中防御用的物品。');return;}
+  if(!selected){showToast('pickDefense');return;}
   var imp=raidImps[idx];
   if(!imp||!imp.alive)return;
   var r=selected.r,c=selected.c,cell=board[r][c];if(!cell)return;
@@ -863,17 +893,18 @@ function attackImp(idx){
     imp.alive=false;imp.defeated=true;
     if(imp.el){impAfterimage(imp.el,'banish');imp.el.remove();imp.el=null;}
     spawnParticles(worldPos.x,worldPos.y,worldPos.z,0xff4400,15);
-    showToast('击退了捣蛋鬼！');
+    showToast('repelled');
   } else {
     // Chip damage
     imp.hp--;
     if(imp.el){
       var hpEl=imp.el.querySelector('.imp-hp');
       if(hpEl)hpEl.textContent=imp.hp;
+      updateImpCopy(imp,idx);
       imp.el.classList.add('imp-hit');
       setTimeout(function(){if(imp.el)imp.el.classList.remove('imp-hit');},300);
     }
-    showToast('伤害 -1，捣蛋鬼还有 '+imp.hp+' 血！');
+    showToast('impHit',imp.hp);
   }
   checkRaidEnd();
 }
@@ -887,7 +918,7 @@ function checkRaidEnd(){
   var reward=50+10*defeated;
   coins+=reward;updateCoinsUI();saveGame();
   playSound('coins');
-  showToast('守住了商店！击退 '+defeated+' 只，奖励 +'+reward+' 金币！');
+  showToast('raidEnd',defeated,reward);
   // Set next raid
   raidNextAt=(Date.now()-gameStartMs)/1000 + 150;
   renderShopUI();
@@ -1025,7 +1056,7 @@ function onItemClick(r,c){
   else{selected={r:r,c:c};showSelRing(r,c);bounceScale(cell.mesh,1.12,0.18);}
 }
 function onTileClick(r,c){
-  if(lockedCells.has(r+','+c)){showToast('这个格子被锁住了！花 '+effectiveCost(unlockCost)+' 金币解锁。');return;}
+  if(lockedCells.has(r+','+c)){showToast('tileLocked',effectiveCost(unlockCost));return;}
   if(board[r][c]){onItemClick(r,c);return;}
   clearSelRing();selected=null;placeTrayItem(r,c);
 }
@@ -1065,7 +1096,7 @@ function flashTile(r,c){
 function doMerge(r1,c1,r2,c2){
   var a=board[r1][c1],b=board[r2][c2];
   if(!a||!b||a.tier!==b.tier)return;
-  if(a.tier>=8){showToast('金南瓜已经是顶级了，不能再合！');clearSelRing();selected=null;return;}
+  if(a.tier>=8){showToast('maxTier');clearSelRing();selected=null;return;}
   mergeInProgress=true;
   var newTier=a.tier+1,earned=ITEMS[a.tier-1].mergeCoins;
   clearSelRing();selected=null;
@@ -1086,7 +1117,7 @@ function doMerge(r1,c1,r2,c2){
       spawnParticles(p2.x,p2.y+.12,p2.z,0xeac4f1,9,'star_04');
       playSound('merge');
       showFloatLabel3D('+'+earned,p2);
-      showToast(ITEMS[a.tier-1].name+' ×2 → '+ITEMS[newTier-1].name+'！+'+earned+' 金币');
+      showToast('merged',a.tier,newTier,earned);
       coins+=earned;updateCoinsUI();saveGame();
       mergeInProgress=false;checkGameOver();
     }
@@ -1106,7 +1137,7 @@ function checkGameOver(){
     if(c+1<COLS&&board[r][c+1]&&board[r][c+1].tier===t)return;
     if(r+1<ROWS&&board[r+1][c]&&board[r+1][c].tier===t)return;
   }
-  showModal('棋盘满了！','没有可合成的对子了。\n最终金币：'+coins);
+  showModal(coins);
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1152,10 +1183,10 @@ function animate(now){
 //  UI HELPERS
 // ═══════════════════════════════════════════════════════════
 function updateCoinsUI(){document.getElementById('coin-count').textContent=coins;}
-function showToast(msg){
+function showToast(key,...args){
   var container=document.getElementById('toast-container');
   while(container.children.length>=3)container.removeChild(container.lastChild);
-  var el=document.createElement('div');el.className='toast';el.textContent=msg;
+  var el=document.createElement('div');el.className='toast';setCopy(el,key,...args);
   container.prepend(el);setTimeout(function(){el.remove();},2600);
 }
 function showFloatLabel3D(text,worldPos){
@@ -1166,22 +1197,61 @@ function showFloatLabel3D(text,worldPos){
 }
 function showOfflineModal(offlineMins,earned){
   var h=Math.floor(offlineMins/60),m=Math.floor(offlineMins%60);
-  var timeStr=h>0?h+'小时'+m+'分':m+'分钟';
   var el=document.getElementById('offline-overlay');
-  document.getElementById('offline-time').textContent='你离开了 '+timeStr;
-  document.getElementById('offline-earned').textContent='小店赚了 +'+earned+' 金币';
+  setCopy(document.getElementById('offline-time'),'offlineTime',h,m);
+  setCopy(document.getElementById('offline-earned'),'offlineEarned',earned);
   document.getElementById('offline-btn').onclick=function(){
     coins+=earned;updateCoinsUI();renderShopUI();saveGame();
     el.classList.remove('show');
+    syncGameDialog();
+    if(!activeDialog())document.getElementById('btn-reset-view').focus({preventScroll:true});
   };
   el.classList.add('show');
+  syncGameDialog();
 }
-function showModal(title,body){
-  document.getElementById('modal-title').textContent=title;
-  document.getElementById('modal-body').textContent=body;
+function showModal(finalCoins){
+  setCopy(document.getElementById('modal-body'),'boardFull',finalCoins);
   document.getElementById('overlay').classList.add('show');
+  syncGameDialog();
 }
-function hideModal(){document.getElementById('overlay').classList.remove('show');}
+function hideModal(){
+  document.getElementById('overlay').classList.remove('show');syncGameDialog();
+}
+
+var languageControl=document.getElementById('language-switch');
+var gameDialogs=['offline-overlay','decree-overlay','overlay'].map(function(id){return document.getElementById(id);});
+function activeDialog(){return gameDialogs.find(function(el){return el.classList.contains('show');});}
+function syncGameDialog(){
+  var current=activeDialog();
+  document.getElementById('app').inert=!!current;
+  gameDialogs.forEach(function(el){el.inert=el!==current;});
+  var host=current||document.getElementById('language-home');
+  if(languageControl.parentElement!==host)host.appendChild(languageControl);
+  if(current&&!current.contains(document.activeElement)){
+    current.querySelector('button').focus({preventScroll:true});
+  }
+}
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Tab')return;
+  var dialog=activeDialog();
+  if(!dialog)return;
+  var buttons=dialog.querySelectorAll('button:not(:disabled)');
+  var first=buttons[0],last=buttons[buttons.length-1];
+  if((e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last)){
+    e.preventDefault();(e.shiftKey?last:first).focus({preventScroll:true});
+  }
+});
+languageControl.addEventListener('click',function(){
+  language=language==='en'?'zh':'en';
+  try{localStorage.setItem(LANGUAGE_KEY,language);}catch(e){}
+  applyPageCopy();
+  updateDecreeCopy();
+  if(renderer)renderShopUI();
+  document.querySelectorAll('img[data-tier]').forEach(function(img){img.alt=itemName(Number(img.dataset.tier));});
+  ghosts.forEach(function(ghost,i){updateGhostCopy(document.getElementById('ghost-'+i),ghost);});
+  raidImps.forEach(updateImpCopy);
+});
+applyPageCopy();
 
 function loadShopTexture(url, isColor){
   var tex=textureLoader.load(url);
@@ -1325,9 +1395,10 @@ function initGame(){
 // ═══════════════════════════════════════════════════════════
 //  BOOTSTRAP
 // ═══════════════════════════════════════════════════════════
-function showFallback(msg){
-  document.getElementById('canvas-wrapper').innerHTML=
-    '<div style="padding:20px;text-align:center;color:#9980cc;font-size:13px;line-height:1.6">⚠️ '+msg+'<br>请用 Chrome 或 Safari 打开。</div>';
+function showFallback(){
+  var note=document.createElement('p');note.className='board-fallback';note.setAttribute('role','status');
+  setCopy(note,'fallback');
+  document.getElementById('canvas-wrapper').replaceChildren(note);
 }
 
 async function startGame(){
@@ -1365,7 +1436,7 @@ async function startGame(){
     requestAnimationFrame(function(t){lastTime=t;animate(t);});
   }catch(e){
     console.error('Game init failed:',e);
-    showFallback('3D 初始化失败：'+e.message);
+    showFallback();
   }
 }
 

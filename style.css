@@ -31,12 +31,13 @@ body{background:var(--bg) url("vendor/assets/haunted-outskirts.svg") center/cove
   display:flex;align-items:center;justify-content:space-between;
   width:100%;flex-shrink:0;
 }
-#header-right{display:flex;align-items:center;gap:6px;}
+#header-right{display:flex;align-items:center;gap:6px;flex-shrink:0;}
 #game-title{
   font:19px/1.15 Kenney Future,system-ui,sans-serif;color:var(--orange);
   text-shadow:0 2px 5px #170e19;
   display:flex;align-items:center;gap:6px;
 }
+#game-title .sprite{flex:none;}
 .sprite{display:block;object-fit:contain;image-rendering:pixelated;pointer-events:none;}
 .ui-icon{display:inline-block;width:13px;height:13px;object-fit:contain;vertical-align:middle;}
 #game-title .sprite{width:19px;height:19px;}
@@ -54,14 +55,29 @@ body{background:var(--bg) url("vendor/assets/haunted-outskirts.svg") center/cove
 }
 #audio-muted:checked{background-image:url("vendor/assets/kenney-ui/PNG/Default/check_square_color_checkmark.png");}
 button:focus-visible,input:focus-visible{outline:2px solid #fff0ab;outline-offset:2px;}
+#language-home{width:44px;height:28px;}
+#language-switch{
+  display:inline-flex;align-items:center;justify-content:center;gap:3px;
+  width:44px;min-height:28px;border:1px solid var(--border);border-radius:5px;
+  background:#362a34;color:var(--dim);font:700 11px/1 system-ui,sans-serif;
+  cursor:pointer;transition:background-color .15s,border-color .15s,transform .1s;
+}
+#language-switch:hover{border-color:var(--orange);background-color:#4a313a;}
+#language-switch:active{transform:scale(.94);}
+html[lang="en"] #language-switch [lang="en"],
+html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
+[role="dialog"]>#language-switch{
+  position:absolute;top:10px;right:max(12px,calc((100vw - 606px)/2));z-index:1;
+}
 
 /* decree badge */
 #decree-badge{
   font-size:11px;font-weight:700;
   background:#592f44;border:1px solid #ac6f7b;
   color:#fff;border-radius:4px;padding:3px 7px;
-  align-items:center;gap:4px;white-space:nowrap;
+  align-items:center;gap:4px;
 }
+#decree-badge .ui-icon{flex:none;}
 
 /* ── ghost bar ────────────────────────────────────────────── */
 #ghost-container{display:flex;gap:5px;width:100%;flex-shrink:0;}
@@ -126,6 +142,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #fff0ab;outline-offse
 }
 @keyframes raid-pulse{0%,100%{box-shadow:0 0 0 2px #ff2200,0 0 16px #ff220044}50%{box-shadow:0 0 0 4px #ff4400,0 0 32px #ff440088}}
 #canvas-wrapper canvas{position:absolute;inset:0;display:block;width:100%!important;height:100%!important;touch-action:none;}
+.board-fallback{margin:24px auto;max-width:32ch;padding:12px;background:var(--card);border-radius:5px;text-align:center;}
 
 /* reset-view button */
 #btn-reset-view{
@@ -166,7 +183,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #fff0ab;outline-offse
   position:absolute;top:8px;left:50%;transform:translateX(-50%);
   background:#622139;border:1px solid #e87366;border-radius:6px;
   color:#fff;font-size:13px;font-weight:700;padding:5px 14px;
-  white-space:nowrap;z-index:20;
+  max-width:calc(100% - 16px);width:max-content;text-align:center;z-index:20;
   display:none;
 }
 #raid-banner.show{display:block;animation:banner-flash 1s ease-in-out 5;}
@@ -346,19 +363,26 @@ button:focus-visible,input:focus-visible{outline:2px solid #fff0ab;outline-offse
   #app{padding-inline:7px;}
   #canvas-wrapper{background-position:26% 27%;}
   #game-title{font-size:15px;}
+  #decree-badge{max-width:92px;line-height:1.15;}
   .ghost-vip .ghost-name{display:flex;align-items:baseline;}
   .ghost-vip .guest-name{overflow:hidden;text-overflow:ellipsis;}
   .vip-timer{flex-shrink:0;}
 }
 @media(max-width:340px){
   #game-title{font-size:13px;}
-  #header-right{gap:4px;}
   .btn-sm{font-size:10px;padding:3px 6px;}
   .ghost-name{font-size:10px;}
 }
+@media(max-width:420px){
+  #header{position:relative;flex-direction:column;align-items:flex-start;gap:2px;}
+  #game-title{min-height:28px;padding-right:50px;}
+  #header-right{width:100%;height:24px;}
+  #decree-badge{max-width:none;}
+  #language-home{position:absolute;top:0;right:0;}
+}
 @media(hover:hover) and (pointer:fine){
   body,#canvas-wrapper canvas{cursor:url("vendor/assets/cursor-pumpkin.svg") 3 2,auto;}
-  button:not(:disabled),#mute-control,#audio-muted,#btn-reset-view,#canvas-wrapper canvas.item-hover{
+  button:not(:disabled),#mute-control,#audio-muted,#btn-reset-view,#language-switch,#canvas-wrapper canvas.item-hover{
     cursor:url("vendor/assets/cursor-ghost.svg") 4 2,pointer;
   }
   #canvas-wrapper canvas.canvas-grabbing{cursor:grabbing;}
