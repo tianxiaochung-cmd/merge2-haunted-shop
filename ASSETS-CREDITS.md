@@ -21,6 +21,7 @@
 | `haunted-night.svg`、`haunted-outskirts.svg`、`haunted-fog.svg`、`cursor-pumpkin.svg`、`cursor-ghost.svg`、`shop-visuals.js` | 本项目原创 | 本项目文件；不涉及第三方素材授权 | 血月夜景、雾、桌面光标、八级 3D 模型与棋盘装饰 |
 | `pixel-art.js`（仓库根目录） | 本项目原创像素画；蜡烛和南瓜沿用 Spooky Bits 的原设计辨识特征 | 本项目文件；Spooky Bits 参考为 CC0 1.0 | 首页与雾林血月、泥地/草地/砖石、八阶模型材质、T1/T2 缩略图、店主四档、小鬼两帧、模式/金币图标、命中火花 |
 | Spooky Bits `animations/1x/creatures/bat_fly_strip4.png`、`animations/1x/ghosts/ghost_shy_float_strip4.png` | Leckie Pixel Studio（同上） | CC0 1.0 | 两组四帧的翅膀和漂浮轮廓转译为 `shop-visuals.js` 的 T3/T4 关节关键姿势；3D 网格和其余动作是本项目原创 |
+| `battle-scenery.js`、`pixel-art.js` 怪物屋 | 本项目原创 3D 网格与像素材质 | 本项目 MIT 许可证 | 涵洞、墓室、庄园门房、晶石岩口、古堡符文门；复用原创石砖与碎岩贴图，新增木纹贴图 |
 
 [CC0 1.0 全文](https://creativecommons.org/publicdomain/zero/1.0/)；
 [Poly Haven 许可说明](https://polyhaven.com/license)。

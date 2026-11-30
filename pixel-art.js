@@ -31,6 +31,12 @@ var PixelArt=(function(){
         metal:['#e0d2c0',['#c8ab99','#fff0d4','#d3bda5']]}[name];
       var base=prop?prop[0]:brick?'#90828a':grass?'#b6c3b7':wax?'#fcf0df':rind?'#f8e1bf':'#f3debd';
       fill(c,base,0,0,32,32);
+      if(name==='wood'){
+        for(var j=0;j<32;j+=4){
+          fill(c,'#a77a61',j,0,1,32);fill(c,'#ffe4ba',j+1,0,1,32);
+          fill(c,'#c69e76',j+3,rand(20),1,4+rand(8));
+        }
+      }
       if(brick){
         for(var y=0;y<32;y+=8){
           fill(c,'#695f69',0,y+7,32,1);

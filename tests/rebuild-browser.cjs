@@ -51,6 +51,61 @@ async function frame(p){
   }))));
   assert.ok(Math.max(...points)<1,`tile clipping: ${Math.max(...points)}`);
 }
+async function houseFrame(p){
+  assert.ok(await p.evaluate(()=>{
+    const bounds=new THREE.Box3().setFromObject(scenery.getObjectByName('Monster house'));
+    return [bounds.min.x,bounds.max.x].every(x=>[bounds.min.y,bounds.max.y].every(y=>
+      [bounds.min.z,bounds.max.z].every(z=>{
+        const v=new THREE.Vector3(x,y,z).project(camera);
+        return Math.max(Math.abs(v.x),Math.abs(v.y))<1;
+      })));
+  }),'monster house clipped');
+}
+async function walkFromHouse(p){
+  const proof=await p.evaluate(()=>{
+    resetRaid(Infinity);
+    startRaidWave();
+    raid.batches[0]=['imp','flying','boss'];
+    spawnRaidBatch({cadence:1});
+    const prop=entranceProp(),start=plotPos(battleMap.path[0]);
+    const at=(t,y)=>{
+      const point=prop.clone().lerp(start,t);point.y=y;point.project(camera);
+      return [(point.x+1)*renderer.domElement.clientWidth/2,(1-point.y)*renderer.domElement.clientHeight/2];
+    };
+    const sample=(imp,t)=>{
+      battleTime=imp.arrivesAt+t*.9;moveEnemies(0,1);drawBattle();
+      const transform=imp.el.style.transform.split(')')[0];
+      const xy=transform?new DOMMatrix(transform+')'):null;
+      return {xy:xy&&[xy.m41,xy.m42],visible:!imp.el.hidden&&Number(getComputedStyle(imp.el).opacity)>0,
+        active:activeEnemies().includes(imp),hasBar:getComputedStyle(imp.bar).visibility==='visible'};
+    };
+    const close=(point,want)=>point?.every((v,i)=>Math.abs(v-want[i])<.2);
+    const reduced=reducedMotion.matches;
+    const cases=raidImps.map(imp=>{
+      const door=sample(imp,0),first=sample(imp,.29),near=sample(imp,.90),arrived=sample(imp,1.001);
+      const height=imp.kind==='flying'?.72:.18;
+      return {kind:imp.kind,visible:[door.visible,first.visible,near.visible,arrived.visible],
+        active:[door.active,first.active,near.active,arrived.active],bar:[first.hasBar,arrived.hasBar],
+        projected:(reduced||close(door.xy,at(-.23,.18))&&close(first.xy,at(-.23+1.23*.29,.18))&&
+          close(near.xy,at(-.23+1.23*.90,THREE.MathUtils.lerp(.18,height,(.90-.32)/.68))))&&
+          close(arrived.xy,at(1,height)),
+        timing:Math.abs(imp.spawnsAt-imp.arrivesAt-.9)<.0001};
+    });
+    updateRaidHud();
+    const bossBar=!bossHud.hidden&&document.getElementById('boss-health').value===800;
+    const clean=!document.querySelector('.arrival-shadow,#raid-portal');
+    resetRaid(Infinity);
+    return {cases,reduced,bossBar,clean};
+  });
+  assert.ok(proof.bossBar&&proof.clean,JSON.stringify(proof));
+  assert.deepEqual(proof.cases.map(item=>item.kind),['imp','flying','boss']);
+  for(const item of proof.cases){
+    assert.deepEqual(item.visible,[false,!proof.reduced,!proof.reduced,true]);
+    assert.deepEqual(item.active,[false,false,false,true]);
+    assert.deepEqual(item.bar,[false,true]);
+    assert.ok(item.timing&&item.projected,JSON.stringify(item));
+  }
+}
 async function seeded(p,fn){
   await p.evaluate(()=>{window.qaRandom=Math.random;Math.random=()=>0.01;});
   try{return await fn();}finally{await p.evaluate(()=>{Math.random=window.qaRandom;});}
@@ -285,6 +340,13 @@ async function mergePair(p){
     await boss.context().close();
     await towerMotion({width:1440,height:900});
     await towerMotion({width:390,height:844},true);
+    const entryPhone=await open({width:320,height:568},legacy,true);
+    await endless(entryPhone);
+    await houseFrame(entryPhone);
+    await walkFromHouse(entryPhone);
+    await entryPhone.emulateMedia({reducedMotion:'reduce'});
+    await walkFromHouse(entryPhone);
+    await entryPhone.context().close();
     assert.deepEqual(errors,[]);
     console.log(`Stage 2: board interaction, wave, boss, remap and save passed (${output})`);
     if(stage===2)return;
@@ -586,18 +648,27 @@ async function mergePair(p){
             const trees=scenery.children.filter(mesh=>mesh.name.startsWith('Kenney '));
             const forest=map.id===7||map.id===8?trees.length===0:
               trees.length>0&&trees.every(mesh=>mesh.isInstancedMesh&&mesh.geometry.index.count>500&&mesh.material.map.image?.complete);
-            return {terrain,hidden,routed,round,forest,visual,arrival:imp.el.dataset.arrival,active:activeEnemies().includes(imp)};
+            const house=scenery.getObjectByName('Monster house'),start=plotPos(map.path[0]);
+            const facing=new THREE.Vector3(0,0,1).applyQuaternion(house.quaternion);
+            const attached=house.position.distanceTo(entranceProp())<.001&&
+              facing.dot(start.clone().sub(house.position).normalize())>.999;
+            const textured=house.children.some(mesh=>mesh.material.map?.magFilter===THREE.NearestFilter);
+            return {terrain,hidden,routed,round,forest,visual,attached,textured,theme:house.userData.theme,
+              arrival:imp.el.dataset.arrival,active:activeEnemies().includes(imp)};
           },id);
-          assert.ok(proof.terrain&&proof.hidden&&proof.routed&&proof.round&&proof.forest&&!proof.active,JSON.stringify({id,proof}));
-          entries.add(proof.arrival);
-          const theme={0:'woodland-road',1:'graveyard',5:'red-castle',7:'crystal-cave'}[id];
+          assert.ok(proof.terrain&&proof.hidden&&proof.routed&&proof.round&&proof.forest&&proof.attached&&proof.textured&&
+            proof.arrival==='house'&&!proof.active,JSON.stringify({id,proof}));
+          await houseFrame(p);
+          entries.add(proof.theme);
+          const theme={0:'woodland-road',1:'graveyard',2:'manor-gatehouse',5:'red-castle',7:'crystal-cave'}[id];
           if(theme){
             await p.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.04);
             const shot=await p.locator(canvasSelector).screenshot({path:path.join(output,`${theme}.png`)});
             assert.ok(palette(shot)>45,theme);
+            await walkFromHouse(p);
           }
         }
-        assert.deepEqual([...entries].sort(),['cave','drop','grave','portal']);
+        assert.deepEqual([...entries].sort(),['castle','cave','grave','manor','road']);
       }
       assert.deepEqual(errors,[]);
       console.log(`Matrix: ${name} HUD, home, framing, controls and shop passed`);

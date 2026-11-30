@@ -1,17 +1,16 @@
 /* Local low-poly scenery. Walkable paths and build positions stay clear of props. */
 var BattleScenery=(function(){
   var themes=[
-    ['road',0x272c2b,0xeaa658,'drop'], ['grave',0x273934,0x87bcab,'grave'],
-    ['manor',0x352722,0xff9b52,'drop'], ['grave',0x293840,0x9bc3d7,'grave'],
-    ['road',0x3b282d,0xf28471,'drop'], ['castle',0x3c212b,0xf56b65,'portal'],
-    ['road',0x21363d,0x76d1ca,'drop'], ['cave',0x233535,0x84dfc0,'cave'],
-    ['cave',0x30273d,0xca8cfa,'cave'], ['castle',0x232b41,0x91b7ff,'portal'],
-    ['grave',0x34312a,0xc0b18e,'grave'], ['castle',0x362c26,0xffbf73,'portal']
+    ['road',0x272c2b,0xeaa658], ['grave',0x273934,0x87bcab],
+    ['manor',0x352722,0xff9b52], ['grave',0x293840,0x9bc3d7],
+    ['road',0x3b282d,0xf28471], ['castle',0x3c212b,0xf56b65],
+    ['road',0x21363d,0x76d1ca], ['cave',0x233535,0x84dfc0],
+    ['cave',0x30273d,0xca8cfa], ['castle',0x232b41,0x91b7ff],
+    ['grave',0x34312a,0xc0b18e], ['castle',0x362c26,0xffbf73]
   ];
   var geometry={
     box:new THREE.BoxGeometry(1,1,1), ball:new THREE.IcosahedronGeometry(1,1),
-    pole:new THREE.CylinderGeometry(.38,.5,1,6), roof:new THREE.ConeGeometry(.68,1,4),
-    ring:new THREE.TorusGeometry(.5,.035,6,24)
+    pole:new THREE.CylinderGeometry(.38,.5,1,6), roof:new THREE.ConeGeometry(.68,1,4)
   };
   var solid=new THREE.MeshStandardMaterial({roughness:.96});
   var glow=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,toneMapped:false});
@@ -20,8 +19,10 @@ var BattleScenery=(function(){
   treeTexture.magFilter=THREE.NearestFilter;
   var bark=new THREE.MeshStandardMaterial({map:treeTexture,roughness:1,envMapIntensity:.06});
   geometry.brick=geometry.box;
+  geometry.plank=geometry.box;
   geometry.fieldstone=geometry.ball;
   var masonry=new THREE.MeshStandardMaterial({map:PixelArt.material('brick'),roughness:1});
+  var timber=new THREE.MeshStandardMaterial({map:PixelArt.material('wood'),roughness:1});
   var fieldstone=new THREE.MeshStandardMaterial({map:PixelArt.material('dirt'),roughness:1,flatShading:true});
   function unpack(data,Type){return new Type(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer);}
   HAUNTED_TREES.trees.forEach(function([pos,normal,uv,index],i){
@@ -50,7 +51,7 @@ var BattleScenery=(function(){
       var group=new THREE.Group();
       Object.values(groups).forEach(function(parts){
         var key=parts[0][0],pine=key.startsWith('pine');
-        var material=pine?bark:key==='brick'?masonry:key==='fieldstone'?fieldstone:parts[0][1]?glow:solid;
+        var material=pine?bark:key==='brick'?masonry:key==='plank'?timber:key==='fieldstone'?fieldstone:parts[0][1]?glow:solid;
         var mesh=new THREE.InstancedMesh(geometry[key],material,parts.length);
         if(pine)mesh.name='Kenney '+key;
         parts.forEach(function(part,i){mesh.setMatrixAt(i,part[2]);mesh.setColorAt(i,new THREE.Color(part[3]));});
@@ -176,9 +177,78 @@ var BattleScenery=(function(){
       p('roof',leaf===0?0x72774b:0x4b684d,x+leaf*.055,y+h*.49,z+.12,.035,h,.032,0,id,leaf*-.32);
     }
   }
+  function monsterHouse(kind,stone,light,prop,start){
+    var paint=painter(),p=paint.add,isCave=kind==='cave',isManor=kind==='manor',isCastle=kind==='castle';
+    var wall=new THREE.Color(stone).lerp(new THREE.Color(0xa7a3ad),.42).getHex();
+    var frame=new THREE.Color(wall).lerp(new THREE.Color(0xd3c9af),.38).getHex();
+    var lampInk=new THREE.Color(light).lerp(new THREE.Color(0xfff5ca),.25).getHex();
+    // Local +Z opens onto the road. The doorway itself is empty; the dark rear wall is recessed.
+    p('brick',wall,0,-.13,-.32,1.44,.22,.95);
+    p('brick',frame,0,-.08,.17,.96,.105,.30);
+    p('box',0x1b1822,0,.33,-.70,1.16,.85,.10);
+    if(isCave){
+      for(var i=0;i<=8;i++){
+        var a=i*Math.PI/8,x=Math.cos(a),y=Math.sin(a);
+        p('fieldstone',i%2?frame:wall,x*.64,.12+y*.71,-.14,.30,.27,.51,.13,a,.29);
+        p('fieldstone',wall,x*.60,.05+y*.75,-.49,.32,.30,.32,0,a,.21);
+      }
+      [-1,1].forEach(function(side){
+        for(var j=0;j<3;j++){
+          p('roof',j===1?lampInk:light,side*(.78+j*.10),.02+j*.05,.04-j*.13,.14,.35-j*.05,.16,.18,j,.23*side,true);
+        }
+      });
+    }else if(isManor){
+      [-1,1].forEach(function(side){
+        p('plank',0x794838,side*.59,.32,-.33,.23,.76,.82);
+        p('plank',0xc18053,side*.51,.32,.08,.12,.77,.13);
+        p('plank',0x673e41,side*.38,.87,-.28,.88,.10,.99,0,0,side*-.39);
+        p('plank',0x9f614f,side*.30,.931,-.27,.68,.04,.96,0,0,side*-.39);
+      });
+      p('plank',0xc17b50,0,.74,.08,1.12,.13,.17);
+      p('plank',0x57343b,0,1.049,-.27,.09,.10,1.02);
+      p('box',lampInk,0,.87,.13,.22,.15,.032,0,0,0,true);
+    }else{
+      var top=kind==='grave'?.91:1.07;
+      [-1,1].forEach(function(side){
+        p('brick',wall,side*.64,.38,-.34,.23,.86,.82);
+        for(var row=0;row<4;row++)
+          p('brick',row%2?frame:wall,side*(row===3?.49:.57),.002+row*.19,.04,.25,.17,.27);
+        p('brick',frame,side*.74,-.01,.02,.23,.15,.40);
+      });
+      p('brick',wall,0,.76,-.36,1.39,.22,.77);
+      p('brick',frame,0,.78,.055,1.37,.14,.25);
+      p('brick',wall,0,top-.10,-.30,1.48,.13,.94);
+      if(kind==='grave'){
+        p('brick',frame,0,top,-.22,1.22,.12,.65);
+        p('brick',wall,0,top+.13,-.02,.13,.31,.18);
+        p('brick',frame,0,top+.19,-.01,.38,.097,.17);
+      }else if(isCastle){
+        for(var i=0;i<5;i++)p('brick',frame,(i-2)*.30,top+.028,.045,.18,.17,.24);
+        p('box',light,0,.77,.19,.12,.12,.022,0,0,Math.PI/4,true);
+        for(var j=0;j<4;j++)
+          p('box',j%2?light:lampInk,(j%2?1:-1)*(.17+j*.034),.24+j*.12,-.62,.063,.08,.025,0,0,Math.PI/4,true);
+      }else{
+        for(var k=-1;k<=1;k++)p('brick',wall,k*.42,top-.02,-.43,.45,.10,.62);
+        p('plank',0x6c442e,0,.84,.19,.41,.20,.04);
+        for(var stripe=-1;stripe<=1;stripe++)
+          p('box',lampInk,stripe*.105,.84,.216,.043,.13,.012,0,0,-.55,true);
+      }
+    }
+    [-1,1].forEach(function(side){
+      p('box',0x362933,side*.43,.26,-.22,.11,.18,.12);
+      p('box',lampInk,side*.43,.31,-.15,.057,.095,.024,0,0,0,true);
+      p('box',light,side*.40,-.018,.06,.045,.01,.35,0,0,0,true);
+    });
+    var house=paint.finish();
+    house.name='Monster house';house.userData.theme=kind;
+    house.position.copy(prop);
+    house.rotation.y=Math.atan2(start.x-prop.x,start.z-prop.z);
+    return house;
+  }
   function build(map,prop,point){
     var id=map.id,sideX=map.width/2+.85,backZ=-map.height/2-1.48;
-    var [kind,stone,light,entry]=themes[id],paint=painter(),p=paint.add;
+    var [kind,stone,light]=themes[id],paint=painter(),p=paint.add;
+    var nearHouse=function(x,z){return Math.hypot(x-prop.x,z-prop.z)<1.05;};
     var [land,shoulder,road,plot]=terrainColors[kind];
     if(id===0){land=0x425d52;shoulder=0x624639;road=0xb78355;}
     var samples=routeSamples(map,prop,point),start=point(map.path[0]);
@@ -199,12 +269,14 @@ var BattleScenery=(function(){
     for(var scatter=0;scatter<40;scatter++){
       var x0=(noise(scatter+id*43)-.5)*(map.width+4.6);
       var z0=(noise(scatter+300+id*31)-.5)*(map.height+4);
+      if(nearHouse(x0,z0))continue;
       if(samples.some(function(s){return Math.hypot(s.x-x0,s.z-z0)<.68;}))continue;
       if(map.build.some(function(cell){var s=point(cell);return Math.hypot(s.x-x0,s.z-z0)<.48;}))continue;
       scrub(p,x0,z0,scatter+id*31,stone,id===0);
     }
     for(var i=0;i<14;i++){
       var x=(i-6.5)*(map.width+3)/13+(noise(i+id)-.5)*.48,z=backZ+(noise(i+31+id)-.5)*.62;
+      if(nearHouse(x,z))continue;
       if(i%3===0&&kind!=='cave')tree(p,x,z-.1,.51+noise(i+id*3)*.47,kind==='manor'||(i+id)%2===0,0x7b8793);
       if(kind==='road'){
         if(i%5===id%5)lamp(p,x,z,.73+noise(i)*.53,light);
@@ -235,6 +307,7 @@ var BattleScenery=(function(){
     [-1,1].forEach(function(side){
       for(var j=0;j<8;j++){
         var z=-map.height*.54+j*(map.height+1)/7,x=side*(sideX+noise(j+id+side)*.48);
+        if(nearHouse(x,z))continue;
         if(kind==='grave'&&j%2===0)grave(p,x,z,.6,stone,j%4===0);
         else if(j%3===1)pumpkin(p,x,-.31,z,.42+(j%2)*.16);
         else if(j%3===0)lamp(p,x,z,.74,light);
@@ -248,33 +321,17 @@ var BattleScenery=(function(){
       else if(front%2===0)pumpkin(p,fx,-.32,fz,.38+(front%3)*.06);
       else lamp(p,fx,fz,.52,light);
     }
-    var ex=prop.x,ez=prop.z,angle=Math.atan2(start.x-ex,start.z-ez);
-    if(entry==='grave'){
-      grave(p,ex,ez,.96,stone,true);
-      p('box',0x161c20,ex,-.229,ez,.75,.06,.39,0,angle);
-    }else if(entry==='cave'){
-      p('ball',0x0c171b,ex,.09,ez,.51,.47,.42,0,angle);
-      for(var a=0;a<=5;a++){
-        var across=Math.cos(a*Math.PI/5)*.60;
-        p('ball',stone,ex+across*Math.cos(angle),.05+Math.sin(a*Math.PI/5)*.58,ez-across*Math.sin(angle),
-        .23,.27,.30,0,a,.16);
-      }
-      p('box',light,ex,-.083,ez,.39,.03,.17,0,angle,0,true);
-    }else if(entry==='portal'){
-      p('ring',light,ex,.30,ez,1.22,1.16,1.22,0,angle,0,true);
-      p('ball',0x21182c,ex,.30,ez,.48,.53,.055,0,angle);
-    }
     var group=paint.finish();
     group.add(terrain(map,id,land),ribbon('Road verge',samples,id,.54,-.091,shoulder),
-      ribbon('Battle path',samples,id,.40,-.038,road));
+      ribbon('Battle path',samples,id,.40,-.038,road),monsterHouse(kind,stone,light,prop,start));
     group.userData.plot=plot;
     return group;
   }
   function dispose(group){
     group.removeFromParent();
-    group.children.forEach(function(mesh){
+    group.traverse(function(mesh){
       if(mesh.isInstancedMesh)mesh.dispose();
-      else{mesh.geometry.dispose();mesh.material.dispose();}
+      else if(mesh.isMesh){mesh.geometry.dispose();mesh.material.dispose();}
     });
   }
   function home(renderer,mount){
@@ -329,5 +386,5 @@ var BattleScenery=(function(){
     }
     return draw;
   }
-  return {build:build,dispose:dispose,home:home,entry:function(id){return themes[id][3];}};
+  return {build:build,dispose:dispose,home:home};
 })();

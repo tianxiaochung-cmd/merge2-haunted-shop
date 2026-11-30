@@ -954,7 +954,7 @@ function expandShelf(){
 //  NIGHT RAID
 // ═══════════════════════════════════════════════════════════
 var raidWrapper=document.getElementById('canvas-wrapper'),raidBanner=document.getElementById('raid-banner');
-var raidPortal=document.getElementById('raid-portal'),raidActors=document.getElementById('imp-container');
+var raidActors=document.getElementById('imp-container'),RAID_ENTRY_SECONDS=.9;
 var raidHud=document.getElementById('raid-hud'),bossHud=document.getElementById('boss-hud');
 var raidFlash=document.getElementById('raid-screen');
 var raidBursts=document.getElementById('raid-bursts');
@@ -963,7 +963,7 @@ var MAP_COVER_MS=240,MAP_REVEAL_MS=380;
 
 function resetRaid(firstAt){
   raid=null;raidImps=[];raidWarning=false;raidNextAt=firstAt;raidBannerUntil=0;
-  battleTime=0;battleWave=0;earlyWave=false;raidActors.replaceChildren();raidPortal.replaceChildren();
+  battleTime=0;battleWave=0;earlyWave=false;raidActors.replaceChildren();
   shots.forEach(function(shot){shot.el.remove();});shots=[];
   blockedPlots.clear();releasedPlots.clear();
   raidBursts.replaceChildren();
@@ -1055,26 +1055,17 @@ function startRaidWave(){
   raidWrapper.classList.add('raid-active');persistRaid();
 }
 function spawnRaidBatch(pace){
-  var kinds=raid.batches[raid.batch++],boss=kinds.includes('boss'),entry=BattleScenery.entry(battleMap.id);
+  var kinds=raid.batches[raid.batch++],boss=kinds.includes('boss');
   raid.nextBatch=battleTime+4;
-  raidPortal.dataset.boss=String(boss);
-  raidPortal.dataset.entry=entry;
-  raidPortal.innerHTML=boss||entry==='portal'?'<i class="rift"></i><i class="rift-core"></i><i class="rift-smoke"></i><i class="rift-smoke"></i>':'';
   kinds.forEach(function(kind,i){
     var imp=TD.enemy(kind,raid.number,raid.rank),el=document.createElement('div');
     el.className='imp imp-'+kind;el.dataset.kind=kind;el.setAttribute('role','img');
     el.innerHTML=actorMarkup(kind==='imp'?'woodlandImp':'imp')+'<progress class="imp-hp" aria-hidden="true"></progress><span class="imp-status" aria-hidden="true"></span>'+
       (kind==='boss'?'<img class="boss-crown" src="'+ASSETS+'fallback/crown.svg" alt="">':'');
     imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
-    imp.entry=entry;
     imp.arrivesAt=battleTime+i*.62/pace.cadence;
-    imp.spawnsAt=imp.arrivesAt+.9;pathPosition(imp);
-    el.dataset.arrival=imp.entry;
-    if(entry==='drop'&&!reducedMotion.matches){
-      imp.shadow=document.createElement('i');
-      imp.shadow.className='arrival-shadow';imp.shadow.setAttribute('aria-hidden','true');
-      imp.shadow.hidden=true;raidActors.appendChild(imp.shadow);
-    }
+    imp.spawnsAt=imp.arrivesAt+RAID_ENTRY_SECONDS;pathPosition(imp);
+    el.dataset.arrival='house';
     el.hidden=true;raidActors.appendChild(el);raidImps.push(imp);updateImpCopy(imp);
   });
   if(boss){
@@ -1093,12 +1084,12 @@ function moveEnemies(dt,speed){
   var end=battleMap.path.length-1;
   for(var imp of raidImps.slice()){
     if(!imp.el||battleTime<imp.arrivesAt)continue;
-    imp.el.hidden=false;
-    if(battleTime<imp.spawnsAt)continue;
-    if(imp.el.dataset.arrival){
-      delete imp.el.dataset.arrival;
-      imp.shadow?.remove();imp.shadow=null;
+    if(battleTime<imp.spawnsAt){
+      imp.el.hidden=reducedMotion.matches;
+      continue;
     }
+    imp.el.hidden=false;
+    if(imp.el.dataset.arrival)delete imp.el.dataset.arrival;
     imp.slow=imp.slow.filter(function(effect){return effect.until>battleTime;});
     var slow=Math.max(0,...imp.slow.map(function(effect){return effect.amount;}));
     var terrain=battleMap.slow.includes(battleMap.path[Math.floor(imp.progress)])?.8:1;
@@ -1253,7 +1244,7 @@ function dismissEnemy(imp,defeated){
     if(defeated)raidBurst(at,imp.kind==='boss');
     else spawnParticles(imp.x,.35,imp.z,0xfa6476,12,'spark_04');
   }
-  imp.shadow?.remove();imp.el.remove();imp.el=null;raidImps.splice(raidImps.indexOf(imp),1);
+  imp.el.remove();imp.el=null;raidImps.splice(raidImps.indexOf(imp),1);
 }
 function reachShop(imp){
   var damage=Math.min(hero.hp,imp.damage);
@@ -1304,33 +1295,22 @@ function drawBattle(){
     point.set(x,y,z).project(camera);
     el.style.transform='translate3d('+((point.x+1)*width/2)+'px,'+((1-point.y)*height/2)+'px,0) translate(-50%,'+(feet?'-87%':'-50%')+')';
   }
-  var finish=plotPos(battleMap.path.at(-1)),entry=plotPos(battleMap.path[0]),prop=entranceProp();
+  var finish=plotPos(battleMap.path.at(-1)),prop=entranceProp();
   at(heroButton,finish.x,.42,finish.z,true);
-  if(raidPortal.dataset.entry==='portal')at(raidPortal,prop.x,.24,prop.z,false);
-  else at(raidPortal,entry.x,.45,entry.z,false);
   var furthest=0;
   raidImps.forEach(function(imp){
     if(imp.el.hidden)return;
     var y=imp.kind==='flying'?.72:.18;
+    var actor=imp.kind==='imp'?'woodlandImp':'imp';
+    setActorFrame(imp.el.firstElementChild,actor,battleTime,imp.kind==='boss'?4:7);
     if(battleTime<imp.spawnsAt){
-      var t=Math.min(1,(battleTime-imp.arrivesAt)/.9),p=easeOutCubic(t);
-      if(reducedMotion.matches)at(imp.el,imp.x,y,imp.z,true);
-      else if(imp.entry==='drop'){
-        at(imp.el,imp.x,y+(1-t)*(1-t)*2.25,imp.z,true);
-        if(imp.shadow){
-          imp.shadow.hidden=false;
-          at(imp.shadow,imp.x,.014,imp.z,false);
-          imp.shadow.classList.toggle('landing',t>.73);
-          imp.shadow.style.scale=t>.73?1+(t-.73)*3:.4+t*.72;
-          imp.shadow.style.opacity=t>.73?1-(t-.73)/.27:.64;
-        }
-      }
-      else at(imp.el,lerp(prop.x,imp.x,p),y-(1-p)*(imp.entry==='grave'?.64:.18),lerp(prop.z,imp.z,p),true);
-      imp.el.style.setProperty('--arrival',t.toFixed(3));
+      var t=Math.min(1,(battleTime-imp.arrivesAt)/RAID_ENTRY_SECONDS),step=lerp(-.23,1,t);
+      var lift=Math.max(0,(t-.32)/.68);
+      at(imp.el,lerp(prop.x,imp.x,step),lerp(.18,y,lift),lerp(prop.z,imp.z,step),true);
+      imp.el.style.setProperty('--arrival-reveal',Math.max(0,Math.min(1,(step-.014)/.20)));
       return;
     }
     at(imp.el,imp.x,y,imp.z,true);
-    setActorFrame(imp.el.firstElementChild,imp.kind==='imp'?'woodlandImp':'imp',battleTime,imp.kind==='boss'?4:7);
     furthest=Math.max(furthest,imp.progress);
   });
   shots.forEach(function(shot){
@@ -1732,8 +1712,11 @@ function resetCamera(){
 function defaultCameraRadius(){
   var depth=battleMap.height*CELL/2,width=battleMap.width*CELL/2;
   var frustum=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
-  return depth*Math.sin(CAM_THETA)+Math.max(depth*Math.cos(CAM_THETA)/(frustum*.88),
-    width/(frustum*camera.aspect*.94));
+  var house=entranceProp(),entry=plotPos(battleMap.path[0]),axis=house.clone().sub(entry).normalize();
+  var outerWidth=Math.max(width,Math.abs(house.x)+.9*Math.abs(axis.x)+.84*Math.abs(axis.z));
+  var outerDepth=Math.max(depth,Math.abs(house.z)+.9*Math.abs(axis.z)+.84*Math.abs(axis.x));
+  return depth*Math.sin(CAM_THETA)+Math.max(outerDepth*Math.cos(CAM_THETA)/(frustum*.88),
+    outerWidth/(frustum*camera.aspect*.94));
 }
 
 // ═══════════════════════════════════════════════════════════
