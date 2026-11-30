@@ -5,18 +5,19 @@
 
 | 本地目录 / 文件 | 来源及作者 | 许可证 | 游戏内用途 |
 | --- | --- | --- | --- |
-| `kenney-ui/` | [Kenney UI Pack](https://kenney.nl/assets/ui-pack)，Kenney Vleugels（Kenney） | CC0 1.0 | `PNG/Default/` 的三种按钮/边框、静音复选框、硬币圆形、箭头、法令星形/轮廓图标；`Extra/Default/icon_repeat_dark.png` 重置视角；`Font/Kenney Future.ttf` 标题 |
-| `kenney-particles/` | [Kenney Particle Pack](https://kenney.nl/assets/particle-pack)，Kenney Vleugels；滤镜模板贡献者见包内 `LICENSE.txt` | CC0 1.0 | `spark_04.png` 合成、普通服务和击退；`star_04.png` 贵宾服务；`flare_01.png` 夜袭警报及贵宾光晕；`light_01.png` 飞币 |
+| `kenney-ui/` | [Kenney UI Pack](https://kenney.nl/assets/ui-pack)，Kenney Vleugels（Kenney） | CC0 1.0 | 静音复选框、硬币圆形、箭头、法令星形/轮廓、重置视角图标及 Kenney Future 标题字体 |
+| `kenney-particles/` | [Kenney Particle Pack](https://kenney.nl/assets/particle-pack)，Kenney Vleugels；滤镜模板贡献者见包内 `LICENSE.txt` | CC0 1.0 | `spark_04.png` 合成、交单、击退和棋盘余烬；`star_04.png` 合成及贵宾服务；`flare_01.png` 夜袭警报 |
 | `kenney-audio/rpg/` | [Kenney RPG Audio](https://kenney.nl/assets/rpg-audio)，Kenney Vleugels；包内 `license.txt` | CC0 1.0 | `handleCoins.ogg` 金币，`metalClick.ogg` 交单，`creak2.ogg` 夜袭警报，`metalLatch.ogg` 攻击 |
 | `kenney-audio/ui-sfx/` | [Kenney 音频素材目录](https://kenney.nl/assets/category:Audio)，Kenney Vleugels | CC0 1.0 | `click1.wav` 界面点击，`switch8.wav` 合成 |
 | `polyhaven/black_painted_planks/` | [Black Painted Planks](https://polyhaven.com/a/black_painted_planks)，Dimitrios Savva | CC0 1.0 | 木地板：`diff`、`nor_gl`、`rough` |
 | `polyhaven/broken_brick_wall/` | [Broken Brick Wall](https://polyhaven.com/a/broken_brick_wall)，Amal Kumar | CC0 1.0 | 砖墙：`diff`、`nor_gl`、`rough` |
-| `polyhaven/moonlit_golf/moonlit_golf_2k.hdr` | [Moonlit Golf](https://polyhaven.com/a/moonlit_golf)，Greg Zaal | CC0 1.0 | HDR 夜空、Three.js 环境光 |
-| `spooky-bits/Spooky-Bits-16x16/` | [Spooky Bits](https://leckie1989.itch.io/spooky-bits-free-16x16-halloween-pixel-pack)，Leckie Pixel Studio（leckie1989） | CC0 1.0，见 `LICENCE.txt` | 八级物品、标题南瓜；原图与改图对应见下表 |
+| `polyhaven/moonlit_golf/moonlit_golf_2k.hdr` | [Moonlit Golf](https://polyhaven.com/a/moonlit_golf)，Greg Zaal | CC0 1.0 | Three.js HDR 环境光和反射 |
+| `spooky-bits/Spooky-Bits-16x16/` | [Spooky Bits](https://leckie1989.itch.io/spooky-bits-free-16x16-halloween-pixel-pack)，Leckie Pixel Studio（leckie1989） | CC0 1.0，见 `LICENCE.txt` | 托盘、货架、订单和交单飞行的八级像素图、标题南瓜；原图与改图对应见下表 |
 | `garebear/halloween-pack/` | [Halloween Asset & Audio SFX Pack (FREE)](https://garebearproductionz.itch.io/halloween-asset-audio-sfx-pack-free)，GareBearProductionz 发布，包内署名 TizWildin Entertainment | 包内 `LICENSE.txt` 的自定义许可：可商用、修改及随成品发行，不得作为独立素材包、素材库或训练数据集再分发，也不得冒称原创 | `sprites/1x/ghost_float_0..3.png` 用于普通/VIP 顾客；`sprites/1x/bat_0..1.png` 重配红色作为夜袭小鬼 |
 | `garebear/halloween-pack/audio/music/haunted_hollow_full_song.ogg` | 同一 itch.io 页面单独提供的《Haunted Hollow》完整版，TizWildin Entertainment / GareBearProductionz | 同页发布的素材使用条款；不是 CC0，不单独再分发 | 本地循环背景音乐 |
 | `willosuna/LICENSE.txt` | [Pixel Halloween Pack Lite](https://willosuna.itch.io/pixel-halloween-pack-lite)，Willosuna | 包内 `LICENSE.txt` 的自定义许可：个人及商用项目免版税，可修改；不得将图像本身作为素材包、素材库或合集再分发 | 本版未引用，只保留许可记录 |
 | `fallback/crown.svg` | 本项目原创 | 本项目文件；不涉及第三方授权 | 贵宾王冠装饰；同目录其余旧 SVG 不再被游戏引用 |
+| `haunted-night.svg`、`haunted-outskirts.svg`、`haunted-fog.svg`、`cursor-pumpkin.svg`、`cursor-ghost.svg`、`shop-visuals.js` | 本项目原创 | 本项目文件；不涉及第三方素材授权 | 血月夜景、雾、桌面光标、八级 3D 模型与棋盘装饰 |
 
 [CC0 1.0 全文](https://creativecommons.org/publicdomain/zero/1.0/)；
 [Poly Haven 许可说明](https://polyhaven.com/license)。
