@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>🎃 Merge-2 Haunted Shop</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="app">
+
+  <!-- ── header ─────────────────────────────────────────── -->
+  <div id="header">
+    <div id="game-title">🎃 Haunted Shop</div>
+    <div id="coins-display">
+      <span>🪙</span><span id="coin-count">0</span>
+    </div>
+  </div>
+
+  <!-- ── ghost customers ────────────────────────────────── -->
+  <div id="ghost-container">
+    <!-- filled by JS renderGhosts() -->
+  </div>
+
+  <!-- ── 3-D canvas ─────────────────────────────────────── -->
+  <div id="canvas-wrapper">
+    <!-- Three.js renderer injected here -->
+  </div>
+
+  <!-- ── shop panel ─────────────────────────────────────── -->
+  <div id="shop-panel">
+    <!-- filled by JS renderShopUI() -->
+  </div>
+
+  <!-- ── tray ───────────────────────────────────────────── -->
+  <div id="tray">
+    <div class="tray-slot">
+      <div class="tray-label">放这个</div>
+      <div class="tray-item current" id="tray-current"></div>
+    </div>
+    <div class="tray-arrow">→</div>
+    <div class="tray-slot">
+      <div class="tray-label">下一个</div>
+      <div class="tray-item next" id="tray-next"></div>
+    </div>
+  </div>
+
+</div><!-- #app -->
+
+<!-- ── toasts ─────────────────────────────────────────────── -->
+<div id="toast-container"></div>
+
+<!-- ── offline earnings modal ─────────────────────────────── -->
+<div id="offline-overlay">
+  <div id="offline-modal">
+    <div id="offline-icon">🏪</div>
+    <h2>欢迎回来！</h2>
+    <p id="offline-time"></p>
+    <p id="offline-earned"></p>
+    <button class="btn btn-primary" id="offline-btn">领取</button>
+  </div>
+</div>
+
+<!-- ── game-over modal ────────────────────────────────────── -->
+<div id="overlay">
+  <div id="modal">
+    <h2 id="modal-title">👻 游戏结束</h2>
+    <p  id="modal-body">棋盘满了，没有可合成的对子！</p>
+    <div style="display:flex;gap:10px;justify-content:center">
+      <button class="btn btn-primary" id="btn-restart">🔄 再玩一次</button>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
