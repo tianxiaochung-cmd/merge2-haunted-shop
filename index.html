@@ -93,11 +93,17 @@
     <div id="raid-sky" aria-hidden="true"></div>
     <div id="raid-portal" aria-hidden="true"></div>
     <div id="imp-container"></div>
+    <button type="button" id="shopkeeper" data-fear="calm" aria-describedby="hero-vitals">
+      <span id="hero-vitals"><progress id="hero-health" max="10" value="10" data-copy-label="heroHealth"></progress><span id="hero-health-text">10 / 10</span></span>
+      <span class="hero-body" aria-hidden="true"><i class="hero-eyes"></i><i class="hero-mouth"></i><i class="hero-mark"></i></span>
+      <progress id="hero-energy" max="100" value="0" data-copy-label="heroEnergy"></progress>
+    </button>
     <div id="raid-hud" hidden>
       <strong id="raid-wave" role="status"></strong><span id="raid-left"></span>
+      <span id="battle-map-name"></span>
       <div id="boss-hud" hidden>
         <div class="boss-heading"><strong data-copy="bossName">The Hollow King</strong><span id="boss-health-text"></span></div>
-        <progress id="boss-health" max="8" value="8" data-copy-label="bossHealthLabel" aria-label="Boss health"></progress>
+        <progress id="boss-health" max="800" value="800" data-copy-label="bossHealthLabel" aria-label="Boss health"></progress>
       </div>
     </div>
     <div id="raid-banner" role="status" hidden></div>
@@ -119,6 +125,14 @@
     <div class="tray-slot">
       <div class="tray-label" data-copy="trayNext">Next</div>
       <div class="tray-item next" id="tray-next"></div>
+    </div>
+    <div id="battle-controls">
+      <button type="button" id="td-recycle" class="btn btn-ghost" data-copy-label="recycleTower" data-copy-title="recycleTower" disabled>
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></svg>
+      </button>
+      <button type="button" id="td-early" class="btn btn-ghost" data-copy-label="earlyWave" data-copy-title="earlyWave" hidden>
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m4 5 7 7-7 7m9-14 7 7-7 7"/></svg><span>+10%</span>
+      </button>
     </div>
   </div>
   <div id="power-tools" role="group" data-copy-label="shopItems" aria-label="Power-ups"></div>
@@ -202,6 +216,7 @@
 <script src="game-copy.js"></script>
 <script src="levels.js"></script>
 <script src="shop.js"></script>
+<script src="td.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
