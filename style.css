@@ -37,7 +37,8 @@ html, body {
   margin: 0 auto;
   padding: 5px 7px 6px;
   gap: 4px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 /* ── header ───────────────────────────────────────────────── */

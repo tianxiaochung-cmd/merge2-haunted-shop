@@ -822,8 +822,9 @@ function startGame(){
       LOCKED_CELLS.forEach(function(rc){lockedCells.add(rc[0]+','+rc[1]);});
       placeItemMesh(0,0,1,false); placeItemMesh(0,2,1,false); placeItemMesh(1,1,2,false);
       shelf=[]; for(var i=0;i<shelfSize;i++) shelf.push(null);
-      updateCoinsUI();
     }
+    // Always sync coin display (covers both restored and fresh paths)
+    updateCoinsUI();
 
     updateTileLockedVisuals();
     ensureTray(); updateTrayUI();
