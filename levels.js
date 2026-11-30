@@ -9,20 +9,26 @@ var LEVELS=[
   {moves:25,goals:[['make',2,3]],reward:90},
   {moves:25,goals:[['serve',6]],reward:100},
   {moves:25,goals:[['make',1,4],['serve',4]],reward:110},
-  {moves:25,goals:[['serve',8]],reward:125},
+  {seconds:135,goals:[['serve',8]],reward:125},
   {seconds:120,goals:[['earn',500]],reward:140},
   {moves:25,goals:[['make',2,4],['earn',500]],reward:155},
   {seconds:120,goals:[['earn',620]],reward:170},
   {moves:25,goals:[['make',1,5],['earn',690]],reward:185},
   {seconds:120,goals:[['make',1,5],['earn',780]],reward:200},
   {moves:25,goals:[['earn',800],['serve',8]],reward:225},
-  {moves:24,goals:[['make',2,5]],reward:250},
+  {seconds:110,goals:[['make',2,5]],reward:250},
   {seconds:90,goals:[['earn',850],['serve',8]],reward:275},
   {moves:22,goals:[['make',2,5],['earn',860]],reward:300},
   {seconds:90,goals:[['make',2,5],['earn',900],['serve',8]],reward:350}
 ];
 
 var BLITZ_SECONDS=90, COMBO_WINDOW=3000;
+var RUSH_PACES=[
+  {speed:1,cadence:1},{speed:1.12,cadence:1.2},{speed:1.22,cadence:1.4},{speed:1.35,cadence:1.7}
+];
+function finalRush(ms){
+  return RUSH_PACES[ms<=0?0:ms<=5000?3:ms<=15000?2:ms<=30000?1:0];
+}
 
 function readChallengeProgress(data){
   var progress=data.levels||{},stars={};

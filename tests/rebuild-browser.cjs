@@ -115,8 +115,14 @@ async function mergePair(p){
       return {excluded,complete:battleWave===1&&!raid,hp:hero.hp,coins};
     });
     assert.ok(wave.excluded&&wave.complete&&wave.hp>0&&wave.coins>211,JSON.stringify(wave));
-    await game.locator('#raid-result-close').click();
-    await waitDialogClosed(game,'#raid-overlay');
+    await game.locator('#raid-banner[data-kind="victory"]').waitFor();
+    const continued=await game.evaluate(async()=>{
+      const focus=document.getElementById('btn-reset-view');focus.focus();
+      const time=battleTime;
+      await new Promise(resolve=>setTimeout(resolve,550));
+      return {running:battleTime>time,focus:document.activeElement===focus,dialog:!!activeDialog()};
+    });
+    assert.deepEqual(continued,{running:true,focus:true,dialog:false});
     await seeded(game,()=>game.evaluate(()=>{swapEndlessMap();saveGame();}));
     assert.deepEqual(await game.evaluate(()=>[battleMap.id,board[0].length,board.length]),[1,7,7]);
     assert.deepEqual(await game.evaluate(()=>boardPieces().map(p=>p.tier).sort()),before);
@@ -139,13 +145,14 @@ async function mergePair(p){
     await endless(boss);
     const bossProof=await boss.evaluate(()=>{
       for(const cell of freePlots())placeItemMesh(rowOf(cell),colOf(cell),8,false);
+      const before=Object.values(shopState.inventory).reduce((a,b)=>a+b,0);
       startRaidWave();
       tickRaid(.05);
       const max=raidImps.find(imp=>imp.kind==='boss')?.hp;
       for(let i=0;i<800&&raid;i++)tickRaid(.05);
-      return {max,won:!document.getElementById('raid-result-boss').hidden};
+      return {max,won:!raid&&endlessWaveCleared,tools:Object.values(shopState.inventory).reduce((a,b)=>a+b,0)-before};
     });
-    assert.deepEqual(bossProof,{max:800,won:true});
+    assert.deepEqual(bossProof,{max:800,won:true,tools:1});
     await boss.context().close();
     assert.deepEqual(errors,[]);
     console.log(`Stage 2: board interaction, wave, boss, remap and save passed (${output})`);
@@ -197,7 +204,7 @@ async function mergePair(p){
       const original=TowerAudio.hit;
       try{
         resetRaid(30);startRaidWave();tickRaid(.01);
-        const imp=raidImps[0];
+        const imp=raidImps[0],before=imp.hp;
         battleTime=imp.spawnsAt;
         const plot=freePlots().find(cell=>TD.distance(cell,battleMap.path[0],battleMap)===1);
         placeItemMesh(rowOf(plot),colOf(plot),1,false);
@@ -209,10 +216,10 @@ async function mergePair(p){
         battleTime+=shot.duration;tickShots();
         const landed=evidence.find(([tier])=>tier===1);
         hitShot({...shot,target:{el:null}});
-        return {silent,landed,start,hp:imp.hp,extra:evidence.filter(([tier])=>tier===1).length};
+        return {silent,landed,start,before,extra:evidence.filter(([tier])=>tier===1).length};
       }finally{TowerAudio.hit=original;}
     });
-    assert.ok(audio.silent&&audio.landed?.[1]>audio.start&&audio.landed[2]===15&&audio.extra===1,JSON.stringify(audio));
+    assert.ok(audio.silent&&audio.landed?.[1]>audio.start&&audio.landed[2]===audio.before-5&&audio.extra===1,JSON.stringify(audio));
     await altar.context().close();
     assert.deepEqual(errors,[]);
     console.log('Stage 3: offering cancel/fail/craft/restore/deliver and actual impact audio passed');
@@ -227,6 +234,33 @@ async function mergePair(p){
     });
 
     const desktop=await open({width:1920,height:1080});
+    await desktop.locator('#mode-levels').click();
+    await desktop.locator('[data-level="11"]').click();
+    assert.match(await desktop.locator('#challenge-dialog-content').textContent(),/Survive 120s and clear at least 2 waves/);
+    await desktop.locator('#challenge-actions .btn-primary').click();
+    assert.match(await desktop.locator('#challenge-limit').textContent(),/120/);
+    const rush=await desktop.evaluate(()=>{
+      const before=raidNextAt-battleTime,deadline=run.deadline;
+      tickRaid(1,deadline-31000);
+      const normal=before-(raidNextAt-battleTime);
+      const beforeRush=raidNextAt-battleTime;
+      tickRaid(1,deadline-4000);
+      const urgent=beforeRush-(raidNextAt-battleTime);
+      startRaidWave();tickRaid(.05,deadline-4000);
+      const spacing=raidImps[1].arrivesAt-raidImps[0].arrivesAt;
+      const imp=raidImps[0],speed=imp.speed,progress=imp.progress;
+      tickRaid(1,deadline-4000);
+      return {normal,urgent,spacing,movement:(imp.progress-progress)/speed};
+    });
+    assert.ok(Math.abs(rush.normal-1)<.0001&&Math.abs(rush.urgent-1.7)<.0001&&
+      Math.abs(rush.spacing-.62/1.7)<.0001&&Math.abs(rush.movement-1.35)<.0001,JSON.stringify(rush));
+    await desktop.evaluate(()=>{run.deadline=performance.now()+9000;});
+    await desktop.locator('#challenge-hud.clock-urgent').waitFor();
+    await desktop.screenshot({path:path.join(output,'timed-level-rush.png')});
+    await desktop.evaluate(()=>tickChallenge(run.deadline));
+    assert.match(await desktop.locator('#challenge-dialog-content').textContent(),/Time is up/);
+    assert.equal(await desktop.evaluate(()=>mode),'levels');
+    await desktop.locator('#challenge-actions .btn').last().click();
     const difficulties=await desktop.evaluate(()=>{
       const rng=Math.random, results={};
       function finishAnimation(){
@@ -255,7 +289,12 @@ async function mergePair(p){
           for(const item of boardPieces())removeFromScene(board[item.r][item.c].mesh);
           board=newBoard();
         }
-        for(let i=0;i<5500&&!run.done;i++)tickRaid(.05);
+        const start=run.deadline-run.seconds*1000;
+        for(let i=0;i<5500&&!run.done;i++){
+          const now=run.seconds?start+i*50:performance.now();
+          if(run.seconds&&now>=run.deadline)tickChallenge(now);
+          else tickRaid(.05,now);
+        }
         const result={hp:hero.hp,done:run.done,outcome:document.getElementById('challenge-dialog-title').textContent};
         document.querySelector('#challenge-overlay').classList.remove('show');syncGameDialog();
         return result;
@@ -263,10 +302,10 @@ async function mergePair(p){
       try{
         for(const policy of ['idle','poor','active'])results[policy]=defend(1,policy);
         results.late=defend(16,'active');
+        results.timed=defend(11,'active');
         startEndless(true);
         document.querySelector('#decree-overlay').classList.remove('show');syncGameDialog();
         for(let i=0;i<12&&hero.hp>0;i++){
-          if(raidResult.classList.contains('show'))closeRaidResult();
           raidNextAt=battleTime+.05;
           const target=battleWave+1;
           for(let j=0;j<1400&&hero.hp>0;j++){
@@ -280,7 +319,9 @@ async function mergePair(p){
     });
     console.log(`Difficulty: ${JSON.stringify(difficulties)}`);
     assert.ok(difficulties.active.done&&difficulties.active.hp>0&&/cleared/i.test(difficulties.active.outcome));
+    assert.ok(difficulties.idle.done&&difficulties.idle.hp===0&&/failed/i.test(difficulties.idle.outcome));
     assert.ok(difficulties.poor.done&&difficulties.poor.hp===0&&/failed/i.test(difficulties.poor.outcome));
+    assert.ok(difficulties.timed.done&&difficulties.timed.hp>0&&/cleared/i.test(difficulties.timed.outcome));
     assert.equal(difficulties.endlessHp,0);
     await desktop.context().close();
 
@@ -354,9 +395,12 @@ async function mergePair(p){
             const visual=[trail?.material.color.getHex(),scenery.userData.plot];
             startRaidWave();tickRaid(.01);
             const imp=raidImps[0];
-            return {terrain,hidden,routed,round,visual,arrival:imp.el.dataset.arrival,active:activeEnemies().includes(imp)};
+            const trees=scenery.children.filter(mesh=>mesh.name.startsWith('Kenney '));
+            const forest=map.id===7||map.id===8?trees.length===0:
+              trees.length>0&&trees.every(mesh=>mesh.isInstancedMesh&&mesh.geometry.index.count>500&&mesh.material.map.image?.complete);
+            return {terrain,hidden,routed,round,forest,visual,arrival:imp.el.dataset.arrival,active:activeEnemies().includes(imp)};
           },id);
-          assert.ok(proof.terrain&&proof.hidden&&proof.routed&&proof.round&&!proof.active,JSON.stringify({id,proof}));
+          assert.ok(proof.terrain&&proof.hidden&&proof.routed&&proof.round&&proof.forest&&!proof.active,JSON.stringify({id,proof}));
           entries.add(proof.arrival);
           const theme={0:'woodland-road',1:'graveyard',5:'red-castle',7:'crystal-cave'}[id];
           if(theme){

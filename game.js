@@ -128,7 +128,7 @@ var decreeDateKey   = '';    // 'YYYY-MM-DD' of when decree was chosen
 var raidWave=0,raidBosses=0,raidShake=true;
 var raid=null,raidImps=[],raidNextAt=30,raidWarning=false,battleTime=0,battleWave=0,earlyWave=false;
 var endlessWaveCleared=false;
-var raidBannerUntil=0,raidResultTimer,raidShakeMotion,raidSignals=new Set();
+var raidBannerUntil=0,raidShakeMotion,raidSignals=new Set();
 var OFFER_COOLDOWN_MS=20000,offerReadyAt=0;
 var preparedOffering=0,offeringDraft=null;
 var blockedPlots=new Set(),releasedPlots=new Set(),shots=[],tdMarks={};
@@ -244,7 +244,10 @@ function decreeMult(type){
 }
 
 function orderReward(tier){
-  return Math.floor(ITEMS[tier-1].orderReward * decreeMult('order'));
+  return ITEMS[tier-1].orderReward * decreeMult('order')*(mode==='blitz'?1:.85);
+}
+function guestReward(guest){
+  return Math.floor(orderReward(guest.tier)*(guest.isVIP?2.5:1));
 }
 
 function effectiveCost(base){
@@ -711,7 +714,7 @@ function renderGhosts(slot){
     card.className=cls; card.id='ghost-'+i;
     if(g.state==='active'){
       if(!g.hasArrived){card.classList.add('ghost-fly-in');g.hasArrived=true;}
-      var rew=g.isVIP?Math.floor(orderReward(g.tier)*2.5):orderReward(g.tier);
+      var rew=guestReward(g);
       var countdown=g.isVIP?' <span class="vip-timer" id="vip-timer-'+i+'">'+text('seconds',Math.max(0,Math.ceil(g.vipTimer)))+'</span>':'';
       card.innerHTML=
         '<span class="ghost-icon" id="ghost-icon-'+i+'">'+actorMarkup('customer')+
@@ -738,8 +741,7 @@ function renderGhosts(slot){
 
 function updateGhostCopy(card,ghost){
   if(ghost.state!=='active')return;
-  var name=ghostName(ghost),reward=orderReward(ghost.tier);
-  if(ghost.isVIP)reward=Math.floor(reward*2.5);
+  var name=ghostName(ghost),reward=guestReward(ghost);
   card.querySelector('.guest-name').textContent=name;
   var label=mode==='blitz'?text('blitzOrder',name,ghost.tier,reward*10):text('orderSummary',name,ghost.tier,reward);
   card.title=label;card.setAttribute('aria-label',label);
@@ -796,8 +798,7 @@ function serveGhost(slot){
     showToast('wrongOrder',ghost,ghost.tier,cell.tier);
     clearSelRing();selected=null;return;
   }
-  var earned=orderReward(ghost.tier);
-  if(ghost.isVIP) earned=Math.floor(earned*2.5);
+  var earned=guestReward(ghost);
   var mesh=cell.mesh,worldPos=mesh.position.clone();
   var ghostEl=document.getElementById('ghost-icon-'+slot);
   clearSelRing();selected=null;board[r][c]=null;
@@ -942,7 +943,7 @@ function expandShelf(){
 var raidWrapper=document.getElementById('canvas-wrapper'),raidBanner=document.getElementById('raid-banner');
 var raidPortal=document.getElementById('raid-portal'),raidActors=document.getElementById('imp-container');
 var raidHud=document.getElementById('raid-hud'),bossHud=document.getElementById('boss-hud');
-var raidResult=document.getElementById('raid-overlay'),raidFlash=document.getElementById('raid-screen');
+var raidFlash=document.getElementById('raid-screen');
 var raidBursts=document.getElementById('raid-bursts');
 
 function resetRaid(firstAt){
@@ -950,10 +951,10 @@ function resetRaid(firstAt){
   battleTime=0;battleWave=0;earlyWave=false;raidActors.replaceChildren();raidPortal.replaceChildren();
   shots.forEach(function(shot){shot.el.remove();});shots=[];
   blockedPlots.clear();releasedPlots.clear();
-  raidBursts.replaceChildren();clearTimeout(raidResultTimer);
+  raidBursts.replaceChildren();
   raidBanner.hidden=raidHud.hidden=bossHud.hidden=true;
   raidWrapper.classList.remove('raid-active');
-  raidFlash.className='';raidResult.classList.remove('show');
+  raidFlash.className='';
   raidShakeMotion?.cancel();
   raidSignals.forEach(function(signal){signal.stop();});raidSignals.clear();
 }
@@ -1007,14 +1008,14 @@ function raidLabel(id,key,...args){
   var el=document.getElementById(id);
   if(el.textContent!==text(key,...args))setCopy(el,key,...args);
 }
-function updateRaidHud(){
-  var next=raid?.number||(mode==='endless'?raidWave+1:battleWave+1),limit=run?.level?TD.wavesFor(run.level):0;
+function updateRaidHud(pace=RUSH_PACES[0]){
+  var next=raid?.number||(mode==='endless'?raidWave+1:battleWave+1),limit=run?.level&&!run.seconds?TD.wavesFor(run.level):0;
   raidLabel('raid-wave','raidWaveLabel',next,limit);
   raidLabel('battle-map-name','mapNames',battleMap.id);
   if(raid){
     var pending=raid.batches.slice(raid.batch).reduce(function(total,b){return total+b.length;},0);
     raidLabel('raid-left','raidBatch',raid.batch,raid.batches.length,raidImps.length+pending);
-  }else raidLabel('raid-left','raidBreak',Math.max(0,Math.ceil(raidNextAt-battleTime)));
+  }else raidLabel('raid-left','raidBreak',Math.max(0,Math.ceil((raidNextAt-battleTime)/pace.cadence)));
   var boss=raidImps.find(function(imp){return imp.kind==='boss';});
   bossHud.hidden=!boss;
   if(boss){
@@ -1032,25 +1033,26 @@ function startWarning(){
 }
 function startRaidWave(){
   battleWave++;
-  var number=mode==='endless'?++raidWave:battleWave,batches=TD.wavePlan(number);
-  raid={number:number,batches:batches,batch:0,nextBatch:battleTime,defeated:0,earned:0,damage:0,bonus:earlyWave,bossDrop:null,bossWon:false};
+  var number=mode==='endless'?++raidWave:battleWave;
+  var rank=1+(run?.level?TD.band(run.level):Math.min(3,Math.floor((number-1)/3)));
+  raid={number:number,rank:rank,batches:TD.wavePlan(number,rank),batch:0,nextBatch:battleTime,defeated:0,earned:0,bonus:earlyWave,bossDrop:null,bossWon:false};
   earlyWave=false;raidWarning=false;raidFlash.className='';raidBanner.hidden=true;
   raidWrapper.classList.add('raid-active');persistRaid();
 }
-function spawnRaidBatch(){
+function spawnRaidBatch(pace){
   var kinds=raid.batches[raid.batch++],boss=kinds.includes('boss'),entry=BattleScenery.entry(battleMap.id);
   raid.nextBatch=battleTime+4;
   raidPortal.dataset.boss=String(boss);
   raidPortal.dataset.entry=entry;
   raidPortal.innerHTML=boss||entry==='portal'?'<i class="rift"></i><i class="rift-core"></i><i class="rift-smoke"></i><i class="rift-smoke"></i>':'';
   kinds.forEach(function(kind,i){
-    var imp=TD.enemy(kind,raid.number),el=document.createElement('div');
+    var imp=TD.enemy(kind,raid.number,raid.rank),el=document.createElement('div');
     el.className='imp imp-'+kind;el.dataset.kind=kind;el.setAttribute('role','img');
     el.innerHTML=actorMarkup('imp')+'<progress class="imp-hp" aria-hidden="true"></progress><span class="imp-status" aria-hidden="true"></span>'+
       (kind==='boss'?'<img class="boss-crown" src="'+ASSETS+'fallback/crown.svg" alt="">':'');
     imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
     imp.entry=entry;
-    imp.arrivesAt=battleTime+i*.62;
+    imp.arrivesAt=battleTime+i*.62/pace.cadence;
     imp.spawnsAt=imp.arrivesAt+.9;pathPosition(imp);
     el.dataset.arrival=imp.entry;
     if(entry==='drop'&&!reducedMotion.matches){
@@ -1072,7 +1074,7 @@ function pathPosition(imp){
   imp.x=(lerp(colOf(left),colOf(right),t)-(battleMap.width-1)/2)*CELL;
   imp.z=(lerp(rowOf(left),rowOf(right),t)-(battleMap.height-1)/2)*CELL;
 }
-function moveEnemies(dt){
+function moveEnemies(dt,speed){
   var end=battleMap.path.length-1;
   for(var imp of raidImps.slice()){
     if(!imp.el||battleTime<imp.arrivesAt)continue;
@@ -1085,7 +1087,7 @@ function moveEnemies(dt){
     imp.slow=imp.slow.filter(function(effect){return effect.until>battleTime;});
     var slow=Math.max(0,...imp.slow.map(function(effect){return effect.amount;}));
     var terrain=battleMap.slow.includes(battleMap.path[Math.floor(imp.progress)])?.8:1;
-    imp.progress=Math.min(end,imp.progress+dt*imp.speed*(1-slow)*terrain);
+    imp.progress=Math.min(end,imp.progress+dt*imp.speed*speed*(1-slow)*terrain);
     pathPosition(imp);
     if(imp.poisonUntil>battleTime)damageEnemy(imp,dt*5);
     if(!imp.el)continue;
@@ -1095,17 +1097,21 @@ function moveEnemies(dt){
     if(!raid)return;
   }
 }
-function tickRaid(dt){
+function tickRaid(dt,now=performance.now()){
   if(defeatedShopkeeper||run?.done)return;
+  var pace=finalRush((run?.deadline??Infinity)-now);
   var dialog=activeDialog();
   if(!dialog||dialog===shopOverlay){
     battleTime+=dt;
+    var rushTime=dt*(pace.cadence-1);
+    if(raid)raid.nextBatch-=rushTime;
+    else raidNextAt-=rushTime;
     if(raidBannerUntil&&battleTime>=raidBannerUntil){raidBanner.hidden=true;raidBannerUntil=0;}
     if(!raid&&battleTime>=raidNextAt-5&&!raidWarning)startWarning();
     if(!raid&&battleTime>=raidNextAt)startRaidWave();
     if(raid){
-      if(raid.batch<raid.batches.length&&battleTime>=raid.nextBatch)spawnRaidBatch();
-      moveEnemies(dt);
+      if(raid.batch<raid.batches.length&&battleTime>=raid.nextBatch)spawnRaidBatch(pace);
+      moveEnemies(dt,pace.speed);
       if(raid){
         if(!mergeInProgress&&raid.pendingShift?.length)raid.pendingShift.splice(0).forEach(shiftBattlefield);
         fireTowers();tickShots();
@@ -1114,7 +1120,7 @@ function tickRaid(dt){
     }
   }
   if(mode)drawBattle();
-  if(!defeatedShopkeeper&&!run?.done)updateRaidHud();
+  if(!defeatedShopkeeper&&!run?.done)updateRaidHud(pace);
 }
 function raidBurst(at,boss){
   var burst=document.createElement('div');burst.className='raid-burst'+(boss?' boss-burst':'');
@@ -1235,7 +1241,7 @@ function dismissEnemy(imp,defeated){
 }
 function reachShop(imp){
   var damage=Math.min(hero.hp,imp.damage);
-  hero.hp-=damage;raid.damage+=damage;
+  hero.hp-=damage;
   dismissEnemy(imp,false);
   showToast('heroHit',imp.kind,damage);playSound('hit');shakeRaid(false);
   if(hero.hp>0){persistRaid();return;}
@@ -1247,20 +1253,21 @@ function reachShop(imp){
   else finishBlitz();
 }
 function endWave(){
-  var result=raid,reward=50+10*result.defeated;
-  if(result.bonus)reward+=Math.floor((reward+result.earned)/10);
+  var result=raid,reward=TD.waveReward(result.defeated,result.earned,result.bonus);
   raid=null;
   if(mode==='endless')endlessWaveCleared=true;
   restoreBattlefield();
   if(result.bossWon&&mode==='endless')swapEndlessMap();
   shots.forEach(function(shot){shot.el.remove();});shots=[];
   raidWrapper.classList.remove('raid-active');raidFlash.className='';bossHud.hidden=true;
-  raidNextAt=battleTime+(mode==='endless'?60:mode==='blitz'?5:7);
-  raidMessage(result.bossDrop?'bossDown':'raidVictory','victory',battleTime+4.8);
+  raidNextAt=battleTime+(mode==='endless'?60:mode==='levels'&&run.seconds?3:5);
+  raidMessage(result.bossDrop?'bossDown':'raidVictory','victory',battleTime+2.8);
   awardBattleCoins(reward);persistRaid();playSound('coins');
-  if(run?.level&&battleWave>=TD.wavesFor(run.level))finishLevel(levelStars(hero.hp,10));
-  else if(mode==='endless')showRaidResult(result,reward);
-  else if(result.bossDrop)showToast(mode==='blitz'?'blitzBossLoot':'bossLoot',result.bossDrop);
+  if(result.bossDrop)showToast(mode==='blitz'?'blitzBossLoot':'bossLoot',result.bossDrop);
+  if(run?.level){
+    run.cleared++;
+    if(!run.seconds&&run.cleared>=TD.wavesFor(run.level))finishLevel(levelStars(hero.hp,10));
+  }
 }
 function awardBattleCoins(amount){
   if(mode==='blitz')run.score+=amount*10;
@@ -1472,24 +1479,6 @@ earlyButton.addEventListener('click',function(){
   if(!canPlay()||mode!=='endless'||!endlessWaveCleared||raid||raidWarning)return;
   earlyWave=true;raidNextAt=battleTime+5;startWarning();updateRaidHud();
 });
-function showRaidResult(result,reward){
-  setCopy(document.getElementById('raid-result-summary'),'raidSummary',result.defeated);
-  var theftLine=document.getElementById('raid-result-loss'),bossLine=document.getElementById('raid-result-boss');
-  theftLine.hidden=!result.damage;bossLine.hidden=!result.bossDrop;
-  if(result.damage)setCopy(theftLine,'raidDamage',result.damage);
-  if(result.bossDrop)setCopy(bossLine,'bossLoot',result.bossDrop);
-  setCopy(document.getElementById('raid-result-coins'),'raidPayout',reward);
-  raidResultTimer=setTimeout(function(){
-    if(run?.done)return;
-    shopOverlay.classList.remove('show');
-    raidResult.classList.add('show');syncGameDialog();
-  },result.bossDrop&&!reducedMotion.matches?1400:420);
-}
-function closeRaidResult(){
-  raidResult.classList.remove('show');syncGameDialog();
-  if(!activeDialog())document.getElementById('btn-reset-view').focus({preventScroll:true});
-}
-document.getElementById('raid-result-close').addEventListener('click',closeRaidResult);
 document.getElementById('raid-shake').addEventListener('change',function(){
   raidShake=this.checked;
   if(!raidShake)raidShakeMotion?.cancel();
@@ -1787,7 +1776,7 @@ function animate(now){
   if(mode==='endless'){tickGhostFloat(dt);tickShelfEarnings(now);tickRaid(dt);}
   else if(!run.done){
     tickGhostFloat(dt);tickChallenge(now);
-    if(!run.done)tickRaid(dt);
+    if(!run.done)tickRaid(dt,now);
   }
   renderer.render(scene,camera);
 }
@@ -1835,7 +1824,7 @@ function hideModal(){
 }
 
 var languageControl=document.getElementById('language-switch');
-var gameDialogs=['offline-overlay','decree-overlay','overlay','challenge-overlay','raid-overlay','shop-overlay','offering-overlay'].map(function(id){return document.getElementById(id);});
+var gameDialogs=['offline-overlay','decree-overlay','overlay','challenge-overlay','shop-overlay','offering-overlay'].map(function(id){return document.getElementById(id);});
 function activeDialog(){return gameDialogs.find(function(el){return el.classList.contains('show');});}
 function syncGameDialog(){
   var current=activeDialog();
@@ -1850,7 +1839,6 @@ function syncGameDialog(){
 document.addEventListener('keydown',function(e){
   if(e.key==='Escape'){
     if(activeDialog()===shopOverlay){e.preventDefault();closeMetaShop();}
-    else if(activeDialog()===raidResult){e.preventDefault();closeRaidResult();}
     else if(activeDialog()===offeringDialog){e.preventDefault();closeOffering();}
     else if(!activeDialog()&&armedTool){e.preventDefault();armTool(null);}
     else if(!activeDialog()){
@@ -2158,7 +2146,7 @@ function resetBoard(){
   animQueue=animQueue.filter(function(tween){return tween.particles;});
   lockedCells=new Set();decree=null;decreeDateKey='';hero=TD.vitals({});defeatedShopkeeper=false;
   ghostSpawnCount=0;vipActive=false;
-  resetRaid(mode==='blitz'?5:mode==='levels'?10:30);
+  resetRaid(mode==='blitz'?5:mode==='levels'?run.seconds?6:10:30);
   document.getElementById('toast-container').replaceChildren();
 }
 function enterBoard(){
@@ -2442,15 +2430,22 @@ function showLevelBrief(id){
   if(id<1||id>challengeProgress.levels.unlocked)return;
   var level=LEVELS[id-1];
   showChallengeDialog('level',[id],function(body){
-    copyLine(body,'defendWaves',TD.wavesFor(id)).className='mission-label';
-    if(level.moves)copyLine(body,'movesLeft',level.moves);
+    if(level.seconds){
+      copyLine(body,'timedMission',level.seconds,timedWaveMinimum(id)).className='mission-label';
+    }else{
+      copyLine(body,'defendWaves',TD.wavesFor(id)).className='mission-label';
+      copyLine(body,'movesLeft',level.moves);
+    }
   },[['launch',function(){startChallenge(id);}],['backLevels',showLevels]]);
 }
+function timedWaveMinimum(id){return Math.ceil(TD.wavesFor(id)/3);}
 
 function startChallenge(id){
   var level=id?LEVELS[id-1]:null;
-  mode=level?'levels':'blitz';resetBoard();
-  run=level?{level:id,moves:level.moves}:{score:0,lastMerge:-Infinity,multiplier:0,tick:11,seconds:BLITZ_SECONDS};
+  mode=level?'levels':'blitz';
+  run=level?{level:id,moves:level.moves,seconds:level.seconds,cleared:0}:{score:0,lastMerge:-Infinity,multiplier:0,seconds:BLITZ_SECONDS};
+  run.tick=11;
+  resetBoard();
   if(level){
     var band=TD.band(id);
     battleMap=TD.chooseMap(id,lastLevelMaps[band],Math.random);
@@ -2487,7 +2482,8 @@ function renderChallengeHud(now){
   var level=run.level?LEVELS[run.level-1]:null;
   var remaining=Math.max(0,run.deadline-now),seconds=Math.ceil(remaining/1000);
   var hud=document.getElementById('challenge-hud');
-  hud.classList.toggle('clock-urgent',mode==='blitz'&&seconds<=10);
+  hud.classList.toggle('clock-rush',!!run.seconds&&seconds<=30);
+  hud.classList.toggle('clock-urgent',!!run.seconds&&seconds<=10);
   updateText('challenge-title',level?text('level',run.level):text('blitzTitle'));
   updateText('challenge-limit',run.seconds?text('seconds',seconds):run.moves!==undefined?text('movesLeft',run.moves):'');
   var timeBar=document.getElementById('challenge-time');timeBar.hidden=!run.seconds;
@@ -2495,7 +2491,7 @@ function renderChallengeHud(now){
   var goals=document.getElementById('challenge-goals');
   goals.hidden=!level;
   if(level){
-    updateText('challenge-goals',text('defendWaves',TD.wavesFor(run.level)));
+    updateText('challenge-goals',run.seconds?text('timedProgress',run.cleared,timedWaveMinimum(run.level)):text('defendWaves',TD.wavesFor(run.level)));
   }
   document.getElementById('blitz-stats').hidden=!!level;
   var chain=document.getElementById('blitz-chain');chain.hidden=!!level;
@@ -2509,15 +2505,19 @@ function renderChallengeHud(now){
 function tickChallenge(now){
   if(run.done)return;
   renderChallengeHud(now);
-  if(mode==='blitz'){
+  if(run.seconds){
     var seconds=Math.ceil((run.deadline-now)/1000);
     if(seconds>0&&seconds<=10&&seconds<run.tick){run.tick=seconds;playSound('tick');}
   }
-  if(now>=run.deadline&&!mergeInProgress)finishBlitz();
+  if(now<run.deadline||mergeInProgress)return;
+  if(!run.level)finishBlitz();
+  else if(run.cleared>=timedWaveMinimum(run.level))finishLevel(levelStars(hero.hp,10));
+  else finishLevel(0,'timedShort');
 }
 function checkLevel(){if(run&&!run.done)renderChallengeHud(performance.now());}
 function finishLevel(stars,reason){
   var id=run.level,level=LEVELS[id-1];run.done=true;
+  if(offeringDraft)closeOffering();
   restoreBattlefield();resetRaid(10);drawBattle();
   if(stars){
     var progress=challengeProgress.levels;
@@ -2561,9 +2561,10 @@ Object.assign(GAME_COPY.en,{
   raidBatch:(i,total,n)=>`${i}/${total} batches · ${n} left`,raidBreak:n=>`Next wave in ${n}s`,
   impName:'Imp',heavyName:'Heavy Ghost',flyingName:'Flying Ghost',eliteName:'Horned Elite',bossName:'The Hollow King',bossIncoming:'BOSS INCOMING!',
   bossHealth:(n,max)=>`${n} / ${max} HP`,bossHealthLabel:'Boss health',bossShuffle:'The Hollow King reshaped the battlefield!',
-  bossDown:'The Hollow King is defeated!',raidVictory:'Invasion repelled!',raidContinue:'Continue',
-  raidSummary:n=>`${n} ${n===1?'enemy':'enemies'} defeated`,
-  raidDamage:n=>`Shopkeeper lost ${n} HP`,raidPayout:n=>`Wave bonus: +${n} coins`,
+  bossDown:'The Hollow King is defeated!',raidVictory:'Invasion repelled!',
+  timedMission:(seconds,waves)=>`Survive ${seconds}s and clear at least ${waves} waves.`,
+  timedProgress:(cleared,needed)=>`Waves cleared: ${cleared} / ${needed} minimum`,
+  timedShort:'Time is up. You didn’t clear enough waves.',
   bossLoot:id=>`Boss bounty: +200 coins and ${shopName(id)} ×1`,
   blitzBossLoot:id=>`Boss bounty: +2,000 points and ${shopName(id)} ×1`,
   heroHealth:'Shopkeeper health',heroEnergy:'Pumpkin Shock charge',heroCast:'Cast Pumpkin Shock',heroOffer:'Shopkeeper',
@@ -2586,9 +2587,10 @@ Object.assign(GAME_COPY.zh,{
   raidBatch:(i,total,n)=>`${i}/${total} 批 · 剩 ${n} 只`,raidBreak:n=>`下一波还有 ${n} 秒`,
   impName:'小鬼',heavyName:'胖鬼',flyingName:'飞鬼',eliteName:'长角精英',bossName:'空洞之王',bossIncoming:'BOSS 来袭！',
   bossHealth:(n,max)=>`${n} / ${max} 生命`,bossHealthLabel:'Boss 生命值',bossShuffle:'空洞之王打乱了战场！',
-  bossDown:'空洞之王已被击败！',raidVictory:'入侵已击退！',raidContinue:'继续',
-  raidSummary:n=>`击败 ${n} 只怪物`,
-  raidDamage:n=>`店主损失 ${n} 点生命`,raidPayout:n=>`波次奖励：+${n} 金币`,
+  bossDown:'空洞之王已被击败！',raidVictory:'入侵已击退！',
+  timedMission:(seconds,waves)=>`守住 ${seconds} 秒，并至少清完 ${waves} 波。`,
+  timedProgress:(cleared,needed)=>`已清完 ${cleared} 波 · 至少 ${needed} 波`,
+  timedShort:'时间到了，尚未清完要求的波数。',
   bossLoot:id=>`Boss 悬赏：+200 金币和 ${shopName(id)} ×1`,
   blitzBossLoot:id=>`Boss 悬赏：+2,000 分和 ${shopName(id)} ×1`,
   heroHealth:'店主生命值',heroEnergy:'南瓜冲击能量',heroCast:'释放南瓜冲击',heroOffer:'店主',

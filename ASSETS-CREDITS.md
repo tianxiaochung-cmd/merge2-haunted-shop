@@ -9,6 +9,7 @@
 | `kenney-particles/` | [Kenney Particle Pack](https://kenney.nl/assets/particle-pack)，Kenney Vleugels；滤镜模板贡献者见包内 `LICENSE.txt` | CC0 1.0 | `spark_04.png` 合成、交单、击退和棋盘余烬；`star_04.png` 合成及贵宾服务；`flare_01.png` 夜袭警报 |
 | `kenney-audio/rpg/` | [Kenney RPG Audio](https://kenney.nl/assets/rpg-audio)，Kenney Vleugels；包内 `license.txt` | CC0 1.0 | `handleCoins.ogg` 金币，`metalClick.ogg` 交单，`creak2.ogg` 夜袭警报，`metalLatch.ogg` 攻击 |
 | `kenney-audio/ui-sfx/` | [Kenney 音频素材目录](https://kenney.nl/assets/category:Audio)，Kenney Vleugels | CC0 1.0 | `click1.wav` 界面点击，`switch8.wav` 合成 |
+| `kenney-graveyard/` | [Graveyard Kit 5.0（Kenney 发布于 OpenGameArt）](https://opengameart.org/content/graveyard-kit)，Kenney Vleugels | CC0 1.0，见包内 `License.txt` | `pine-crooked.glb`、`pine-fall-crooked.glb`、`Textures/colormap.png`，用于首页和户外战场；`node vendor/tools/build-trees.cjs` 可重新生成本地 `trees.js` |
 | `polyhaven/black_painted_planks/` | [Black Painted Planks](https://polyhaven.com/a/black_painted_planks)，Dimitrios Savva | CC0 1.0 | 木地板：`diff`、`nor_gl`、`rough` |
 | `polyhaven/broken_brick_wall/` | [Broken Brick Wall](https://polyhaven.com/a/broken_brick_wall)，Amal Kumar | CC0 1.0 | 砖墙：`diff`、`nor_gl`、`rough` |
 | `polyhaven/moonlit_golf/moonlit_golf_2k.hdr` | [Moonlit Golf](https://polyhaven.com/a/moonlit_golf)，Greg Zaal | CC0 1.0 | Three.js HDR 环境光和反射 |

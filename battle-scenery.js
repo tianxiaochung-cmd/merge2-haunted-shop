@@ -15,6 +15,18 @@ var BattleScenery=(function(){
   };
   var solid=new THREE.MeshStandardMaterial({roughness:.96});
   var glow=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,toneMapped:false});
+  var treeTexture=new THREE.TextureLoader().load('data:'+'image/png;base64,'+HAUNTED_TREES.texture);
+  treeTexture.encoding=THREE.sRGBEncoding;treeTexture.flipY=false;
+  var bark=new THREE.MeshStandardMaterial({map:treeTexture,roughness:1,envMapIntensity:.09});
+  function unpack(data,Type){return new Type(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer);}
+  HAUNTED_TREES.trees.forEach(function([pos,normal,uv,index],i){
+    var mesh=new THREE.BufferGeometry();
+    mesh.setAttribute('position',new THREE.BufferAttribute(unpack(pos,Float32Array),3));
+    mesh.setAttribute('normal',new THREE.BufferAttribute(unpack(normal,Float32Array),3));
+    mesh.setAttribute('uv',new THREE.BufferAttribute(unpack(uv,Float32Array),2));
+    mesh.setIndex(new THREE.BufferAttribute(unpack(index,Uint16Array),1));
+    geometry['pine'+i]=mesh;
+  });
   var terrainColors={
     road:[0x233b36,0x443430,0xb27b55,0x52695a],
     grave:[0x24383a,0x354849,0x708174,0x537366],
@@ -32,7 +44,9 @@ var BattleScenery=(function(){
     function finish(){
       var group=new THREE.Group();
       Object.values(groups).forEach(function(parts){
-        var mesh=new THREE.InstancedMesh(geometry[parts[0][0]],parts[0][1]?glow:solid,parts.length);
+        var key=parts[0][0],pine=key.startsWith('pine');
+        var mesh=new THREE.InstancedMesh(geometry[key],pine?bark:parts[0][1]?glow:solid,parts.length);
+        if(pine)mesh.name='Kenney '+key;
         parts.forEach(function(part,i){mesh.setMatrixAt(i,part[2]);mesh.setColorAt(i,new THREE.Color(part[3]));});
         group.add(mesh);
       });
@@ -46,10 +60,8 @@ var BattleScenery=(function(){
     [-1,1].forEach(function(k){p('roof',0xffbd62,x+k*s*.16,y+s*.53,z+s*.39,s*.22,s*.18,s*.21,Math.PI/2,0,k*.35,true);});
     p('box',0xff9e36,x,y+s*.34,z+s*.38,s*.35,s*.065,s*.1,0,0,0,true);
   }
-  function tree(p,x,z,s,color){
-    p('pole',color,x,s*.48-.2,z,s*.20,s*1.3,s*.18,0,0,.16);
-    p('pole',color,x+s*.22,s*.86-.2,z,s*.11,s*.7,s*.09,.21,0,-.73);
-    p('pole',color,x-s*.25,s-.2,z,s*.10,s*.72,s*.09,-.24,0,.82);
+  function tree(p,x,z,s,autumn,shade){
+    p(autumn?'pine1':'pine0',shade,x,-.23,z,s*.84,s,s*.84,0,noise(x*7+z*13)*Math.PI*2);
   }
   function tower(p,x,z,h,w,stone,light){
     p('box',stone,x,h*.5-.23,z,w,h,w);
@@ -181,7 +193,7 @@ var BattleScenery=(function(){
     }
     for(var i=0;i<14;i++){
       var x=(i-6.5)*(map.width+3)/13+(noise(i+id)-.5)*.48,z=backZ+(noise(i+31+id)-.5)*.62;
-      if(i%3===0)tree(p,x,z,.65+noise(i+id*3)*1.1,stone);
+      if(i%3===0&&kind!=='cave')tree(p,x,z-.1,.51+noise(i+id*3)*.47,kind==='manor'||(i+id)%2===0,0x7b8793);
       if(kind==='road'){
         if(i%5===id%5)lamp(p,x,z,.73+noise(i)*.53,light);
         else if(i%3!==0)p('ball',stone,x,-.21,z,.3+noise(i)*.48,.16+noise(i+3)*.31,.39,0,i,.15);
@@ -214,7 +226,7 @@ var BattleScenery=(function(){
         if(kind==='grave'&&j%2===0)grave(p,x,z,.6,stone,j%4===0);
         else if(j%3===1)pumpkin(p,x,-.31,z,.42+(j%2)*.16);
         else if(j%3===0)lamp(p,x,z,.74,light);
-        else if(j===2||j===5)tree(p,x,z,.58+noise(j+id)*.42,stone);
+        else if((j===2||j===5)&&kind!=='cave')tree(p,x+side*.38,z,.52+noise(j+id)*.27,j===5,0x788a87);
       }
     });
     for(var front=0;front<7;front++){
@@ -276,7 +288,7 @@ var BattleScenery=(function(){
     for(var i=0;i<22;i++){
       var x=i*1.9-20,z=-8-Math.sin(i*1.91)*2.4;
       p('ball',0x282431,x,-.3,z-4.4,4.2,2.6+(i%3),4,0,i,.16);
-      tree(p,x,z,1.5+(i%4)*.33,i%2?0x27212b:0x302934);
+      tree(p,x,z,1.35+(i%4)*.3,i%3===0,i%2?0x7d717b:0x67647c);
     }
     p('box',0x30252d,5,1.0,-6.3,5.65,2.9,2.1);
     [2.3,4.15,6.2,8.03].forEach(function(x,i){

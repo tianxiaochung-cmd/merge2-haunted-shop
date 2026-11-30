@@ -61,6 +61,7 @@ body{background:var(--bg) url("vendor/assets/haunted-outskirts.svg") center/cove
 .challenge-top,#blitz-stats{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
 #challenge-title{font-size:13px;color:var(--orange);}
 #challenge-limit{color:var(--gold);font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.clock-rush #challenge-limit{color:#ffae82;}
 .clock-urgent #challenge-limit{color:#ff8888;}
 #challenge-goals{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:3px;color:var(--text);font-size:11px;}
 #blitz-stats{font-size:11px;color:var(--dim);margin:2px 0 3px;font-variant-numeric:tabular-nums;}
@@ -69,6 +70,7 @@ body{background:var(--bg) url("vendor/assets/haunted-outskirts.svg") center/cove
 #challenge-hud progress::-webkit-progress-bar{background:#493647;}
 #challenge-hud progress::-webkit-progress-value{background:currentColor;}
 #challenge-hud progress::-moz-progress-bar{background:currentColor;}
+#challenge-hud.clock-rush #challenge-time{color:#ffae82;}
 #challenge-hud.clock-urgent #challenge-time{color:#ff7777;}
 #challenge-hud #blitz-chain{margin-top:3px;height:3px;color:#ba9ae2;}
 
@@ -372,20 +374,6 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 .raid-splash-coin{width:9px;height:9px;margin:-4px;border:1px solid #b97d32;background:#ffdf75;border-radius:50%;box-shadow:inset 0 0 0 1px #fff0a7;}
 .boss-burst .raid-spark{width:9px;height:9px;background:#e6a1ff;}
 .boss-burst .raid-splash-coin{width:13px;height:13px;box-shadow:0 0 6px #ffca54,inset 0 0 0 2px #fff0a7;}
-#raid-overlay{
-  display:none;position:fixed;inset:0;z-index:995;align-items:center;justify-content:center;
-  background:#160d1bc7;
-}
-#raid-overlay.show{display:flex;}
-#raid-result{
-  width:min(91%,340px);padding:17px;display:grid;gap:6px;
-  border:1px solid #dfb665;border-radius:8px;background:#2f222d;box-shadow:0 12px 45px #190d19;
-  color:var(--text);font-size:13px;animation:modal-pop .24s ease both;
-}
-#raid-result h2{font-size:19px;color:var(--gold);}
-#raid-result-coins{font-weight:800;color:var(--gold);}
-#raid-result-boss{font-weight:800;color:#e4b4ff;}
-#raid-result-close{justify-self:start;margin-top:5px;}
 
 /* ── shop panel ───────────────────────────────────────────── */
 #shop-panel{
@@ -574,7 +562,7 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
   #canvas-wrapper canvas.canvas-grabbing{cursor:grabbing;}
 }
 @media(prefers-reduced-motion:reduce){
-  .ghost-fly-in,.ghost-vip.ghost-fly-in,.ghost-served,.imp,.imp .sprite,#raid-result,
+  .ghost-fly-in,.ghost-vip.ghost-fly-in,.ghost-served,.imp,.imp .sprite,
   #canvas-wrapper:not(.raid-active)::after{animation:none;}
   #raid-screen.raid-warning{animation:none;opacity:.38;}
   #raid-screen.raid-boss-flash,.rift-smoke{display:none;}
@@ -771,10 +759,10 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
   .mode-card-copy strong{font-size:18px;}
   .mode-card-copy span,.mode-tag{font-size:14px;}
   .level-btn{min-height:78px;font-size:18px;}
-  #challenge-dialog,#raid-result{width:min(92%,480px);padding:24px;}
+  #challenge-dialog{width:min(92%,480px);padding:24px;}
   #decree-modal,#offline-modal,#modal{max-width:460px;}
-  #challenge-dialog h2,#raid-result h2,#decree-modal h2,#offline-modal h2,#modal h2{font-size:24px;}
-  #challenge-dialog-content,#raid-result,#decree-modal p,.decree-desc,#offline-time,#modal p{font-size:15px;}
+  #challenge-dialog h2,#decree-modal h2,#offline-modal h2,#modal h2{font-size:24px;}
+  #challenge-dialog-content,#decree-modal p,.decree-desc,#offline-time,#modal p{font-size:15px;}
   #meta-shop{width:min(100%,680px);padding:18px;}
   #shop-tabs button,.shop-good-info{font-size:14px;}
   .shop-good{grid-template-columns:42px minmax(0,1fr) minmax(76px,auto);padding:9px 0;}
@@ -857,16 +845,16 @@ div[role="dialog"]{
   transition:opacity .18s ease,visibility 0s linear .18s;
 }
 div[role="dialog"].show{visibility:visible;pointer-events:auto;opacity:1;transition-delay:0s;}
-div[role="dialog"]>:is(#decree-modal,#offline-modal,#modal,#challenge-dialog,#meta-shop,#raid-result,#offering-panel),
+div[role="dialog"]>:is(#decree-modal,#offline-modal,#modal,#challenge-dialog,#meta-shop,#offering-panel),
 .settings-options{
   border:1px solid #c28a65;border-radius:7px;background:#241e26;
   box-shadow:inset 0 0 0 4px #171820,inset 0 0 0 5px #795748,0 5px 0 #100d16,0 18px 35px #0e0a12b0;
 }
-div[role="dialog"]>:is(#decree-modal,#offline-modal,#modal,#challenge-dialog,#meta-shop,#raid-result,#offering-panel){
+div[role="dialog"]>:is(#decree-modal,#offline-modal,#modal,#challenge-dialog,#meta-shop,#offering-panel){
   max-height:100%;animation:none;transform:translateY(9px) scale(.98);
   transition:transform .18s ease;overflow:auto;
 }
-div[role="dialog"].show>:is(#decree-modal,#offline-modal,#modal,#challenge-dialog,#meta-shop,#raid-result,#offering-panel){transform:none;}
+div[role="dialog"].show>:is(#decree-modal,#offline-modal,#modal,#challenge-dialog,#meta-shop,#offering-panel){transform:none;}
 div[role="dialog"] h2{font-family:Kenney Future,system-ui,sans-serif;color:#ffdda4;}
 #challenge-actions{display:flex;align-items:stretch;flex-wrap:wrap;gap:8px;}
 #challenge-actions .btn{min-height:46px;flex:1 1 auto;white-space:normal;text-align:center;}

@@ -96,22 +96,30 @@ var HauntedDefense = (function(){
     {range:4,damage:40,rate:.8,type:'gold',color:0xffdf66}
   ];
   var enemies={imp:[20,1.1,5,1],heavy:[60,.6,10,1],flying:[30,1.5,8,1],elite:[120,.8,20,2],boss:[800,.5,200,5]};
-  function enemy(kind,wave){
+  function enemy(kind,wave,rank=1){
     var [hp,speed,coins,damage]=enemies[kind];
-    if(kind!=='boss')hp=Math.round(hp*(1+.12*(wave-1)));
+    if(kind!=='boss'){
+      hp=Math.round(hp*(1+.12*(wave-1))*(1.20+.08*(rank-1)));
+      speed*=1.10+.04*(rank-1);
+      coins=Math.floor(coins*.8);
+    }
     return {kind:kind,hp:hp,maxHp:hp,speed:speed,coins:coins,damage:damage,progress:0,slow:[]};
   }
-  function wavePlan(wave){
-    var count=Math.min(5,wave+2)+Math.floor((wave-1)/3), kinds=[];
+  function wavePlan(wave,rank=1){
+    var count=Math.min(7,wave+4)+Math.floor((wave-1)/3)+rank-1,kinds=[];
     for(var i=0;i<count;i++){
-      kinds.push(wave>=6&&i%4===2?'heavy':wave>=4&&i%3===1?'flying':'imp');
+      kinds.push(wave>=3&&i%5===3?'heavy':wave>=2&&i%4===1?'flying':'imp');
     }
     if(wave%5===0)kinds.unshift('boss');
     else if(wave>=9)kinds.push('elite');
-    var size=kinds.length<=4?2:3;
+    var size=kinds.length<=5?2:3;
     return Array.from({length:size},function(_,i){
       return kinds.slice(Math.floor(i*kinds.length/size),Math.floor((i+1)*kinds.length/size));
     });
+  }
+  function waveReward(defeated,earned,early){
+    var base=22+5*defeated;
+    return base+(early?Math.floor((base+earned)/10):0);
   }
   function wavesFor(level){return 3+Math.floor((level-1)*7/19);}
   function offeringCoins(mergeCoins){return Math.min(25,mergeCoins*2);}
@@ -171,6 +179,6 @@ var HauntedDefense = (function(){
   }
   return {maps:maps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
-    enemy:enemy,wavePlan:wavePlan,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
+    enemy:enemy,wavePlan:wavePlan,waveReward:waveReward,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
     attackRange:attackRange,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();

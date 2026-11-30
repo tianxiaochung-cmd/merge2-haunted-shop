@@ -10,6 +10,30 @@ function load(name,symbol){
 }
 const TD=load('td.js','HauntedDefense');
 
+test('opening waves raise pressure without inflating the Boss or rewards',()=>{
+  assert.deepEqual([1,2,3].map(w=>TD.wavePlan(w,1).flat().length),[5,6,7]);
+  assert.equal(TD.wavePlan(3,1).flat().includes('heavy'),true);
+  assert.equal(TD.wavePlan(1,4).flat().length,8);
+  assert.equal(TD.wavePlan(5,4).flat().filter(kind=>kind==='boss').length,1);
+  const imp=TD.enemy('imp',1,1),boss=TD.enemy('boss',5,4);
+  assert.deepEqual([imp.hp,+imp.speed.toFixed(2),imp.coins],[24,1.21,4]);
+  assert.deepEqual([boss.hp,boss.speed,boss.coins],[800,.5,200]);
+  assert.equal(TD.waveReward(5,20,false),47);
+  assert.equal(TD.waveReward(5,20,true),53);
+});
+
+test('only configured levels use a deadline; final rush intensifies and backs off after extra time',()=>{
+  const {levels,pace}=load('levels.js','({levels:LEVELS,pace:finalRush})');
+  assert.deepEqual(Array.from(levels.flatMap((level,i)=>level.seconds?[[i+1,level.seconds].join(':')]:[])),
+    ['10:135','11:120','13:120','15:120','17:110','18:90','20:90']);
+  assert.ok(levels.every(l=>Boolean(l.moves)!==Boolean(l.seconds)));
+  for(const [left,speed,cadence] of [[Infinity,1,1],[30001,1,1],[30000,1.12,1.2],
+    [15000,1.22,1.4],[5000,1.35,1.7],[15001,1.12,1.2],[0,1,1]]){
+    const p=pace(left);
+    assert.deepEqual([p.speed,p.cadence],[speed,cadence]);
+  }
+});
+
 test('12 maps have continuous roads and distinct, usable build masks',()=>{
   const sizes=[[9,5,19],[7,7,20],[8,6,21],[7,7,17],[10,5,18],[8,7,16],
     [10,5,16],[8,6,15],[7,8,14],[8,8,15],[8,7,14],[9,7,13]];
