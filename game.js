@@ -130,6 +130,8 @@ var raidWarned      = false;
 var gameStartMs     = 0;
 var mode=null, run=null, endlessSave=null, challengeProgress=readChallengeProgress({});
 var endlessPending=0;
+var shopState=HauntedShop.read({});
+var armedTool=null;
 
 function newBoard(){
   var b=[];
@@ -146,7 +148,7 @@ function saveGame(){
   for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++)
     if(board[r][c])boardData.push({r:r,c:c,tier:board[r][c].tier});
   endlessSave={
-    coins:coins, board:boardData,
+    board:boardData,
     shelf:shelf.map(function(s){return s?s.tier:null;}),
     shelfSize:shelfSize, unlockCost:unlockCost, shelfExpandCost:shelfExpandCost,
     lockedCells:Array.from(lockedCells), lastSeen:Date.now(),
@@ -156,17 +158,20 @@ function saveGame(){
 }
 
 function persistGame(){
-  try{localStorage.setItem(SAVE_KEY,JSON.stringify(Object.assign({},endlessSave,challengeProgress)));}catch(e){}
+  try{localStorage.setItem(SAVE_KEY,JSON.stringify(Object.assign({},endlessSave,challengeProgress,shopState,{
+    coins:coins,endlessStarted:!!endlessSave
+  })));}catch(e){}
 }
 function loadSavedProgress(){
   try{
     var data=JSON.parse(localStorage.getItem(SAVE_KEY))||{};
     challengeProgress=readChallengeProgress(data);
-    if(typeof data.coins==='number')endlessSave=data;
+    if(Number.isFinite(data.coins))coins=data.coins;
+    if(data.endlessStarted!==false&&Array.isArray(data.board))endlessSave=data;
+    shopState=HauntedShop.read(data);
   }catch(e){}
 }
 function restoreEndless(data){
-  coins=data.coins;
   shelfSize=data.shelfSize||4;
   unlockCost=data.unlockCost||50;
   shelfExpandCost=data.shelfExpandCost||100;
@@ -177,7 +182,7 @@ function restoreEndless(data){
   var savedShelf=data.shelf||[];
   shelf=Array.from({length:shelfSize},function(_,i){return savedShelf[i]?{tier:savedShelf[i]}:null;});
   (data.board||[]).forEach(function(cell){
-    if(cell.r>=0&&cell.r<ROWS&&cell.c>=0&&cell.c<COLS&&cell.tier>=1&&cell.tier<=8)
+    if(cell.r>=0&&cell.r<ROWS&&cell.c>=0&&cell.c<COLS&&Number.isInteger(cell.tier)&&cell.tier>=0&&cell.tier<=8)
       placeItemMesh(cell.r,cell.c,cell.tier,false);
   });
 }
@@ -386,12 +391,44 @@ function uiIcon(name){
 // ═══════════════════════════════════════════════════════════
 //  ITEM MESH
 // ═══════════════════════════════════════════════════════════
+var pieceMaterials={}, rainbowGeometry, rainbowMaterial;
+function pieceMaterial(base){
+  var skin=shopState.equipped.pieces;
+  if(skin==='classic')return base;
+  if(!pieceMaterials[skin]){
+    var material=base.clone();
+    if(skin==='neon'){
+      material.color.setHex(0xaedbff);material.emissive.setHex(0x8039ed);material.emissiveIntensity=.28;
+      material.roughness=.36;
+    }else{
+      material.color.setHex(0xffbea6);material.roughness=1;material.flatShading=true;
+    }
+    pieceMaterials[skin]=material;
+  }
+  return pieceMaterials[skin];
+}
+function rainbowMesh(){
+  if(!rainbowGeometry){
+    rainbowGeometry=new THREE.OctahedronGeometry(.33,0);
+    rainbowGeometry.scale(1,.9,1);rainbowGeometry.translate(0,.30,0);
+    var colors=[],color=new THREE.Color();
+    for(var face=0;face<8;face++){
+      color.setHSL(face/8,.78,.62);
+      for(var vertex=0;vertex<3;vertex++)colors.push(color.r,color.g,color.b);
+    }
+    rainbowGeometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    rainbowMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.32,metalness:.18,
+      emissive:0x4f223f,emissiveIntensity:.45});
+  }
+  return new THREE.Mesh(rainbowGeometry,rainbowMaterial);
+}
 function createItemMesh(tier){
-  var mesh=ShopVisuals.item(tier);
+  var mesh=tier===0?rainbowMesh():ShopVisuals.item(tier),base=mesh.material;
+  if(tier!==0)mesh.material=pieceMaterial(base);
   var hit=new THREE.Mesh(itemHitGeometry,itemHitMaterial);
   hit.position.y=itemH(tier)/2;hit.scale.y=itemH(tier);
   mesh.add(hit);
-  mesh.userData={type:'item',tier:tier,hit:hit,drop:0,pop:0,stretch:1,hover:1};
+  mesh.userData={type:'item',tier:tier,hit:hit,baseMaterial:base,drop:0,pop:0,stretch:1,hover:1};
   return mesh;
 }
 
@@ -425,8 +462,12 @@ function updateTileLockedVisuals(){
 }
 function tileColor(tile){
   var r=tile.userData.r,c=tile.userData.c;
-  return lockedCells.has(r+','+c)?0x372a38:(r+c)%2?0x49434b:0x585058;
+  return boardPalettes[shopState.equipped.board][lockedCells.has(r+','+c)?0:1+(r+c)%2];
 }
+var boardPalettes={
+  violet:[0x372a38,0x585058,0x49434b],blood:[0x3a192b,0x823746,0x632739],
+  gold:[0x442921,0xa15f2e,0x7d4826],green:[0x1e332f,0x467864,0x365e52]
+};
 
 // ═══════════════════════════════════════════════════════════
 //  SELECTION RING
@@ -570,6 +611,7 @@ function renderGhosts(slot){
         '<div class="ghost-order">&nbsp;</div>';
     }
     card.addEventListener('click',function(){serveGhost(i);});
+    dressGhost(card.querySelector('.ghost-icon'));
     updateGhostCopy(card,g);
     if(previous)previous.replaceWith(card);
     else container.appendChild(card);
@@ -631,6 +673,7 @@ function serveGhost(slot){
   if(!ghost||ghost.state!=='active')return;
   if(!selected){showToast('pickOrder');return;}
   var r=selected.r,c=selected.c,cell=board[r][c];if(!cell)return;
+  if(cell.tier===0){showToast('rainbowOnly');return;}
   if(cell.tier!==ghost.tier){
     showToast('wrongOrder',ghost,ghost.tier,cell.tier);
     clearSelRing();selected=null;return;
@@ -676,6 +719,7 @@ function tickShelfEarnings(nowMs){
 function shelveSelected(){
   if(!selected){showToast('pickShelf');return;}
   var r=selected.r,c=selected.c,cell=board[r][c];if(!cell)return;
+  if(cell.tier===0){showToast('rainbowOnly');return;}
   var slotIdx=-1;for(var i=0;i<shelfSize;i++)if(!shelf[i]){slotIdx=i;break;}
   if(slotIdx===-1){showToast('shelfFull');return;}
   var mesh=cell.mesh;board[r][c]=null;clearSelRing();selected=null;
@@ -880,6 +924,7 @@ function attackImp(idx){
   var imp=raidImps[idx];
   if(!imp||!imp.alive)return;
   var r=selected.r,c=selected.c,cell=board[r][c];if(!cell)return;
+  if(cell.tier===0){showToast('rainbowOnly');return;}
 
   clearSelRing();selected=null;
   var mesh=cell.mesh,worldPos=mesh.position.clone();
@@ -1002,6 +1047,13 @@ function onCanvasPointerUp(e){
   pointRay(e);
   var target=itemUnderPointer();
   if(e.pointerType==='mouse')setHover(target);
+  if(armedTool){
+    if(moved<=8){
+      var tile=target||raycaster.intersectObjects(tileMeshes,false)[0]?.object.userData;
+      if(tile)useTargetTool(tile.r,tile.c);
+    }
+    return;
+  }
   if(moved>8){
     if(!source||!board[source.r][source.c])return;
     var drop=document.elementFromPoint(e.clientX,e.clientY);
@@ -1054,7 +1106,7 @@ function onItemClick(r,c){
   if(!selected){selected={r:r,c:c};showSelRing(r,c);bounceScale(cell.mesh,1.15,0.18);return;}
   if(selected.r===r&&selected.c===c){selected=null;clearSelRing();return;}
   var sel=board[selected.r][selected.c];
-  if(sel&&sel.tier===cell.tier){doMerge(selected.r,selected.c,r,c);}
+  if(sel&&HauntedShop.mergeTier(sel.tier,cell.tier)!==null){doMerge(selected.r,selected.c,r,c);}
   else{selected={r:r,c:c};showSelRing(r,c);bounceScale(cell.mesh,1.12,0.18);}
 }
 function onTileClick(r,c){
@@ -1098,11 +1150,13 @@ function flashTile(r,c){
 // ═══════════════════════════════════════════════════════════
 function doMerge(r1,c1,r2,c2){
   var a=board[r1][c1],b=board[r2][c2];
-  if(!a||!b||a.tier!==b.tier)return;
-  if(a.tier>=8){showToast('maxTier');clearSelRing();selected=null;return;}
+  if(!a||!b)return;
+  var baseTier=HauntedShop.mergeTier(a.tier,b.tier);
+  if(baseTier===null)return;
+  if(baseTier>=8){showToast('maxTier');clearSelRing();selected=null;return;}
   mergeInProgress=true;
   document.getElementById('btn-modes').disabled=true;
-  var newTier=a.tier+1,earned=ITEMS[a.tier-1].mergeCoins,started=performance.now();
+  var newTier=baseTier+1,earned=ITEMS[baseTier-1].mergeCoins,started=performance.now();
   clearSelRing();selected=null;
   var m1=a.mesh,m2=b.mesh,p1=m1.position.clone(),p2=m2.position.clone();
   board[r1][c1]=null;board[r2][c2]=null;
@@ -1123,7 +1177,7 @@ function doMerge(r1,c1,r2,c2){
       mergeInProgress=false;
       var award=recordAction('merge',earned,newTier,started);
       showFloatLabel3D('+'+award,p2);
-      showToast(mode==='blitz'?'blitzMerged':'merged',a.tier,newTier,award);
+      showToast(a.tier===0||b.tier===0?'rainbowMerged':mode==='blitz'?'blitzMerged':'merged',baseTier,newTier,award,mode==='blitz');
       document.getElementById('btn-modes').disabled=false;
       if(run?.level)checkLevel(started);
       else if(mode==='endless')checkGameOver();
@@ -1139,6 +1193,8 @@ function checkGameOver(){
   for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++)
     if(!board[r][c]&&!lockedCells.has(r+','+c))empties++;
   if(empties>0)return;
+  var full=board.flat().filter(Boolean);
+  if(full.some(function(cell){return cell.tier===0;})&&full.some(function(cell){return cell.tier>0&&cell.tier<8;}))return;
   for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++){
     var t=board[r][c]?board[r][c].tier:null;if(!t)continue;
     if(c+1<COLS&&board[r][c+1]&&board[r][c+1].tier===t)return;
@@ -1192,7 +1248,10 @@ function animate(now){
 // ═══════════════════════════════════════════════════════════
 //  UI HELPERS
 // ═══════════════════════════════════════════════════════════
-function updateCoinsUI(){document.getElementById('coin-count').textContent=coins;}
+function updateCoinsUI(){
+  document.getElementById('coin-count').textContent=coins;
+  if(shopOverlay.classList.contains('show')&&!run?.done)renderMetaShop();
+}
 function showToast(key,...args){
   var container=document.getElementById('toast-container');
   while(container.children.length>=3)container.removeChild(container.lastChild);
@@ -1229,7 +1288,7 @@ function hideModal(){
 }
 
 var languageControl=document.getElementById('language-switch');
-var gameDialogs=['offline-overlay','decree-overlay','overlay','challenge-overlay'].map(function(id){return document.getElementById(id);});
+var gameDialogs=['offline-overlay','decree-overlay','overlay','challenge-overlay','shop-overlay'].map(function(id){return document.getElementById(id);});
 function activeDialog(){return gameDialogs.find(function(el){return el.classList.contains('show');});}
 function syncGameDialog(){
   var current=activeDialog();
@@ -1242,10 +1301,17 @@ function syncGameDialog(){
   }
 }
 document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'){
+    if(activeDialog()===shopOverlay){e.preventDefault();closeMetaShop();}
+    else if(!activeDialog()&&armedTool){e.preventDefault();armTool(null);}
+    return;
+  }
   if(e.key!=='Tab')return;
   var dialog=activeDialog();
   if(!dialog)return;
-  var buttons=dialog.querySelectorAll('button:not(:disabled)');
+  var buttons=Array.from(dialog.querySelectorAll('button:not(:disabled),[tabindex="0"]')).filter(function(button){
+    return button.tabIndex>=0&&!button.closest('[hidden]');
+  });
   var first=buttons[0],last=buttons[buttons.length-1];
   if((e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last)){
     e.preventDefault();(e.shiftKey?last:first).focus({preventScroll:true});
@@ -1255,6 +1321,7 @@ languageControl.addEventListener('click',function(){
   language=language==='en'?'zh':'en';
   try{localStorage.setItem(LANGUAGE_KEY,language);}catch(e){}
   applyPageCopy();
+  renderTools();if(shopOverlay.classList.contains('show'))renderMetaShop();
   updateDecreeCopy();
   if(mode==='endless')renderShopUI();
   renderModeStatus();
@@ -1331,7 +1398,7 @@ function initThree(){
   key.shadow.camera.near=0.5;key.shadow.camera.far=40;
   scene.add(key);
   var pt=new THREE.PointLight(0xff995c,.94,15);pt.position.set(-3,2,2);scene.add(pt);
-  var rim=new THREE.DirectionalLight(0x9c9bdf,.7);rim.position.set(-4,2,-5);scene.add(rim);
+  var rim=new THREE.DirectionalLight(0x9c9bdf,.7);rim.name='boardRim';rim.position.set(-4,2,-5);scene.add(rim);
   var outline=new THREE.Shape(),edge=TILE_SIZE/2,cut=.063;
   outline.moveTo(-edge+cut,-edge);
   [[edge-cut,-edge],[edge,-edge+cut],[edge,edge-cut],[edge-cut,edge],
@@ -1391,7 +1458,7 @@ Object.assign(GAME_COPY.en,{
   launch:'Start', backLevels:'Level select', retryLevel:'Retry', nextLevel:'Next level',
   levelWon:'Level cleared!', levelLost:'Level failed', allLevels:'All 20 levels cleared!',
   movesOut:'Out of moves, with no merges or orders left to play.', timeOut:'Time’s up. Give it another try!',
-  noActions:'No playable moves or orders left.', walletReward:n=>`+${n} coins to your Endless wallet`,
+  noActions:'No playable moves or orders left.', walletReward:n=>`+${n} coins to your wallet`,
   starsEarned:n=>`${n} of 3 stars`, replay:'Play again', blitzTitle:'Blitz',
   score:n=>`Score: ${n}`, combo:(n,s)=>`×${n} combo · ${s}s`, noCombo:'No combo',
   blitzOrder:(name,tier,n)=>`${name} wants ${itemName(tier)}. Reward: ${n} points.`,
@@ -1412,7 +1479,7 @@ Object.assign(GAME_COPY.zh,{
   launch:'开始', backLevels:'关卡选择', retryLevel:'重试', nextLevel:'下一关',
   levelWon:'通关成功！', levelLost:'闯关失败', allLevels:'20 关全部通关！',
   movesOut:'步数用完，已没有可合成或交付的物品。', timeOut:'时间到了，再试一次吧！',
-  noActions:'已没有可合成或交付的物品。', walletReward:n=>`无尽钱包 +${n} 金币`,
+  noActions:'已没有可合成或交付的物品。', walletReward:n=>`钱包 +${n} 金币`,
   starsEarned:n=>`获得 ${n}/3 星`, replay:'再来一局', blitzTitle:'限时挑战',
   score:n=>`得分：${n}`, combo:(n,s)=>`×${n} 连锁 · ${s} 秒`, noCombo:'暂无连锁',
   blitzOrder:(name,tier,n)=>`${name} 想要${itemName(tier)}，奖励 ${n} 分。`,
@@ -1426,9 +1493,9 @@ var viewIds=['mode-menu','level-menu','play-area'];
 function showView(id){
   viewIds.forEach(function(view){document.getElementById(view).hidden=view!==id;});
   document.getElementById('btn-modes').hidden=id==='mode-menu';
-  document.getElementById('coins-display').hidden=mode!=='endless';
   document.getElementById('shop-panel').hidden=mode!=='endless';
   document.getElementById('challenge-hud').hidden=!run;
+  renderTools();
   updateDecreeBadge();
 }
 function renderModeStatus(){
@@ -1469,6 +1536,7 @@ function backToModes(){
     endlessPending=pendingCoins;saveGame();
   }
   mode=null;run=null;
+  armTool(null);
   document.getElementById('challenge-overlay').classList.remove('show');
   document.getElementById('toast-container').replaceChildren();
   if(renderer)cancelCanvasPointer();
@@ -1484,6 +1552,7 @@ function resizeBoard(){
 function resetBoard(){
   board=newBoard();itemGroup.clear();clearSelRing();cancelCanvasPointer();
   selected=null;mergeInProgress=false;trayQueue=[];
+  armedTool=null;
   document.getElementById('btn-modes').disabled=false;
   // Let existing particle tweens finish and release their GPU resources.
   animQueue=animQueue.filter(function(tween){return tween.particles;});
@@ -1513,7 +1582,7 @@ function startEndless(restart){
   lastTickMs=0;pendingCoins=data?endlessPending:0;
   if(data)restoreEndless(data);
   else{
-    coins=0;shelfSize=4;unlockCost=50;shelfExpandCost=100;shelf=Array(shelfSize).fill(null);
+    shelfSize=4;unlockCost=50;shelfExpandCost=100;shelf=Array(shelfSize).fill(null);
     lockedCells=new Set(LOCKED_CELLS.map(function(cell){return cell.join(',');}));
     putItems(START_ITEMS);
   }
@@ -1526,17 +1595,219 @@ function startEndless(restart){
   saveGame();
 }
 function addWalletReward(amount){
-  if(!endlessSave){
-    endlessSave={coins:0,endlessStarted:false,shelf:[null,null,null,null],
-      board:START_ITEMS.map(function([r,c,tier]){return {r:r,c:c,tier:tier};}),
-      lockedCells:LOCKED_CELLS.map(function(cell){return cell.join(',');})};
+  coins+=amount;updateCoinsUI();
+}
+
+var shopOverlay=document.getElementById('shop-overlay'),shopTab='cursor',shopReturnFocus,shopNotice;
+var shopTabs=document.getElementById('shop-tabs'),shopGoods=document.getElementById('shop-goods');
+var powerTools=document.getElementById('power-tools'),shopEntry=document.getElementById('open-shop');
+var shopClose=document.getElementById('close-shop'),toolButtons={};
+var shopTabKeys={cursor:'shopCursor',board:'shopBoard',ghosts:'shopGhosts',pieces:'shopPieces',items:'shopItems'};
+function shopName(id){return text('shopNames')[id];}
+function getTotalStars(){return HauntedShop.totalStars(challengeProgress.levels.stars);}
+function openMetaShop(){
+  shopNotice=null;shopReturnFocus=document.activeElement;
+  armTool(null);renderMetaShop();
+  shopOverlay.classList.add('show');syncGameDialog();
+}
+function closeMetaShop(){
+  shopOverlay.classList.remove('show');syncGameDialog();
+  if(!activeDialog())(shopReturnFocus||shopEntry).focus({preventScroll:true});
+}
+HauntedShop.tabs.forEach(function(tab){
+  var btn=document.createElement('button');
+  btn.type='button';btn.id='shop-tab-'+tab;btn.dataset.tab=tab;
+  btn.setAttribute('role','tab');btn.setAttribute('aria-controls',shopGoods.id);
+  setCopy(btn,shopTabKeys[tab]);shopTabs.appendChild(btn);
+  btn.addEventListener('click',function(){shopTab=tab;renderMetaShop();});
+});
+shopTabs.addEventListener('keydown',function(e){
+  var keys=HauntedShop.tabs,index=keys.indexOf(shopTab);
+  if(e.key==='ArrowRight')index=(index+1)%keys.length;
+  else if(e.key==='ArrowLeft')index=(index+keys.length-1)%keys.length;
+  else if(e.key==='Home')index=0;
+  else if(e.key==='End')index=keys.length-1;
+  else return;
+  e.preventDefault();shopTabs.children[index].click();shopTabs.children[index].focus();
+});
+shopEntry.addEventListener('click',openMetaShop);
+shopClose.addEventListener('click',closeMetaShop);
+
+function renderMetaShop(){
+  var stars=getTotalStars(),focusId=shopGoods.contains(document.activeElement)?document.activeElement.dataset.offer:null;
+  var coinsEl=document.getElementById('shop-coins'),starsEl=document.getElementById('shop-stars');
+  coinsEl.textContent=text('shopCoinsTotal',coins);starsEl.textContent=text('shopStarsTotal',stars);
+  shopTabs.querySelectorAll('button').forEach(function(btn){
+    var active=btn.dataset.tab===shopTab;
+    btn.tabIndex=active?0:-1;btn.setAttribute('aria-selected',active);
+  });
+  shopGoods.setAttribute('aria-labelledby','shop-tab-'+shopTab);
+  shopGoods.replaceChildren();
+  var notice=document.getElementById('shop-notice');
+  notice.textContent=shopNotice?text(shopNotice[0],shopName(shopNotice[1]),...shopNotice.slice(2)):'';
+  HauntedShop.catalog[shopTab].forEach(function(item){
+    var offer=HauntedShop.offer(shopState,item,coins,stars),owned=shopState.owned.includes(item.id);
+    var row=document.createElement('div');row.className='shop-good';row.dataset.product=item.id;
+    var preview=document.createElement('span');preview.className='shop-preview';preview.innerHTML=HauntedShop.icon(item.icon);
+    var info=document.createElement('div');info.className='shop-good-info';
+    var name=document.createElement('strong');name.textContent=shopName(item.id);info.appendChild(name);
+    var details=document.createElement('span');details.className='shop-good-details';
+    if(item.category==='items')details.textContent=text('toolDesc')[item.id];
+    else if(item.stars)details.textContent=text('shopRequire',item.stars);
+    if(details.textContent)info.appendChild(details);
+    var status=document.createElement('span');status.className='shop-good-status';
+    status.textContent=text('shopPrice',item.price);
+    if(item.category==='items')status.textContent+=' · '+text('shopStock',shopState.inventory[item.id]);
+    else if(owned)status.textContent+=' · '+text('shopOwn');
+    info.appendChild(status);
+    var action=document.createElement('button');action.type='button';action.dataset.offer=item.id;
+    action.className='btn btn-ghost btn-sm';action.textContent=text(offer);
+    action.setAttribute('aria-label',text(offer)+': '+shopName(item.id));
+    var available=offer==='shopBuy'||offer==='shopEquip';
+    action.disabled=!available;
+    action.addEventListener('click',function(){action.focus({preventScroll:true});buyOrEquip(item,true);});
+    row.append(preview,info,action);shopGoods.appendChild(row);
+  });
+  if(focusId){
+    var next=shopGoods.querySelector('[data-offer="'+focusId+'"]:not(:disabled)');
+    (next||document.getElementById('shop-tab-'+shopTab)).focus({preventScroll:true});
   }
-  endlessSave.coins+=amount;
+}
+function buyOrEquip(item,inShop){
+  var offer=HauntedShop.offer(shopState,item,coins,getTotalStars()),name=shopName(item.id);
+  var notice;
+  if(offer==='shopEquip'){
+    shopState.equipped[item.category]=item.id;applyEquippedSkins();
+    notice=['shopWorn',item.id];
+  }else if(offer==='shopBuy'){
+    coins-=item.price;
+    if(item.category==='items'){
+      shopState.inventory[item.id]++;
+      notice=['shopRestocked',item.id,shopState.inventory[item.id]];
+    }else{
+      shopState.owned.push(item.id);notice=['shopBought',item.id];
+    }
+  }else{
+    if(!inShop)showToast(offer);
+    return;
+  }
+  if(inShop)shopNotice=notice;
+  updateCoinsUI();persistGame();renderTools();
+  if(!inShop)showToast(notice[0],name,...notice.slice(2));
+}
+function dressGhost(icon){
+  icon.querySelector('.ghost-outfit')?.remove();
+  var skin=shopState.equipped.ghosts;
+  if(skin==='plain')return;
+  var ornament=document.createElement('span');ornament.className='ghost-outfit';
+  ornament.innerHTML=HauntedShop.icon(HauntedShop.byId[skin].icon);icon.appendChild(ornament);
+}
+function applyEquippedSkins(){
+  var root=document.documentElement,skins=shopState.equipped;
+  root.style.setProperty('--equipped-cursor',HauntedShop.cursor(skins.cursor));
+  root.dataset.boardSkin=skins.board;root.dataset.pieceSkin=skins.pieces;root.dataset.ghostOutfit=skins.ghosts;
+  if(!renderer)return;
+  updateTileLockedVisuals();
+  scene.getObjectByName('boardRim').color.setHex({violet:0x9c9bdf,blood:0xff657b,gold:0xffba68,green:0x82ddab}[skins.board]);
+  itemGroup.children.forEach(function(mesh){
+    var data=mesh.userData;
+    if(data.tier!==0)mesh.material=pieceMaterial(data.baseMaterial);
+  });
+  document.querySelectorAll('.ghost-icon').forEach(dressGhost);
+}
+
+HauntedShop.catalog.items.forEach(function(item){
+  var btn=document.createElement('button');
+  btn.type='button';btn.className='btn btn-ghost tool-btn';btn.dataset.tool=item.id;
+  btn.innerHTML=HauntedShop.icon(item.icon)+'<span class="tool-count" aria-hidden="true"></span>'+
+    '<span class="tool-price" aria-hidden="true">'+uiIcon('icon_circle')+item.price+'</span>';
+  btn.addEventListener('click',function(){activateTool(item);});
+  toolButtons[item.id]=btn;powerTools.appendChild(btn);
+});
+function toolFits(id){
+  return id==='time'?mode==='blitz':id==='moves'?mode==='levels'&&run?.moves!==undefined:!!mode;
+}
+function renderTools(){
+  HauntedShop.catalog.items.forEach(function(item){
+    var id=item.id,count=shopState.inventory[id],btn=toolButtons[id],armed=armedTool===id;
+    btn.hidden=!toolFits(id);btn.disabled=!!run?.done;
+    var label=armed?text('toolCancel',shopName(id)):count?text('toolUse',shopName(id),count):text('toolBuy',shopName(id),item.price);
+    btn.setAttribute('aria-label',label);btn.title=label;
+    btn.querySelector('.tool-count').textContent=count;
+    btn.querySelector('.tool-price').hidden=!!count;
+    if(id==='hammer'||id==='rainbow')btn.setAttribute('aria-pressed',armed);
+    btn.classList.toggle('tool-empty',!count);
+    btn.classList.toggle('tool-active',armed);
+  });
+}
+function armTool(id){
+  armedTool=id;
+  var wrapper=document.getElementById('canvas-wrapper');
+  if(id)wrapper.dataset.tool=id;
+  else delete wrapper.dataset.tool;
+  renderTools();
+}
+function activateTool(item){
+  var id=item.id;
+  if(!canPlay()||mergeInProgress||!toolFits(id))return;
+  if(!shopState.inventory[id]){
+    if(armedTool)armTool(null);
+    buyOrEquip(item,false);return;
+  }
+  if(id==='hammer'||id==='rainbow'){
+    if(armedTool===id){armTool(null);return;}
+    clearSelRing();selected=null;armTool(id);showToast(id+'Aim');return;
+  }
+  if(id==='shuffle'&&!shufflePieces()){showToast('shuffleEmpty');return;}
+  if(id==='time'){
+    run.deadline+=10000;run.seconds+=10;run.tick=11;
+  }else if(id==='moves')run.moves+=5;
+  spendTool(id);
+}
+function useTargetTool(r,c){
+  var cell=board[r][c],id=armedTool;
+  if(id==='hammer'){
+    if(!cell){showToast('hammerAim');return;}
+    var pos=cell.mesh.position;
+    spawnParticles(pos.x,pos.y+.2,pos.z,0xffa779,15);
+    board[r][c]=null;removeFromScene(cell.mesh);
+  }else{
+    if(cell||lockedCells.has(r+','+c)){showToast('rainbowAim');return;}
+    placeItemMesh(r,c,0,true);
+  }
+  spendTool(id);
+}
+function shufflePieces(){
+  var cells=board.flat().filter(Boolean),swapped=cells.slice();
+  var different=cells.findIndex(function(cell){return cell.tier!==cells[0].tier;});
+  if(different<0)return false;
+  for(var i=swapped.length-1;i>0;i--){
+    var j=Math.floor(Math.random()*(i+1));
+    [swapped[i],swapped[j]]=[swapped[j],swapped[i]];
+  }
+  if(cells.every(function(cell,i){return cell.tier===swapped[i].tier;}))
+    [swapped[0],swapped[different]]=[swapped[different],swapped[0]];
+  var positions=cells.map(function(cell){return [cell.mesh.userData.r,cell.mesh.userData.c];});
+  clearSelRing();selected=null;setHover(null);
+  positions.forEach(function([r,c],i){
+    var cell=swapped[i],mesh=cell.mesh;
+    board[r][c]=cell;mesh.userData.r=r;mesh.userData.c=c;
+    mesh.position.copy(cellPos(r,c));bounceScale(mesh,1.2,.32);
+  });
+  return true;
+}
+function spendTool(id){
+  shopState.inventory[id]--;armTool(null);
+  if(mode==='endless')saveGame();else persistGame();
+  playSound(id==='hammer'?'hit':'merge');showToast(id+'Done');
+  if(run)renderChallengeHud(performance.now());
+  if(run?.level)checkLevel(performance.now());
 }
 
 var goalKeys={earn:'earnGoal',serve:'serveGoal',make:'makeGoal'};
 function goalCopy(goal){return text(goalKeys[goal[0]],goal[1],goal[2]);}
 function showChallengeDialog(title,args,content,actions){
+  shopOverlay.classList.remove('show');
   var overlay=document.getElementById('challenge-overlay');
   setCopy(document.getElementById('challenge-dialog-title'),title,...args);
   var body=document.getElementById('challenge-dialog-content');body.replaceChildren();
@@ -1649,7 +1920,7 @@ function tickChallenge(now){
 function hasLevelAction(){
   var counts=Array(9).fill(0);
   for(var row of board)for(var cell of row)if(cell)counts[cell.tier]++;
-  return counts.slice(1,8).some(function(n){return n>1;})||
+  return counts.slice(1,8).some(function(n){return n>1||(counts[0]&&n>0);})||
     ghosts.some(function(g){return g.state==='waiting'||counts[g.tier]>0;});
 }
 function checkLevel(now){
@@ -1683,12 +1954,17 @@ function finishLevel(stars,reason){
 }
 function finishBlitz(){
   run.done=true;
-  var best=run.score>challengeProgress.blitzBest;
-  if(best){challengeProgress.blitzBest=run.score;persistGame();}
+  var payout=HauntedShop.blitzPayout(run.score,challengeProgress.blitzBest);
+  if(payout.bonus)challengeProgress.blitzBest=run.score;
+  addWalletReward(payout.total);persistGame();
+  if(payout.total)playSound('coins');
   showChallengeDialog('blitzDone',[],function(body){
     copyLine(body,'score',run.score).className='result-score';
     copyLine(body,'bestScore',challengeProgress.blitzBest);
-    if(best)copyLine(body,'newBest').className='result-highlight';
+    if(payout.bonus)copyLine(body,'newBest').className='result-highlight';
+    copyLine(body,'blitzConversion',payout.base);
+    if(payout.bonus)copyLine(body,'blitzRecordCoins',payout.bonus);
+    copyLine(body,'walletReward',payout.total).className='result-highlight';
   },[['replay',function(){startChallenge(0);}],['backModes',backToModes]]);
 }
 
@@ -1703,10 +1979,11 @@ function showFallback(){
 
 async function startGame(){
   loadSavedProgress();
-  renderModeStatus();
+  renderModeStatus();updateCoinsUI();applyEquippedSkins();
   try{
     await initSprites();
     initThree();
+    applyEquippedSkins();
     document.querySelectorAll('.mode-card').forEach(function(btn){btn.disabled=false;});
     requestAnimationFrame(function(t){lastTime=t;animate(t);});
   }catch(e){
