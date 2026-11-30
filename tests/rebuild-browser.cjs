@@ -160,6 +160,95 @@ async function mergePair(p){
       }
       await p.locator(canvasSelector).waitFor();
     }
+    async function sharedArtwork(viewport,mobile){
+      const p=await open(viewport,{...legacy,coins:1500,owned:['neon','retro','pumpkin','pointed','bat','hat','crown','jack']},mobile);
+      const device=mobile?'mobile':'desktop';
+      const shot=(name)=>p.screenshot({path:path.join(output,`art-${device}-${name}.png`)});
+      const thumbs=await p.evaluate(()=>Object.values(pieceIcons));
+      assert.equal(new Set(thumbs.flat()).size,25);
+      for(const src of new Set(thumbs.flat())){
+        const png=PNG.sync.read(Buffer.from(src.split(',')[1],'base64'));
+        let covered=0;
+        for(let i=3;i<png.data.length;i+=4){
+          assert.ok(png.data[i]===0||png.data[i]===255);
+          if(png.data[i])covered++;
+        }
+        assert.equal(png.width,48);assert.equal(png.height,48);
+        assert.ok(covered>200&&covered<1800,`thumbnail silhouette: ${covered}`);
+      }
+      await endless(p);
+      const common=await p.evaluate(()=>{
+        const all=[];
+        for(let tier=1;tier<=8;tier++){
+          ghosts[0].tier=tier;renderGhosts(0);
+          trayQueue=[tier,tier];updateTrayUI();
+          shelf[0]={tier};renderShopUI();
+          all.push(['#ghost-0 .ghost-want img','#tray-current img','#tray-next img','.shelf-slot.occupied img'].every(
+            selector=>document.querySelector(selector)?.src===pieceIcon(tier)));
+        }
+        ghosts[0].tier=1;ghosts[1].tier=2;renderGhosts();trayQueue=[1,2];updateTrayUI();
+        shelf[0]={tier:2};renderShopUI();
+        return all;
+      });
+      assert.deepEqual(common,Array(8).fill(true));
+      await shot('orders');
+      const sold=await p.evaluate(()=>{
+        const pair=boardPieces().find(x=>x.tier===1);
+        selected={r:pair.r,c:pair.c};document.getElementById('ghost-0').click();
+        return [document.querySelector('.item-flight')?.src===pieceIcon(1),
+          document.querySelector('.coin-fly')?.src===document.querySelector('#coins-display img').src,
+          ghosts[0].state];
+      });
+      assert.deepEqual(sold,[true,true,'waiting']);
+      await p.evaluate(()=>showOfflineModal(25,2));
+      await p.locator('#offline-overlay').waitFor();
+      assert.ok(await p.locator('#offline-icon').evaluate(img=>img.src===pieceIcon(6)&&img.naturalWidth===48));
+      await p.locator('#offline-btn').click();
+      await p.locator('#open-shop').click();
+      for(const cursor of ['pumpkin','bat','pointed','ghost']){
+        await p.locator(`[data-offer="${cursor}"]`).click();
+        assert.ok(await p.evaluate(id=>{
+          const img=document.querySelector(`[data-product="${id}"] .shop-preview img`);
+          return img.src===cursorIcons[id]&&img.naturalWidth===32&&
+            document.documentElement.style.getPropertyValue('--equipped-cursor').includes(img.src)&&
+            (!matchMedia('(pointer:fine)').matches||getComputedStyle(renderer.domElement).cursor.includes(img.src));
+        },cursor));
+      }
+      await p.locator('#shop-tab-board').click();
+      assert.equal(await p.locator('.shop-preview img').count(),4);
+      await p.locator('#shop-tab-ghosts').click();
+      await p.locator('[data-offer="crown"]').click();
+      assert.ok(await p.evaluate(()=>document.querySelector('[data-product=crown] .ghost-outfit img').src===
+        document.querySelector('.ghost-icon .ghost-outfit img').src));
+      await shot('outfits');
+      await p.locator('#shop-tab-pieces').click();
+      for(const skin of ['neon','retro','classic']){
+        await p.locator(`[data-offer="${skin}"]`).click();
+        assert.ok(await p.evaluate(id=>{
+          const preview=document.querySelector(`[data-product="${id}"] .shop-preview img`);
+          const model=boardPieces().find(piece=>piece.tier===2);
+          const mesh=board[model.r][model.c].mesh.userData.visual.children[0];
+          return preview.src===pieceIcon(2)&&document.querySelector('#ghost-1 .ghost-want img').src===preview.src&&
+            document.querySelector('#tray-next img').src===preview.src&&
+            document.querySelector('.shelf-slot.occupied img').src===preview.src&&
+            mesh.material===pieceMaterial(mesh.userData.baseMaterial,id);
+        },skin));
+      }
+      await shot('skins');
+      await p.locator('#shop-tab-items').click();
+      assert.ok(await p.evaluate(()=>HauntedShop.catalog.items.every(item=>
+        document.querySelector(`[data-product="${item.id}"] img`).src===
+        document.querySelector(`[data-tool="${item.id}"]>.sprite`).src)));
+      await shot('tools');
+      await p.locator('#close-shop').click();
+      await p.locator('#language-switch').click();
+      assert.ok(await p.evaluate(()=>document.querySelector('#tray-next img').alt===itemName(2)&&
+        document.querySelector('#tray-next img').src===pieceIcon(2)&&document.documentElement.lang==='zh-CN'));
+      assert.ok(await p.evaluate(()=>[...document.images].filter(i=>i.getBoundingClientRect().width>0)
+        .every(i=>i.complete&&i.naturalWidth>0)));
+      await p.context().close();
+      console.log(`Shared art ${device}: 8 tiers, rainbow, 3 skins, 5 shop tabs, 4 cursors, flight and offline icon`);
+    }
     async function towerMotion(viewport,isMobile=false){
       const p=await open(viewport,{...legacy,board:[]},isMobile);
       await endless(p);
@@ -257,12 +346,13 @@ async function mergePair(p){
     assert.equal(await game.evaluate(()=>coins),211);
     await endless(game);
     await frame(game);
-    await game.waitForFunction(()=>document.querySelector('.hero-body').naturalWidth===48);
+    await game.waitForFunction(()=>document.querySelector('.hero-body').naturalWidth===48&&
+      document.querySelector('#game-title img').naturalWidth===48);
     const art=await game.evaluate(()=>{
       const road=scenery.getObjectByName('Battle path').material.map;
       const props=[1,2].map(tier=>ShopVisuals.item(tier).children[0].material.map.image.width);
       return [battleMap.id,road.image.width,road.magFilter===THREE.NearestFilter,props,
-        spriteImages.candle.naturalWidth,spriteImages.pumpkin.naturalWidth,
+        document.querySelector('#game-title img').naturalWidth,actorFrames.customer[0].naturalWidth,
         actorFrames.woodlandImp.map(image=>image.naturalWidth),particleMaps.pixelHit.image.width,
         new Set(['calm','nervous','scared','trembling'].map(PixelArt.keeper)).size];
     });
@@ -340,6 +430,8 @@ async function mergePair(p){
     await boss.context().close();
     await towerMotion({width:1440,height:900});
     await towerMotion({width:390,height:844},true);
+    await sharedArtwork({width:1440,height:900},false);
+    await sharedArtwork({width:390,height:844},true);
     const entryPhone=await open({width:320,height:568},legacy,true);
     await endless(entryPhone);
     await houseFrame(entryPhone);
@@ -365,6 +457,7 @@ async function mergePair(p){
       await altar.locator('#td-offering').click();
       await altar.locator('#offering-overlay').waitFor();
       assert.match(await altar.locator('#offering-recipe').textContent(),/95% chance/);
+      assert.ok(await altar.locator('#offering-art img').evaluate(img=>img.src===pieceIcon(2)));
     }
     await offeringDraft();
     await altar.keyboard.press('Escape');

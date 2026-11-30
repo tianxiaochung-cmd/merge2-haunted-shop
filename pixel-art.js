@@ -117,28 +117,22 @@ var PixelArt=(function(){
       fill(c,'#ab4858',frame?27:25,36+offset,6,1);
     });
   }
-  function item(name){
-    return raster('item-'+name,48,function(c){
-      if(name==='candle'){
-        mask(c,[
-          '.........OO.........','........ORO.........','........ORYO........',
-          '.......ORYYO........','.......OYYYO........','.......OYYYO........',
-          '........OYO.........','.........O..........','......OOOOOOO.......',
-          '.....OHHHHHHAO......','.....OHHAAHAHA......','.....OHHAAAAAO......',
-          '.....OHAAAAABO......','.....OHAAAAABO......','.....OAAABAABO......',
-          '.....OAAAAABBO......','...OOOAAAAABBOO.....','..OSSSSBBBBBBSSO....',
-          '..OSSSSSSSSSSSSO....','...OOOOOOOOOOOO.....'
-        ],{O:'#38273b',R:'#df794d',Y:'#ffdc86',H:'#fff0cd',A:'#e8bd8c',B:'#b87961',S:'#965b55'},4,4,2);
-      }else{
-        mask(c,[
-          '..........OO........','.........OGGO.......','........OGGO........',
-          '.......OOOOGOOO.....','.....OOATTBTATOO....','....OATTHTTHTTAOO...',
-          '...OATTHHTHHTTBAO...','..OATTHTTTTTHTTBAO..','..OATTODTTODTTTBAO..',
-          '.OAATODDTTODDTTBAAO.','.OAATTTTTTTTTTBAAAO.','.OBAATDTTTTDTTBAABO.',
-          '.OBAATDDTDDDTBBAABO.','..OBAATDDDDTBBAABO..','..OBBAATTTBBAABBO...',
-          '...OBBBAABBAABBO....','....OOOABBAOOO......','.......OOOOO........'
-        ],{O:'#422536',G:'#7a9355',A:'#d16737',T:'#ed9042',B:'#a84a3c',H:'#ffc86d',D:'#683239'},4,6,2);
-      }
+  function customer(frame){
+    return raster('customer-'+frame,48,function(c){
+      var y=frame===1||frame===3?5:6;
+      mask(c,[
+        '.......ooooooo.......','.....ooHHHHHHHoo.....','....oHH111111122o....',
+        '...oHH11111111122o...','...oH111111111122o...','..oHH1111111111122o..',
+        '..oH11111111111122o..','..o111111111111122o..','..o111111111111122o..',
+        '.o21111111111111222o.','.o21111111111112222o.','o2221111111111222222o',
+        'o2222211111122222222o','.o22222222222222222o.','..o222222222222222o..',
+        '...o2222222222222o...','....ooo2ooo222oo2o...','.......o...ooo..o....'
+      ],{o:'#29253b',H:'#fff8e1',1:'#e5deef',2:'#a2a6bf'},3,y,2);
+      fill(c,'#29253b',16,y+15,4,frame===3?2:6);
+      fill(c,'#29253b',28,y+15,4,frame===3?2:6);
+      if(frame!==3){fill(c,'#fff8e1',17,y+16,1,2);fill(c,'#fff8e1',29,y+16,1,2);}
+      fill(c,'#cb94ae',12,y+22,5,2);fill(c,'#cb94ae',32,y+22,5,2);
+      fill(c,'#645271',21,y+22,6,2);fill(c,'#645271',22,y+24,4,2);
     });
   }
   var symbols={
@@ -146,10 +140,30 @@ var PixelArt=(function(){
     bolt:['....XX...','...XAX...','..XAAX...','.XAAAX...','XAAAHXXX.','XXXXHAX..','...XAX...','..XAX....','..XX.....'],
     arrow:['.........','...X.....','...AX....','...AAX...','...AAAX..','...AAX...','...AX....','...X.....','.........'],
     coin:['.........','..XXXXX..','.XAHHAAX.','.XHXAAXX.','.XHXAAXX.','.XAXAAXX.','.XAAAXXX.','..XXXXX..','.........'],
-    spark:['....A....','....A....','..A.A.A..','...AAA...','AA AHA AA','...AAA...','..A.A.A..','....A....','....A....']
+    spark:['....A....','....A....','..A.A.A..','...AAA...','AA AHA AA','...AAA...','..A.A.A..','....A....','....A....'],
+    crown:['.........','H...H...H','AH.HAH.HA','AAHAAAHAA','.AAAAAAA.','.AXAHAXA.','.HHHHHHA.','.AAAAAAA.','.XXXXXXX.'],
+    hat:['....H....','...HAA...','...HAAX..','..HXAA...','..HAAX...','.HAAAX...','.XXXXHX..','HHAAAAAXX','.XXXXXXX.'],
+    hammer:['.HAAX....','HAAAAX...','.XAAHAX..','..XAHHAX.','...XHAX..','...AXX...','..AX.....','.AX......','XX.......'],
+    shuffle:['......H..','HH...HAH.','..H.HHHHH','...H..A..','..H.H....','.H...H...','H.....HAH','HH...HAHH','......A..'],
+    time:['...HHH...','..XXXX...','.XHHHAXH.','XHHHAHHX.','XHHHAAAX.','XHHHHHAX.','XAHHHAAX.','.XAAAAX..','..XXXX...'],
+    moves:['.HHHHH...','.HAAHAX..','.HHHHA.X.','.HAAH.AH.','.HHHHAHHH','.HAAH.AH.','.HHHHA.X.','.HXHHA...','.XXXXX...'],
+    cross:['H.......H','HH.....HH','.HH...HH.','..HH.HH..','...HHH...','..HH.HH..','.HH...HH.','HH.....HH','X.......X'],
+    plus:['....H....','....H....','....H....','....H....','HHHHHHHHH','....H....','....H....','....H....','....H....'],
+    minus:['.........','.........','.........','.........','HHHHHHHHH','.........','.........','.........','.........'],
+    reset:['..HHHH...','.H...HHH.','H....HHH.','H........','H.......H','........H','.HHH....H','.HHH...H.','...HHHH..'],
+    gift:['..H...H..','.HAH.HAH.','..HHHHH..','HHHHHHHHH','EAEHEAEAH','.HAHHAHH.','.HAHHAHH.','.HAHHAHH.','.XXXXXXX.'],
+    bin:['...HHH...','HHHHHHHHH','.........','.HXAXAXH.','.HXHXHXH.','.HXHXHXH.','.HXHXHXH.','.HAAAAAH.','..XXXXX..'],
+    settings:['.A.......','HHHHHHHHH','.A.......','.........','.......A.','HHHHHHHHH','.......A.','.........','.........'],
+    shop:['..HHHHH..','.HHAHAHH.','HHAAHAAHH','AHAHHAHAH','.X.....X.','.XHHX..X.','.XHHXH.X.','.X.....X.','.XXXXXXX.'],
+    'ghost-decree':['..HHHHH..','.HHHHHHH.','HHHHHHHHH','HHXHHHXHH','HHHHHHHHH','HHHHHHHHH','HHHHHHHHH','HXHHXHHXH','X.XX.XX.X'],
+    expansion:['HHHHHHHHH','H.......H','H...H...H','H...H...H','H.HHHHH.H','H...H...H','H...H...H','H.......H','HHHHHHHHH']
   };
   function symbol(name,color){
-    return raster(name,24,function(c){mask(c,symbols[name],{X:'#8d593e',A:color,H:'#fff4bf'},3,3,2);});
+    return raster(name,24,function(c){
+      if(name==='back'){c.translate(24,0);c.scale(-1,1);}
+      var inks=name==='star-empty'?{X:'#b28778',A:'#2d2334',H:'#513b49'}:{X:'#89607b',A:color,H:'#fff0c9',E:'#d28062'};
+      mask(c,symbols[name==='back'?'arrow':name==='star-empty'?'star':name],inks,3,3,2);
+    });
   }
   function source(canvas){
     if(!canvas.pixelURL)canvas.pixelURL=canvas.toDataURL();
@@ -158,10 +172,18 @@ var PixelArt=(function(){
   return {
     material:material,texture:texture,
     moon:moon,moonSource:function(){return source(moon());},
-    item:function(name){return source(item(name));},
+    customer:function(frame){return source(customer(frame));},
     keeper:function(fear){return source(keeper(fear));},
     imp:function(frame){return source(imp(frame));},
-    icon:function(name){return source(symbol(name,name==='bolt'?'#f5a78e':'#ffd57a'));},
+    icon:function(name){return source(symbol(name,({bolt:'#f5a78e',hat:'#b588df',hammer:'#caa7df',
+      shuffle:'#d0a5ef',time:'#91dec8',moves:'#e8bd85'})[name]||'#ffd57a'));},
+    cursor:function(id,image){
+      return source(raster('cursor-'+id,32,function(c){
+        c.imageSmoothingEnabled=false;c.drawImage(image,5,4,27,27);
+        mask(c,['X.......','XH......','XHH.....','XHHH....','XHHHH...','XHHHHH..',
+          'XHHXXX..','XHX.....','XX......'],{X:'#292237',H:'#fff0c9'},2,2,1);
+      }));
+    },
     spark:function(){return textures.spark||(textures.spark=texture(symbol('spark','#fff'),false));},
   };
 })();

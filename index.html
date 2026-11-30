@@ -14,20 +14,18 @@
   <!-- header -->
   <div id="header">
     <button type="button" id="btn-modes" class="btn btn-ghost" aria-label="Back to modes" data-copy-label="backModes" data-copy-title="backModes" hidden>
-      <img class="ui-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_w.png" alt="">
+      <img class="ui-icon pixel-icon" data-pixel-icon="back" alt="">
     </button>
-    <div id="game-title"><img src="vendor/assets/spooky-bits/Spooky-Bits-16x16/singles/1x/pumpkins/pumpkin_grin.png" data-pixel-icon="pumpkin" class="sprite" alt=""><span data-copy="title">Haunted Shop</span></div>
+    <div id="game-title"><img data-piece-icon="2" data-piece-skin="classic" class="sprite" alt=""><span data-copy="title">Haunted Shop</span></div>
     <div id="header-right">
       <span id="decree-badge" style="display:none"></span>
       <div id="coins-display" data-copy-label="coins" aria-label="Coins"><img class="ui-icon pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_circle.png" data-pixel-icon="coin" alt=""><span id="coin-count">0</span></div>
       <button type="button" id="open-shop" class="btn btn-ghost btn-sm" aria-haspopup="dialog">
-        <span aria-hidden="true" class="shop-awning"></span><span data-copy="shopOpen">Shop</span>
+        <img class="shop-awning pixel-icon" data-pixel-icon="shop" alt=""><span data-copy="shopOpen">Shop</span>
       </button>
       <details id="game-settings">
         <summary class="btn btn-ghost" data-copy-label="gameSettings" data-copy-title="gameSettings" aria-label="Settings" title="Settings">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="#362a34"/><circle cx="15" cy="17" r="3" fill="#362a34"/>
-          </svg>
+          <img class="ui-icon pixel-icon" data-pixel-icon="settings" alt="">
         </summary>
         <div class="settings-options">
           <label id="mute-control" data-copy-title="mute" title="Mute">
@@ -55,7 +53,7 @@
     </div>
     <div class="mode-list">
       <button type="button" class="mode-card" id="mode-endless" disabled>
-        <img class="mode-art sprite" src="vendor/assets/spooky-bits/Spooky-Bits-16x16/singles/1x/pumpkins/pumpkin_grin.png" data-pixel-icon="pumpkin" alt="">
+        <img class="mode-art sprite" data-piece-icon="2" data-piece-skin="classic" alt="">
         <span class="mode-card-copy"><strong data-copy="endlessMode">Endless</strong><span data-copy="endlessDesc">Merge, fill orders, and grow your shop.</span></span>
         <span id="endless-status" class="mode-tag"></span>
         <img class="ui-icon mode-arrow pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" data-pixel-icon="arrow" alt="">
@@ -102,7 +100,7 @@
     <div id="imp-container"></div>
     <button type="button" id="shopkeeper" data-fear="calm" aria-describedby="hero-vitals">
       <span id="hero-vitals"><progress id="hero-health" max="10" value="10" data-copy-label="heroHealth"></progress><span id="hero-health-text">10 / 10</span></span>
-      <img class="hero-body sprite" src="vendor/assets/garebear/halloween-pack/sprites/1x/ghost_float_0.png" alt="">
+      <img class="hero-body sprite" alt="">
       <progress id="hero-energy" max="100" value="0" data-copy-label="heroEnergy"></progress>
     </button>
     <div id="map-veil" aria-hidden="true" hidden></div>
@@ -116,15 +114,15 @@
       <div id="raid-banner" role="status" hidden></div>
     </div>
     <div id="camera-controls" role="group" data-copy-label="cameraControls" aria-label="Camera controls">
-      <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-sm" data-copy-label="zoomIn" data-copy-title="zoomIn" aria-label="Zoom in" title="Zoom in"><span aria-hidden="true">+</span></button>
-      <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" data-copy-label="zoomOut" data-copy-title="zoomOut" aria-label="Zoom out" title="Zoom out"><span aria-hidden="true">&#8722;</span></button>
+      <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-sm" data-copy-label="zoomIn" data-copy-title="zoomIn" aria-label="Zoom in" title="Zoom in"><img class="pixel-icon" data-pixel-icon="plus" alt=""></button>
+      <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" data-copy-label="zoomOut" data-copy-title="zoomOut" aria-label="Zoom out" title="Zoom out"><img class="pixel-icon" data-pixel-icon="minus" alt=""></button>
       <button type="button" id="btn-reset-view" class="btn btn-ghost btn-sm" data-copy-label="resetView" data-copy-title="resetView" title="Reset view" aria-label="Reset view">
-        <img src="vendor/assets/kenney-ui/Extra/Default/icon_repeat_dark.png" alt="">
+        <img class="pixel-icon" data-pixel-icon="reset" alt="">
       </button>
     </div>
     <div id="rotate-hint">
       <span data-copy="rotateHint">Turn your phone for a wider battlefield</span>
-      <button type="button" class="btn btn-ghost btn-sm" id="dismiss-rotate" data-copy-label="dismissRotate" data-copy-title="dismissRotate" aria-label="Dismiss rotation tip" title="Dismiss rotation tip"><img class="ui-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_cross.png" alt=""></button>
+      <button type="button" class="btn btn-ghost btn-sm" id="dismiss-rotate" data-copy-label="dismissRotate" data-copy-title="dismissRotate" aria-label="Dismiss rotation tip" title="Dismiss rotation tip"><img class="ui-icon pixel-icon" data-pixel-icon="cross" alt=""></button>
     </div>
   </div>
 
@@ -137,20 +135,20 @@
       <div class="tray-label" data-copy="trayCurrent">Up now</div>
       <div class="tray-item current" id="tray-current"></div>
     </div>
-    <img class="tray-arrow" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e_small.png" alt="">
+    <img class="tray-arrow pixel-icon" data-pixel-icon="arrow" alt="">
     <div class="tray-slot">
       <div class="tray-label" data-copy="trayNext">Next</div>
       <div class="tray-item next" id="tray-next"></div>
     </div>
     <div id="battle-controls">
       <button type="button" id="td-offering" class="btn btn-ghost" aria-haspopup="dialog" data-copy-label="craftOffering" data-copy-title="craftOffering" aria-label="Craft an offering" title="Craft an offering">
-        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 10h18v4H3zM5 14v7h14v-7M12 10v11M12 10C5 10 4 3 8 4c2 0 4 3 4 6zm0 0c7 0 8-7 4-6-2 0-4 3-4 6z"/></svg><span class="offer-count" aria-hidden="true" hidden>1</span>
+        <span class="offer-art"><img class="sprite" data-pixel-icon="gift" alt=""></span><span class="offer-count" aria-hidden="true" hidden>1</span>
       </button>
       <button type="button" id="td-recycle" class="btn btn-ghost" data-copy-label="recycleTower" data-copy-title="recycleTower" disabled>
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></svg>
+        <img class="sprite" data-pixel-icon="bin" alt="">
       </button>
       <button type="button" id="td-early" class="btn btn-ghost" data-copy-label="earlyWave" data-copy-title="earlyWave" hidden>
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m4 5 7 7-7 7m9-14 7 7-7 7"/></svg><span>+10%</span>
+        <img class="sprite" data-pixel-icon="bolt" alt=""><span>+10%</span>
       </button>
     </div>
   </div>
@@ -176,7 +174,7 @@
 <!-- offline earnings modal -->
 <div id="offline-overlay" role="dialog" aria-modal="true" aria-labelledby="offline-title">
   <div id="offline-modal">
-    <img class="sprite" id="offline-icon" alt="">
+    <img class="sprite" id="offline-icon" data-piece-icon="6" alt="">
     <h2 id="offline-title" data-copy="welcomeBack">Welcome back!</h2>
     <p id="offline-time"></p>
     <p id="offline-earned"></p>
@@ -206,6 +204,7 @@
 <div id="offering-overlay" role="dialog" aria-modal="true" aria-labelledby="offering-title">
   <section id="offering-panel">
     <h2 id="offering-title" data-copy="craftOffering">Craft an offering</h2>
+    <div id="offering-art"></div>
     <p id="offering-recipe"></p>
     <label for="offering-match" data-copy="offeringMatch">Matching piece</label>
     <select id="offering-match" aria-describedby="offering-recipe"></select>
@@ -224,7 +223,7 @@
         <span id="shop-stars"></span><span id="shop-coins"></span>
       </div>
       <button type="button" id="close-shop" class="btn btn-ghost" data-copy-label="shopClose" data-copy-title="shopClose" aria-label="Close shop" title="Close shop">
-        <img class="ui-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_cross.png" alt="">
+        <img class="ui-icon pixel-icon" data-pixel-icon="cross" alt="">
       </button>
     </div>
     <div id="shop-tabs" role="tablist" aria-labelledby="meta-shop-title"></div>

@@ -53,30 +53,8 @@ var HauntedShop=(function(){
     return {base:base,bonus:bonus,total:base+bonus};
   }
 
-  var paths={
-    ghost:'<path d="M4 18V9a8 8 0 0 1 16 0v9l-4-2-4 3-4-3z" fill="#eee1ff"/><path d="M9 9h.01m6 0h.01"/>',
-    pumpkin:'<path d="M11 6l2-3m-1 4c-8-4-13 4-7 11 3 2 11 2 14 0 6-7 1-15-7-11z" fill="#f9a047"/><path d="M6 11l2-1m8 0 2 1M8 15l4 2 4-2"/>',
-    bat:'<path d="M2 5c2 2 4 3 7 3l1-4 2 3 2-3 1 4c3 0 5-1 7-3l-1 10-4-2-5 6-5-6-4 2z" fill="#bd9ae4"/><path d="M10 10h.01m4 0h.01"/>',
-    hat:'<path d="M5 15 12 3l6 3-4 2 5 7 3 2c-2 4-18 4-20 0z" fill="#b885df"/><path d="M6 14c2 2 10 2 12 0" stroke="#ffdf90" fill="none"/>',
-    crown:'<path d="m3 6 5 5 4-6 4 6 5-5-2 12H5z" fill="#ffd473"/><path d="M6 15h12"/>',
-    board:'<path d="M3 4h18v16H3z" fill="currentColor"/><path d="M9 4v16m6-16v16M3 9h18M3 15h18"/>',
-    hammer:'<path d="m10 10 4 3-7 8-3-2z" fill="#e99a64"/><path d="m5 4 4-3 10 8-4 5z" fill="#bba9d8"/>',
-    shuffle:'<path d="M3 6h3c4 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c4 0 7-12 12-12h3m-3-3 3 3-3 3" fill="none" stroke="#deb5ff"/>',
-    rainbow:'<path d="m12 2 9 10-9 10L3 12z" fill="#e993dc"/><path d="m3 12 9-2 9 2-9 10z" fill="#8ce7d1"/><path d="m12 2 2 11-2 9-2-9z" fill="#ffe290"/>',
-    time:'<circle cx="11" cy="12" r="8" fill="#91dec8"/><path d="M11 7v5l3 2m3-11h4m-2-2v4" fill="none"/>',
-    moves:'<path d="M4 5h12v15H4z" fill="#e8bd85"/><path d="M8 9h4m-4 4h4m-4 4h4m5-7h5m-2.5-2.5v5"/>'
-  };
-  function svg(icon,decorative){
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"'+
-      (decorative?' aria-hidden="true" focusable="false"':'')+
-      ' stroke="#2b2032" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+paths[icon]+'</svg>';
-  }
-  function cursor(id){
-    if(id==='ghost'||id==='pumpkin')return 'url("vendor/assets/cursor-'+id+'.svg") '+(id==='ghost'?'4 2':'3 2');
-    return 'url("data:'+'image/svg+xml,'+encodeURIComponent(svg(byId[id].icon,false))+'") 3 4';
-  }
   return {catalog:catalog,tabs:tabs,byId:byId,read:read,offer:offer,totalStars:totalStars,
-    mergeTier:mergeTier,blitzPayout:blitzPayout,icon:function(id){return svg(id,true);},cursor:cursor};
+    mergeTier:mergeTier,blitzPayout:blitzPayout};
 })();
 
 Object.assign(GAME_COPY.en,{
