@@ -14,6 +14,16 @@ var HauntedDefense = (function(){
     '00 01 11 12 02 03 13 23 33 43 42 52 53 54 44 34 24 14 15 25 35 45 55'
   ];
   function distance(a,b){return Math.abs((a/6|0)-(b/6|0))+Math.abs(a%6-b%6);}
+  function routeScore(path){
+    var runs=[],direction=0;
+    for(var i=1;i<path.length;i++){
+      var step=path[i]-path[i-1];
+      if(step===direction)runs[runs.length-1]++;
+      else{runs.push(1);direction=step;}
+    }
+    // Reward straight runs of at least four tiles and penalize each turn.
+    return runs.reduce(function(score,run){return score+(run>=3?run:0)-1;},1);
+  }
   var maps=routes.map(function(route,id){
     var path=route.split(' ').map(function(cell){return Number(cell[0])*6+Number(cell[1]);});
     var pathIndex=new Map(path.map(function(cell,i){return [cell,i];}));
@@ -24,6 +34,7 @@ var HauntedDefense = (function(){
     var locks=[...build].reverse().filter(function(cell){return !high.includes(cell);}).slice(0,6);
     return {id:id,path:path,pathIndex:pathIndex,build:build,high:high,slow:slow,decor:decor,locks:locks};
   });
+  var routeScores=maps.map(function(map){return routeScore(map.path);});
   var weights=[[55,33,12],[40,30,15,10,5],[32,24,16,12,8,5,3],[25,22,16,13,10,7,5,2]];
   function band(level){return Math.floor((level-1)/5);}
   function chooseMap(level,last,random){
@@ -33,8 +44,13 @@ var HauntedDefense = (function(){
   function pool(level,map){
     var rates=level?weights[band(level)].slice():[24,22,16,13,10,7,5,3];
     if(rates.length>=5){
-      rates[0]-=2;
-      rates[map.id%3===1?(rates.length>5?5:2):1]+=2;
+      var first=map.id-map.id%3,scores=routeScores.slice(first,first+3),score=routeScores[map.id];
+      var ranged=score===Math.max(...scores),splash=score===Math.min(...scores);
+      if(ranged!==splash){
+        rates[0]-=2;
+        rates[ranged?2:1]+=rates.length===8?1:2;
+        if(rates.length===8)rates[ranged?5:6]++;
+      }
     }
     return rates.map(function(w,i){return {tier:i+1,w:w};});
   }
