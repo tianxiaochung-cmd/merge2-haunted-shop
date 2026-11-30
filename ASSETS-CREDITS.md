@@ -19,6 +19,8 @@
 | `willosuna/LICENSE.txt` | [Pixel Halloween Pack Lite](https://willosuna.itch.io/pixel-halloween-pack-lite)，Willosuna | 包内 `LICENSE.txt` 的自定义许可：个人及商用项目免版税，可修改；不得将图像本身作为素材包、素材库或合集再分发 | 本版未引用，只保留许可记录 |
 | `fallback/crown.svg` | 本项目原创 | 本项目文件；不涉及第三方授权 | 贵宾王冠装饰；同目录其余旧 SVG 不再被游戏引用 |
 | `haunted-night.svg`、`haunted-outskirts.svg`、`haunted-fog.svg`、`cursor-pumpkin.svg`、`cursor-ghost.svg`、`shop-visuals.js` | 本项目原创 | 本项目文件；不涉及第三方素材授权 | 血月夜景、雾、桌面光标、八级 3D 模型与棋盘装饰 |
+| `pixel-art.js`（仓库根目录） | 本项目原创像素画；蜡烛和南瓜沿用 Spooky Bits 的原设计辨识特征 | 本项目文件；Spooky Bits 参考为 CC0 1.0 | 首页与雾林血月、泥地/草地/砖石、八阶模型材质、T1/T2 缩略图、店主四档、小鬼两帧、模式/金币图标、命中火花 |
+| Spooky Bits `animations/1x/creatures/bat_fly_strip4.png`、`animations/1x/ghosts/ghost_shy_float_strip4.png` | Leckie Pixel Studio（同上） | CC0 1.0 | 两组四帧的翅膀和漂浮轮廓转译为 `shop-visuals.js` 的 T3/T4 关节关键姿势；3D 网格和其余动作是本项目原创 |
 
 [CC0 1.0 全文](https://creativecommons.org/publicdomain/zero/1.0/)；
 [Poly Haven 许可说明](https://polyhaven.com/license)。
@@ -27,6 +29,7 @@
 ## 八级像素图
 
 全部原图位于 Spooky Bits 的 `singles/1x/`。没有同名成品的等级按原 PNG 组合或调色，不使用 SVG 兜底。
+修复轮像素样板中，T1/T2 的局内缩略图改用上表 `pixel-art.js` 中重绘的 48×48 版本。
 
 | 等级 | 物品 | Spooky Bits 原图与改动 |
 | --- | --- | --- |

@@ -16,10 +16,10 @@
     <button type="button" id="btn-modes" class="btn btn-ghost" aria-label="Back to modes" data-copy-label="backModes" data-copy-title="backModes" hidden>
       <img class="ui-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_w.png" alt="">
     </button>
-    <div id="game-title"><img src="vendor/assets/spooky-bits/Spooky-Bits-16x16/singles/1x/pumpkins/pumpkin_grin.png" class="sprite" alt=""><span data-copy="title">Haunted Shop</span></div>
+    <div id="game-title"><img src="vendor/assets/spooky-bits/Spooky-Bits-16x16/singles/1x/pumpkins/pumpkin_grin.png" data-pixel-icon="pumpkin" class="sprite" alt=""><span data-copy="title">Haunted Shop</span></div>
     <div id="header-right">
       <span id="decree-badge" style="display:none"></span>
-      <div id="coins-display" data-copy-label="coins" aria-label="Coins"><img class="ui-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_circle.png" alt=""><span id="coin-count">0</span></div>
+      <div id="coins-display" data-copy-label="coins" aria-label="Coins"><img class="ui-icon pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_circle.png" data-pixel-icon="coin" alt=""><span id="coin-count">0</span></div>
       <button type="button" id="open-shop" class="btn btn-ghost btn-sm" aria-haspopup="dialog">
         <span aria-hidden="true" class="shop-awning"></span><span data-copy="shopOpen">Shop</span>
       </button>
@@ -55,22 +55,22 @@
     </div>
     <div class="mode-list">
       <button type="button" class="mode-card" id="mode-endless" disabled>
-        <img class="mode-art sprite" src="vendor/assets/spooky-bits/Spooky-Bits-16x16/singles/1x/pumpkins/pumpkin_grin.png" alt="">
+        <img class="mode-art sprite" src="vendor/assets/spooky-bits/Spooky-Bits-16x16/singles/1x/pumpkins/pumpkin_grin.png" data-pixel-icon="pumpkin" alt="">
         <span class="mode-card-copy"><strong data-copy="endlessMode">Endless</strong><span data-copy="endlessDesc">Merge, fill orders, and grow your shop.</span></span>
         <span id="endless-status" class="mode-tag"></span>
-        <img class="ui-icon mode-arrow" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" alt="">
+        <img class="ui-icon mode-arrow pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" data-pixel-icon="arrow" alt="">
       </button>
       <button type="button" class="mode-card" id="mode-levels" disabled>
-        <img class="ui-icon mode-art" src="vendor/assets/kenney-ui/PNG/Default/star.png" alt="">
+        <img class="ui-icon mode-art pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/star.png" data-pixel-icon="star" alt="">
         <span class="mode-card-copy"><strong data-copy="levelsMode">Levels</strong><span data-copy="levelsDesc">Clear 20 levels and earn up to 3 stars each.</span></span>
         <span id="levels-status" class="mode-tag"></span>
-        <img class="ui-icon mode-arrow" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" alt="">
+        <img class="ui-icon mode-arrow pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" data-pixel-icon="arrow" alt="">
       </button>
       <button type="button" class="mode-card" id="mode-blitz" disabled>
-        <img class="ui-icon mode-art" src="vendor/assets/kenney-ui/PNG/Default/arrow_decorative_e_small.png" alt="">
+        <img class="ui-icon mode-art pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_decorative_e_small.png" data-pixel-icon="bolt" alt="">
         <span class="mode-card-copy"><strong data-copy="blitzMode">Blitz 90s</strong><span data-copy="blitzDesc">Chain merges and beat your high score.</span></span>
         <span id="blitz-status" class="mode-tag"></span>
-        <img class="ui-icon mode-arrow" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" alt="">
+        <img class="ui-icon mode-arrow pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" data-pixel-icon="arrow" alt="">
       </button>
     </div>
   </section>
@@ -103,7 +103,7 @@
     <div id="imp-container"></div>
     <button type="button" id="shopkeeper" data-fear="calm" aria-describedby="hero-vitals">
       <span id="hero-vitals"><progress id="hero-health" max="10" value="10" data-copy-label="heroHealth"></progress><span id="hero-health-text">10 / 10</span></span>
-      <span class="hero-body" aria-hidden="true"><i class="hero-eyes"></i><i class="hero-mouth"></i><i class="hero-mark"></i></span>
+      <img class="hero-body sprite" src="vendor/assets/garebear/halloween-pack/sprites/1x/ghost_float_0.png" alt="">
       <progress id="hero-energy" max="100" value="0" data-copy-label="heroEnergy"></progress>
     </button>
     <div id="map-veil" aria-hidden="true" hidden></div>
@@ -236,6 +236,7 @@
 <script src="vendor/three.min.js"></script>
 <script src="vendor/assets/webgl-data.js"></script>
 <script src="vendor/assets/kenney-graveyard/trees.js"></script>
+<script src="pixel-art.js"></script>
 <script src="shop-visuals.js"></script>
 <script src="battle-scenery.js"></script>
 <script src="game-copy.js"></script>

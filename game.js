@@ -411,20 +411,30 @@ var spriteImages={}, actorFrames={};
 
 async function initSprites(){
   var data=window.SHOP_ASSETS;
+  var spriteSources=Object.assign({},data.sprites,{
+    candle:PixelArt.item('candle'),pumpkin:PixelArt.item('pumpkin')
+  });
+  var actors=Object.assign({},data.actors,{woodlandImp:[PixelArt.imp(0),PixelArt.imp(1)]});
   async function decode(src){
     var image=new Image();image.src=src;
     await image.decode();
     return image;
   }
   await Promise.all([
-    ...Object.entries(data.sprites).map(async function(entry){
+    ...Object.entries(spriteSources).map(async function(entry){
       spriteImages[entry[0]]=await decode(entry[1]);
     }),
-    ...Object.entries(data.actors).map(async function(entry){
+    ...Object.entries(actors).map(async function(entry){
       actorFrames[entry[0]]=await Promise.all(entry[1].map(decode));
     }),
   ]);
   document.getElementById('offline-icon').src=spriteImages['haunted-lantern'].src;
+  document.querySelectorAll('[data-pixel-icon]').forEach(function(img){
+    var icon=img.dataset.pixelIcon;
+    img.src=icon==='pumpkin'?spriteImages.pumpkin.src:PixelArt.icon(icon);
+  });
+  document.getElementById('canvas-wrapper').style.setProperty('--woodland-moon','url("'+PixelArt.moonSource()+'")');
+  document.querySelector('.hero-body').src=PixelArt.keeper('calm');
 }
 function actorMarkup(name){
   return '<img class="sprite" src="'+actorFrames[name][0].src+'" alt="">';
@@ -438,6 +448,7 @@ function itemSprite(def){
   return '<img class="sprite" data-tier="'+def.tier+'" src="'+spriteImages[def.sprite].src+'" alt="'+itemName(def.tier)+'">';
 }
 function uiIcon(name){
+  if(name==='icon_circle')return '<img class="ui-icon pixel-icon" src="'+PixelArt.icon('coin')+'" alt="">';
   return '<img class="ui-icon" src="'+UI_ICONS+name+'.png" alt="">';
 }
 // ═══════════════════════════════════════════════════════════
@@ -447,7 +458,8 @@ var pieceMaterials={}, rainbowGeometry, rainbowMaterial;
 function pieceMaterial(base){
   var skin=shopState.equipped.pieces;
   if(skin==='classic')return base;
-  if(!pieceMaterials[skin]){
+  var key=skin+base.id;
+  if(!pieceMaterials[key]){
     var material=base.clone();
     if(skin==='neon'){
       material.color.setHex(0xaedbff);material.emissive.setHex(0x8039ed);material.emissiveIntensity=.28;
@@ -455,9 +467,9 @@ function pieceMaterial(base){
     }else{
       material.color.setHex(0xffbea6);material.roughness=1;material.flatShading=true;
     }
-    pieceMaterials[skin]=material;
+    pieceMaterials[key]=material;
   }
-  return pieceMaterials[skin];
+  return pieceMaterials[key];
 }
 function rainbowMesh(){
   if(!rainbowGeometry){
@@ -475,12 +487,12 @@ function rainbowMesh(){
   return new THREE.Mesh(rainbowGeometry,rainbowMaterial);
 }
 function createItemMesh(tier){
-  var mesh=tier===0?rainbowMesh():ShopVisuals.item(tier),base=mesh.material;
-  if(tier!==0)mesh.material=pieceMaterial(base);
+  var mesh=new THREE.Group(),visual=tier===0?rainbowMesh():ShopVisuals.item(tier);
+  if(tier!==0)ShopVisuals.skin(visual,pieceMaterial);
   var hit=new THREE.Mesh(itemHitGeometry,itemHitMaterial);
   hit.position.y=itemH(tier)/2;hit.scale.y=itemH(tier);
-  mesh.add(hit);
-  mesh.userData={type:'item',tier:tier,hit:hit,baseMaterial:base,drop:0,pop:0,stretch:1,hover:1};
+  mesh.add(visual,hit);
+  mesh.userData={type:'item',tier:tier,hit:hit,visual:visual,drop:0,pop:0,stretch:1,hover:1};
   return mesh;
 }
 
@@ -511,6 +523,7 @@ function updateTileLockedVisuals(){
     sceneryId=battleMap.id;
     scenery=BattleScenery.build(battleMap,entranceProp(),plotPos);
     scene.add(scenery);
+    document.getElementById('canvas-wrapper').classList.toggle('pixel-woodland',battleMap.id===0);
     rebuildTiles();
   }
   tileMeshes.forEach(function(tile){
@@ -1050,7 +1063,7 @@ function spawnRaidBatch(pace){
   kinds.forEach(function(kind,i){
     var imp=TD.enemy(kind,raid.number,raid.rank),el=document.createElement('div');
     el.className='imp imp-'+kind;el.dataset.kind=kind;el.setAttribute('role','img');
-    el.innerHTML=actorMarkup('imp')+'<progress class="imp-hp" aria-hidden="true"></progress><span class="imp-status" aria-hidden="true"></span>'+
+    el.innerHTML=actorMarkup(kind==='imp'?'woodlandImp':'imp')+'<progress class="imp-hp" aria-hidden="true"></progress><span class="imp-status" aria-hidden="true"></span>'+
       (kind==='boss'?'<img class="boss-crown" src="'+ASSETS+'fallback/crown.svg" alt="">':'');
     imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
     imp.entry=entry;
@@ -1155,6 +1168,7 @@ function fireTowers(){
     }
     if(!target)continue;
     tower.nextShot=battleTime+1/spec.rate;
+    if(!reducedMotion.matches)ShopVisuals.strike(tower.mesh.userData.visual,idleT,target.x-x,target.z-z);
     var shot={spec:spec,tier:tower.tier,range:range,target:target,x:x,z:z,toX:target.x,toZ:target.z,start:battleTime};
     if(spec.type==='beam'||spec.type==='gold'){
       showShotEffect(shot);
@@ -1197,7 +1211,7 @@ function hitShot(shot){
   }
   if(landed&&!muted)TowerAudio.hit(raidAudio,shot.tier);
   if(!reducedMotion.matches&&spec.type!=='beam'&&spec.type!=='gold')
-    spawnParticles(toX,.3,toZ,spec.color,spec.radius?8:4,'spark_04');
+    spawnParticles(toX,.3,toZ,spec.color,spec.radius?8:4,'pixelHit');
 }
 function addSlow(imp,amount,duration){
   imp.slow=imp.slow.filter(function(effect){return effect.amount!==amount;});
@@ -1316,7 +1330,7 @@ function drawBattle(){
       return;
     }
     at(imp.el,imp.x,y,imp.z,true);
-    setActorFrame(imp.el.firstElementChild,'imp',battleTime,imp.kind==='boss'?4:7);
+    setActorFrame(imp.el.firstElementChild,imp.kind==='imp'?'woodlandImp':'imp',battleTime,imp.kind==='boss'?4:7);
     furthest=Math.max(furthest,imp.progress);
   });
   shots.forEach(function(shot){
@@ -1324,7 +1338,9 @@ function drawBattle(){
     at(shot.el,lerp(shot.x,shot.toX,t),.29+Math.sin(t*Math.PI)*.35,lerp(shot.z,shot.toZ,t),false);
   });
   var fear=TD.fear(hero.hp,furthest,battleMap.path.length-1);
-  if(heroButton.dataset.fear!==fear)heroButton.dataset.fear=fear;
+  if(heroButton.dataset.fear!==fear){
+    heroButton.dataset.fear=fear;heroButton.querySelector('.hero-body').src=PixelArt.keeper(fear);
+  }
   heroButton.classList.toggle('hero-ready',hero.energy===100);
   var giftWait=offeringWait(),canCast=hero.energy===100&&raidImps.some(function(imp){return imp.spawnsAt<=battleTime;});
   heroButton.classList.toggle('hero-offer',!!preparedOffering&&!giftWait);
@@ -1789,6 +1805,7 @@ function tickIdle(dt){
     var width=(motion?d.stretch:1)*d.hover;
     mesh.scale.set(width,(2-(motion?d.stretch:1))*d.hover,width);
     mesh.position.y=BOARD_Y+(motion?d.drop+d.pop:0);
+    if(d.tier)ShopVisuals.pose(d.visual,d.tier,idleT+(d.r*7+d.c)*.19,idleT,motion);
   });
   if(!reducedMotion.matches){
     if(selRing)selRing.scale.setScalar(1+Math.sin(idleT*4)*.023);
@@ -1925,6 +1942,7 @@ function initShopAssets(){
   var data=window.SHOP_ASSETS;
   textureLoader=new THREE.TextureLoader();
   Object.keys(data.particles).forEach(function(name){particleMaps[name]=loadShopTexture(data.particles[name],true);});
+  particleMaps.pixelHit=PixelArt.spark();
   var bytes=atob(data.sky.rgba16le), halves=new Uint16Array(bytes.length/2);
   for(var j=0;j<halves.length;j++)halves[j]=bytes.charCodeAt(j*2)|(bytes.charCodeAt(j*2+1)<<8);
   var hdr=new THREE.DataTexture(halves,data.sky.width,data.sky.height,THREE.RGBAFormat,THREE.HalfFloatType);
@@ -2363,7 +2381,7 @@ function applyEquippedSkins(){
   scene.getObjectByName('boardRim').color.setHex({violet:0x9c9bdf,blood:0xff657b,gold:0xffba68,green:0x82ddab}[skins.board]);
   itemGroup.children.forEach(function(mesh){
     var data=mesh.userData;
-    if(data.tier!==0)mesh.material=pieceMaterial(data.baseMaterial);
+    if(data.tier!==0)ShopVisuals.skin(data.visual,pieceMaterial);
   });
   document.querySelectorAll('.ghost-icon').forEach(dressGhost);
 }

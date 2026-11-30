@@ -89,6 +89,7 @@ body{background:var(--bg) url("vendor/assets/haunted-outskirts.svg") center/cove
 }
 #game-title .sprite{flex:none;}
 .sprite{display:block;object-fit:contain;image-rendering:pixelated;pointer-events:none;}
+.pixel-icon{image-rendering:pixelated;}
 .ui-icon{display:inline-block;width:13px;height:13px;object-fit:contain;vertical-align:middle;}
 #game-title .sprite{width:19px;height:19px;}
 #coins-display .ui-icon,.ghost-reward .ui-icon,.btn .ui-icon{width:10px;height:10px;filter:sepia(1) saturate(4);}
@@ -212,13 +213,17 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
   content:"";position:absolute;inset:5px;border:1px solid #b17c6855;border-radius:3px;
   pointer-events:none;z-index:1;
 }
+#canvas-wrapper.pixel-woodland{
+  background:#201d2b var(--woodland-moon) 8% 8%/clamp(130px,31%,310px) auto no-repeat;
+  image-rendering:pixelated;
+}
 #canvas-wrapper:not(.raid-active)::after{
   content:"";position:absolute;inset:43% -14% 10%;z-index:-1;pointer-events:none;
   background:url("vendor/assets/haunted-fog.svg") center/100% 100% no-repeat;
   opacity:.66;animation:fog-drift 23s ease-in-out infinite alternate;
 }
 @keyframes fog-drift{from{transform:translateX(-5%)}to{transform:translateX(7%)}}
-#canvas-wrapper canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;}
+#canvas-wrapper canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;image-rendering:auto;}
 #map-veil{
   position:absolute;inset:0;z-index:8;pointer-events:none;
   background:#211c2a url("vendor/assets/haunted-fog.svg") center/cover no-repeat;
@@ -288,27 +293,15 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 }
 #shopkeeper:focus-visible{outline:2px solid #ffe4a1;outline-offset:2px;}
 #shopkeeper.hero-ready,#shopkeeper.hero-offer{cursor:pointer;}
-#shopkeeper.hero-offer .hero-body,#shopkeeper:hover .hero-body{background:#fff6d4;}
+#shopkeeper.hero-offer .hero-body,#shopkeeper:hover .hero-body{filter:brightness(1.16);}
 #shopkeeper.hero-ready{background:#674a254d;box-shadow:0 0 12px #e9b957b0;}
 #hero-vitals{display:grid;justify-items:center;gap:1px;text-shadow:0 1px 2px #180e23;}
 #hero-health,#hero-energy{width:42px;border-color:#522f49;}
 #hero-energy{height:4px;--bar:#ffca64;}
-#hero-health-text{font-size:10px;font-weight:800;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;}
-.hero-body{
-  position:relative;width:31px;height:27px;border-radius:50% 50% 12% 12%;background:#e7e1ef;
-  box-shadow:inset -4px -6px 0 #b7adcb;
-  transition:background-color .16s ease,box-shadow .16s ease;
-  clip-path:polygon(0 0,100% 0,100% 99%,83% 85%,67% 100%,50% 87%,32% 100%,17% 85%,0 99%);
-}
-.hero-eyes{position:absolute;top:8px;left:9px;width:4px;height:5px;border-radius:50%;background:#332240;box-shadow:10px 0 #332240;}
-.hero-mouth{position:absolute;top:14px;left:12px;width:7px;height:4px;border-radius:0 0 7px 7px;border-bottom:2px solid #332240;}
-#shopkeeper[data-fear="nervous"] .hero-mouth{border-radius:6px 6px 0 0;border:0;border-top:2px solid #332240;}
-#shopkeeper:is([data-fear="scared"],[data-fear="trembling"]) .hero-mouth{height:7px;top:13px;border-radius:50%;background:#332240;}
-#shopkeeper:is([data-fear="scared"],[data-fear="trembling"]) .hero-eyes{height:7px;top:6px;}
-#shopkeeper:is([data-fear="nervous"],[data-fear="scared"],[data-fear="trembling"]) .hero-mark{position:absolute;top:7px;right:3px;width:3px;height:6px;border-radius:60% 0 60% 60%;background:#4287b5;transform:rotate(18deg);}
+#hero-health-text{font-size:11px;font-weight:800;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.hero-body{width:37px;height:31px;filter:drop-shadow(1px 2px 0 #241d2d);}
 #shopkeeper[data-fear="scared"] .hero-body{animation:keeper-shiver .54s ease-in-out infinite;}
-#shopkeeper[data-fear="trembling"] .hero-body{background:#e3c2d0;animation:keeper-shiver .2s linear infinite;}
-#shopkeeper[data-fear="trembling"] .hero-mark{top:12px;right:6px;box-shadow:-13px 3px #4287b5;}
+#shopkeeper[data-fear="trembling"] .hero-body{animation:keeper-shiver .2s linear infinite;}
 @keyframes keeper-shiver{25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
 @media(prefers-reduced-motion:reduce){#shopkeeper[data-fear] .hero-body{animation:none;transition:none;}}
 

@@ -34,6 +34,16 @@ function palette(buffer){
   for(let i=0;i<data.length;i+=44)colors.add((data[i]>>3)*1024+(data[i+1]>>3)*32+(data[i+2]>>3));
   return colors.size;
 }
+function changedPixels(before,after,x,y,radius){
+  let count=0;
+  for(let row=Math.max(0,y-radius);row<Math.min(before.height,y+radius);row++)
+    for(let col=Math.max(0,x-radius);col<Math.min(before.width,x+radius);col++){
+      const i=(row*before.width+col)*4;
+      if(Math.abs(before.data[i]-after.data[i])+Math.abs(before.data[i+1]-after.data[i+1])+
+        Math.abs(before.data[i+2]-after.data[i+2])>18)count++;
+    }
+  return count;
+}
 async function frame(p){
   const points=await p.evaluate(()=>tileMeshes.flatMap(tile=>[-1,1].flatMap(x=>[-1,1].map(z=>{
     const v=tile.position.clone().add(new THREE.Vector3(x*TILE_SIZE/2,0,z*TILE_SIZE/2)).project(camera);
@@ -95,12 +105,115 @@ async function mergePair(p){
       }
       await p.locator(canvasSelector).waitFor();
     }
+    async function towerMotion(viewport,isMobile=false){
+      const p=await open(viewport,{...legacy,board:[]},isMobile);
+      await endless(p);
+      await p.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.04);
+      const result=await p.evaluate(()=>{
+        const cells=freePlots();
+        const spreads=cells.filter(c=>(rowOf(c)+colOf(c))%2===0);
+        const plots=[...spreads,...cells.filter(c=>!spreads.includes(c))].slice(0,8).sort((a,b)=>a-b);
+        const towers=plots.map((cell,i)=>{
+          const r=rowOf(cell),c=colOf(cell);
+          placeItemMesh(r,c,i+1,false);return board[r][c];
+        });
+        const draws=()=>{renderer.render(scene,camera);return renderer.info.render.calls;};
+        const snapshot=()=>{draws();return renderer.domElement.toDataURL().split(',')[1];};
+        const poseState=rig=>{
+          const flatten=node=>[...node.position.toArray(),...node.quaternion.toArray(),...node.scale.toArray()];
+          return JSON.stringify([flatten(rig),...Object.values(rig.userData.parts).map(flatten)]);
+        };
+        const position=tower=>{
+          const v=tower.mesh.position.clone();v.y+=.36;v.project(camera);
+          return [Math.round((v.x+1)*renderer.domElement.width/2),Math.round((1-v.y)*renderer.domElement.height/2)];
+        };
+        const rigOf=tower=>tower.mesh.userData.visual;
+        const anchors=towers.map(t=>[...t.mesh.position.toArray(),...t.mesh.userData.hit.position.toArray()].join(','));
+        const drawLimit=draws();
+        tickIdle(.16);
+        const idle=snapshot(),rest=towers.map(t=>poseState(rigOf(t)));
+        tickIdle(.31);
+        const follow=snapshot(),moving=towers.map((t,i)=>poseState(rigOf(t))!==rest[i]);
+        const poseAt=(t,now)=>{
+          const {r,c}=t.mesh.userData;
+          ShopVisuals.pose(rigOf(t),t.tier,now+(r*7+c)*.19,now,true);
+          return poseState(rigOf(t));
+        };
+        const idleAtAttack=towers.map(t=>poseAt(t,idleT+.15));
+        const attackBaseline=snapshot();
+        startRaidWave();
+        spawnRaidBatch({cadence:1});
+        const target=raidImps[0];
+        target.spawnsAt=battleTime;
+        target.hp=500;
+        const fired=[];
+        for(const tower of towers){
+          towers.forEach(t=>t.nextShot=t===tower?0:Infinity);
+          target.x=tower.mesh.position.x+.19;
+          target.z=tower.mesh.position.z+.42;
+          const {damage,rate}=TD.towers[tower.tier],time=battleTime,health=target.hp;
+          fireTowers();
+          const stamp=rigOf(tower).userData.strikeAt===idleT&&tower.nextShot===time+1/rate;
+          battleTime+=.5;tickShots();battleTime=time;
+          fired.push(stamp&&target.hp===health-damage);
+        }
+        tickIdle(.15);
+        const attack=snapshot(),attacked=towers.map((t,i)=>poseState(rigOf(t))!==idleAtAttack[i]);
+        tickIdle(.9);
+        const reset=towers.every(t=>{
+          const rig=rigOf(t),actual=poseState(rig);
+          delete rig.userData.strikeAt;
+          return Object.keys(rig.userData.parts).length<=3&&poseAt(t,idleT)===actual;
+        });
+        const anchored=towers.every((t,i)=>[...t.mesh.position.toArray(),...t.mesh.userData.hit.position.toArray()].join(',')===anchors[i]);
+        towers.forEach(t=>ShopVisuals.pose(rigOf(t),t.tier,1,idleT,false));
+        const frozen=towers.map((t,i)=>{
+          const rig=rigOf(t),still=poseState(rig);
+          ShopVisuals.strike(rig,idleT,.19,.42);ShopVisuals.pose(rig,t.tier,2,idleT+.17,false);
+          return poseState(rig)===still&&rig.position.lengthSq()===0&&rig.scale.x===1&&rig.rotation.y===0;
+        });
+        return {idle,follow,attack,attackBaseline,points:towers.map(position),moving,fired,attacked,anchored,frozen,reset,
+          draws:drawLimit,nearest:towers.map(t=>rigOf(t).children[0].material.map.magFilter===THREE.NearestFilter)};
+      });
+      const name=isMobile?'mobile':'desktop';
+      for(const key of ['moving','fired','attacked','frozen','nearest'])assert.deepEqual(result[key],Array(8).fill(true),`${name} ${key}`);
+      assert.ok(result.anchored&&result.reset);
+      assert.ok(result.draws>0,`${name} no WebGL draws`);
+      const pixels={};
+      for(const key of ['idle','follow','attack']){
+        const buffer=Buffer.from(result[key],'base64');
+        fs.writeFileSync(path.join(output,`towers-${name}-${key}.png`),buffer);
+        assert.ok(palette(buffer)>34);
+        pixels[key]=PNG.sync.read(buffer);
+      }
+      const attackBaseline=PNG.sync.read(Buffer.from(result.attackBaseline,'base64'));
+      for(const [i,[x,y]] of result.points.entries()){
+        assert.ok(x>0&&y>0&&x<pixels.idle.width&&y<pixels.idle.height,`${name} T${i+1} offscreen`);
+        const radius=isMobile?12:22;
+        assert.ok(changedPixels(pixels.idle,pixels.follow,x,y,radius)>6,`${name} T${i+1} idle pixels`);
+        assert.ok(changedPixels(attackBaseline,pixels.attack,x,y,radius)>8,`${name} T${i+1} attack pixels`);
+      }
+      console.log(`T1-T8 ${name}: idle, real shots, reduced motion and rendered frames (${result.draws} draws)`);
+      await p.context().close();
+    }
     const game=await open({width:1366,height:768});
     const home=await game.locator('#home-scenery canvas').screenshot({path:path.join(output,'stage2-home.png')});
     assert.ok(palette(home)>30);
     assert.equal(await game.evaluate(()=>coins),211);
     await endless(game);
     await frame(game);
+    await game.waitForFunction(()=>document.querySelector('.hero-body').naturalWidth===48);
+    const art=await game.evaluate(()=>{
+      const road=scenery.getObjectByName('Battle path').material.map;
+      const props=[1,2].map(tier=>ShopVisuals.item(tier).children[0].material.map.image.width);
+      return [battleMap.id,road.image.width,road.magFilter===THREE.NearestFilter,props,
+        spriteImages.candle.naturalWidth,spriteImages.pumpkin.naturalWidth,
+        actorFrames.woodlandImp.map(image=>image.naturalWidth),particleMaps.pixelHit.image.width,
+        new Set(['calm','nervous','scared','trembling'].map(PixelArt.keeper)).size];
+    });
+    assert.deepEqual(art,[0,32,true,[32,32],48,48,[48,48],24,4]);
+    const woodland=await game.screenshot({path:path.join(output,'stage2-woodland.png')});
+    assert.ok(palette(woodland)>45);
     await mergePair(game);
     const empty=await game.evaluate(()=>freePlots().find(c=>colOf(c)>1&&colOf(c)<5&&rowOf(c)>0));
     const rc=await game.evaluate(c=>[rowOf(c),colOf(c)],empty);
@@ -126,6 +239,7 @@ async function mergePair(p){
     assert.deepEqual(continued,{running:true,focus:true,dialog:false});
     await seeded(game,()=>game.evaluate(()=>{swapEndlessMap();saveGame();}));
     assert.deepEqual(await game.evaluate(()=>[battleMap.id,board[0].length,board.length]),[1,7,7]);
+    assert.equal(await game.locator('#canvas-wrapper').evaluate(el=>el.classList.contains('pixel-woodland')),false);
     assert.deepEqual(await game.evaluate(()=>boardPieces().map(p=>p.tier).sort()),before);
     await game.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.04);
     await frame(game);
@@ -169,6 +283,8 @@ async function mergePair(p){
       return mapVeil.hidden&&battleMap.id!==id&&canPlay();
     },reduced));
     await boss.context().close();
+    await towerMotion({width:1440,height:900});
+    await towerMotion({width:390,height:844},true);
     assert.deepEqual(errors,[]);
     console.log(`Stage 2: board interaction, wave, boss, remap and save passed (${output})`);
     if(stage===2)return;

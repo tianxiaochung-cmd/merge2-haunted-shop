@@ -17,7 +17,12 @@ var BattleScenery=(function(){
   var glow=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,toneMapped:false});
   var treeTexture=new THREE.TextureLoader().load('data:'+'image/png;base64,'+HAUNTED_TREES.texture);
   treeTexture.encoding=THREE.sRGBEncoding;treeTexture.flipY=false;
-  var bark=new THREE.MeshStandardMaterial({map:treeTexture,roughness:1,envMapIntensity:.09});
+  treeTexture.magFilter=THREE.NearestFilter;
+  var bark=new THREE.MeshStandardMaterial({map:treeTexture,roughness:1,envMapIntensity:.06});
+  geometry.brick=geometry.box;
+  geometry.fieldstone=geometry.ball;
+  var masonry=new THREE.MeshStandardMaterial({map:PixelArt.material('brick'),roughness:1});
+  var fieldstone=new THREE.MeshStandardMaterial({map:PixelArt.material('dirt'),roughness:1,flatShading:true});
   function unpack(data,Type){return new Type(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer);}
   HAUNTED_TREES.trees.forEach(function([pos,normal,uv,index],i){
     var mesh=new THREE.BufferGeometry();
@@ -45,7 +50,8 @@ var BattleScenery=(function(){
       var group=new THREE.Group();
       Object.values(groups).forEach(function(parts){
         var key=parts[0][0],pine=key.startsWith('pine');
-        var mesh=new THREE.InstancedMesh(geometry[key],pine?bark:parts[0][1]?glow:solid,parts.length);
+        var material=pine?bark:key==='brick'?masonry:key==='fieldstone'?fieldstone:parts[0][1]?glow:solid;
+        var mesh=new THREE.InstancedMesh(geometry[key],material,parts.length);
         if(pine)mesh.name='Kenney '+key;
         parts.forEach(function(part,i){mesh.setMatrixAt(i,part[2]);mesh.setColorAt(i,new THREE.Color(part[3]));});
         group.add(mesh);
@@ -64,7 +70,7 @@ var BattleScenery=(function(){
     p(autumn?'pine1':'pine0',shade,x,-.23,z,s*.84,s,s*.84,0,noise(x*7+z*13)*Math.PI*2);
   }
   function tower(p,x,z,h,w,stone,light){
-    p('box',stone,x,h*.5-.23,z,w,h,w);
+    p('brick',stone,x,h*.5-.23,z,w,h,w);
     p('roof',stone,x,h+.32,z,w*1.25,1.16,w*1.25,0,Math.PI/4);
     p('box',light,x,h*.67,z+w*.504,w*.18,h*.19,.022,0,0,0,true);
     p('roof',light,x,h*.79,z+w*.506,w*.14,h*.11,.02,0,0,0,true);
@@ -91,13 +97,18 @@ var BattleScenery=(function(){
     var n=Math.sin(i*91.73+4.5)*47339.832;
     return n-Math.floor(n);
   }
-  function surface(name,positions,colors,indices,color){
+  function surface(name,positions,colors,indices,color,texture){
     var g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
     g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    if(texture){
+      var uv=[];
+      for(var i=0;i<positions.length;i+=3)uv.push(positions[i],positions[i+2]);
+      g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    }
     g.setIndex(indices);g.computeVertexNormals();
     var mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({
-      color:color,vertexColors:true,side:THREE.DoubleSide,roughness:1,envMapIntensity:.15
+      color:color,map:texture||null,vertexColors:true,side:THREE.DoubleSide,roughness:1,envMapIntensity:.15
     }));
     mesh.name=name;mesh.receiveShadow=true;
     return mesh;
@@ -120,7 +131,7 @@ var BattleScenery=(function(){
         else indices.push(here-count,after-count,here,after-count,after,here);
       }
     });
-    return surface('Terrain island',positions,colors,indices,color);
+    return surface('Terrain island',positions,colors,indices,color,seed===0?PixelArt.material('grass'):null);
   }
   function routeSamples(map,prop,point){
     var centers=map.path.map(point),end=centers.at(-1);
@@ -155,11 +166,11 @@ var BattleScenery=(function(){
         indices.push(a,a+1,a+3,a+1,a+4,a+3);
       }
     });
-    return surface(name,positions,colors,indices,color);
+    return surface(name,positions,colors,indices,color,seed===0?PixelArt.material('dirt'):null);
   }
-  function scrub(p,x,z,id,stone){
+  function scrub(p,x,z,id,stone,woodland){
     var r=noise(id),y=-.21;
-    p('ball',stone,x,y+.02,z,.15+r*.13,.12+r*.09,.14+r*.13,0,id,.26);
+    p(woodland?'fieldstone':'ball',stone,x,y+.02,z,.15+r*.13,.12+r*.09,.14+r*.13,0,id,.26);
     for(var leaf=-1;leaf<2;leaf++){
       var h=.08+noise(id+leaf+3)*.12;
       p('roof',leaf===0?0x72774b:0x4b684d,x+leaf*.055,y+h*.49,z+.12,.035,h,.032,0,id,leaf*-.32);
@@ -169,6 +180,7 @@ var BattleScenery=(function(){
     var id=map.id,sideX=map.width/2+.85,backZ=-map.height/2-1.48;
     var [kind,stone,light,entry]=themes[id],paint=painter(),p=paint.add;
     var [land,shoulder,road,plot]=terrainColors[kind];
+    if(id===0){land=0x425d52;shoulder=0x624639;road=0xb78355;}
     var samples=routeSamples(map,prop,point),start=point(map.path[0]);
     samples.forEach(function(pos,i){
       if(i%2!==0)return;
@@ -176,7 +188,7 @@ var BattleScenery=(function(){
       var t=noise(i+id*91),side=t<.5?-1:1,across=side*(.34+t*.10);
       var dx=-tangent.z,dz=tangent.x,x=pos.x+dx*across,z=pos.z+dz*across;
       if(kind==='road'||kind==='manor'){
-        if(i%8===0)scrub(p,x+dx*side*.12,z+dz*side*.12,i+id,stone);
+        if(i%8===0)scrub(p,x+dx*side*.12,z+dz*side*.12,i+id,stone,id===0);
         else p('ball',i%3?shoulder:road,x,-.069,z,.062+t*.08,.046,.088,0,i,.04);
       }else if(i%6===0||i%10===0){
         var offset=(noise(i+3)-.5)*.50;
@@ -189,14 +201,14 @@ var BattleScenery=(function(){
       var z0=(noise(scatter+300+id*31)-.5)*(map.height+4);
       if(samples.some(function(s){return Math.hypot(s.x-x0,s.z-z0)<.68;}))continue;
       if(map.build.some(function(cell){var s=point(cell);return Math.hypot(s.x-x0,s.z-z0)<.48;}))continue;
-      scrub(p,x0,z0,scatter+id*31,stone);
+      scrub(p,x0,z0,scatter+id*31,stone,id===0);
     }
     for(var i=0;i<14;i++){
       var x=(i-6.5)*(map.width+3)/13+(noise(i+id)-.5)*.48,z=backZ+(noise(i+31+id)-.5)*.62;
       if(i%3===0&&kind!=='cave')tree(p,x,z-.1,.51+noise(i+id*3)*.47,kind==='manor'||(i+id)%2===0,0x7b8793);
       if(kind==='road'){
         if(i%5===id%5)lamp(p,x,z,.73+noise(i)*.53,light);
-        else if(i%3!==0)p('ball',stone,x,-.21,z,.3+noise(i)*.48,.16+noise(i+3)*.31,.39,0,i,.15);
+        else if(i%3!==0)p(id===0?'fieldstone':'ball',stone,x,-.21,z,.3+noise(i)*.48,.16+noise(i+3)*.31,.39,0,i,.15);
       }else if(kind==='grave'){
         if(i%4!==2)grave(p,x,z+(noise(i+14)-.5)*.55,.46+noise(i+id)*.64,stone,i%3!==0);
         if(i===9){
@@ -265,32 +277,27 @@ var BattleScenery=(function(){
       else{mesh.geometry.dispose();mesh.material.dispose();}
     });
   }
-  function moonTexture(){
-    var canvas=document.createElement('canvas');canvas.width=canvas.height=192;
-    var c=canvas.getContext('2d'),seed=44;
-    function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
-    c.beginPath();c.arc(96,96,94,0,Math.PI*2);c.clip();
-    c.fillStyle='#e77559';c.fillRect(0,0,192,192);
-    for(var i=0;i<1800;i++){
-      c.fillStyle=i%3===0?'#7b2b3c27':'#ffb17728';
-      c.beginPath();c.ellipse(rand()*192,rand()*192,2+rand()*12,2+rand()*7,rand()*6,0,Math.PI*2);c.fill();
-    }
-    c.fillStyle='#6b293d2b';
-    for(var j=0;j<7;j++){c.beginPath();c.ellipse(j*39-25,125+Math.sin(j)*31,38,12,.3,0,Math.PI*2);c.fill();}
-    var texture=new THREE.CanvasTexture(canvas);texture.encoding=THREE.sRGBEncoding;
-    return texture;
-  }
   function home(renderer,mount){
     var scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(38,1,.1,70),paint=painter(),p=paint.add;
     scene.background=new THREE.Color(0x181923);scene.fog=new THREE.Fog(0x221e2a,19,40);
-    scene.add(new THREE.HemisphereLight(0xffd2ab,0x575668, 1.9));
-    p('box',0x192627,0,-.45,0,55,.55,36);
+    scene.add(new THREE.HemisphereLight(0xf5cca6,0x718199,1.55));
+    var cold=new THREE.DirectionalLight(0x94adce,.65);cold.position.set(4,5,-6);scene.add(cold);
+    var ground=new THREE.Mesh(new THREE.PlaneGeometry(55,36),new THREE.MeshStandardMaterial({
+      color:0x30453e,map:PixelArt.material('grass').clone(),roughness:1
+    }));
+    ground.material.map.repeat.set(55,36);ground.material.map.needsUpdate=true;
+    ground.rotation.x=-Math.PI/2;ground.position.y=-.21;scene.add(ground);
     for(var i=0;i<22;i++){
       var x=i*1.9-20,z=-8-Math.sin(i*1.91)*2.4;
       p('ball',0x282431,x,-.3,z-4.4,4.2,2.6+(i%3),4,0,i,.16);
-      tree(p,x,z,1.35+(i%4)*.3,i%3===0,i%2?0x7d717b:0x67647c);
+      tree(p,x,z,1.35+(i%4)*.3,i%3===0,i%2?0x868e9b:0x6a798c);
     }
-    p('box',0x30252d,5,1.0,-6.3,5.65,2.9,2.1);
+    p('brick',0x4f4355,5,1.0,-6.3,5.65,2.9,2.1);
+    for(var merlon=0;merlon<7;merlon++)p('brick',0x554454,2.43+merlon*.85,2.55,-5.32,.41,.35,.36);
+    p('brick',0x7b5d5d,5.14,.61,-5.12,1.35,2.03,.36);
+    p('box',0x241d2b,5.14,.53,-4.91,.87,1.66,.14);
+    p('roof',0x241d2b,5.14,1.52,-4.91,.95,.44,.18,0,0,0);
+    p('box',0xe39152,5.14,.23,-4.82,.055,.90,.08,0,0,0,true);
     [2.3,4.15,6.2,8.03].forEach(function(x,i){
       tower(p,x,-5.9,2.65+[.38,1.64,.77,.16][i],1.23,0x3c2933,0xf3a565);
     });
@@ -308,7 +315,7 @@ var BattleScenery=(function(){
       p('ball',k%4?0x888097:0xe3b88d,Math.sin(k*828)*25,1.7+(k%18)*.72,-22,size,size,size,0,0,0,true);
     }
     scene.add(paint.finish());
-    var moon=new THREE.Sprite(new THREE.SpriteMaterial({map:moonTexture(),fog:false,toneMapped:false}));
+    var moon=new THREE.Sprite(new THREE.SpriteMaterial({map:PixelArt.texture(PixelArt.moon(),false),fog:false,toneMapped:false}));
     moon.position.set(5.0,6.95,-14);moon.scale.set(8.3,8.3,1);scene.add(moon);
     function draw(){
       if(!mount.clientWidth||!mount.clientHeight)return;
