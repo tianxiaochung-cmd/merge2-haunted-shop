@@ -13,10 +13,13 @@
 
   <!-- header -->
   <div id="header">
+    <button type="button" id="btn-modes" class="btn btn-ghost" aria-label="Back to modes" data-copy-label="backModes" data-copy-title="backModes" hidden>
+      <img class="ui-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_w.png" alt="">
+    </button>
     <div id="game-title"><img src="vendor/assets/spooky-bits/Spooky-Bits-16x16/singles/1x/pumpkins/pumpkin_grin.png" class="sprite" alt=""><span data-copy="title">Haunted Shop</span></div>
     <div id="header-right">
       <span id="decree-badge" style="display:none"></span>
-      <div id="coins-display" data-copy-label="coins" aria-label="Coins"><img class="ui-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_circle.png" alt=""><span id="coin-count">0</span></div>
+      <div id="coins-display" data-copy-label="coins" aria-label="Coins" hidden><img class="ui-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_circle.png" alt=""><span id="coin-count">0</span></div>
       <label id="mute-control" data-copy-title="mute" title="Mute">
         <input type="checkbox" id="audio-muted"><span data-copy="mute">Mute</span>
       </label>
@@ -25,6 +28,46 @@
       </div>
     </div>
   </div>
+
+  <section id="mode-menu" aria-labelledby="mode-title">
+    <h1 id="mode-title" data-copy="chooseMode" tabindex="-1">Choose a mode</h1>
+    <div class="mode-list">
+      <button type="button" class="mode-card" id="mode-endless" disabled>
+        <img class="sprite" src="vendor/assets/spooky-bits/Spooky-Bits-16x16/singles/1x/pumpkins/pumpkin_grin.png" alt="">
+        <span class="mode-card-copy"><strong data-copy="endlessMode">Endless</strong><span data-copy="endlessDesc">Merge, fill orders, and grow your shop.</span></span>
+        <span id="endless-status" class="mode-tag" data-copy="continueMode" hidden>Continue</span>
+        <img class="ui-icon mode-arrow" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" alt="">
+      </button>
+      <button type="button" class="mode-card" id="mode-levels" disabled>
+        <img class="ui-icon mode-art" src="vendor/assets/kenney-ui/PNG/Default/star.png" alt="">
+        <span class="mode-card-copy"><strong data-copy="levelsMode">Levels</strong><span data-copy="levelsDesc">Clear 20 levels and earn up to 3 stars each.</span></span>
+        <span id="levels-status" class="mode-tag"></span>
+        <img class="ui-icon mode-arrow" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" alt="">
+      </button>
+      <button type="button" class="mode-card" id="mode-blitz" disabled>
+        <img class="ui-icon mode-art" src="vendor/assets/kenney-ui/PNG/Default/arrow_decorative_e_small.png" alt="">
+        <span class="mode-card-copy"><strong data-copy="blitzMode">Blitz 90s</strong><span data-copy="blitzDesc">Chain merges and beat your high score.</span></span>
+        <span id="blitz-status" class="mode-tag"></span>
+        <img class="ui-icon mode-arrow" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" alt="">
+      </button>
+    </div>
+  </section>
+
+  <section id="level-menu" aria-labelledby="level-menu-title" hidden>
+    <h1 id="level-menu-title" data-copy="levelsMode" tabindex="-1">Levels</h1>
+    <div id="level-grid"></div>
+  </section>
+
+  <main id="play-area" hidden>
+  <section id="challenge-hud" aria-labelledby="challenge-title" hidden>
+    <div class="challenge-top">
+      <h1 id="challenge-title"></h1><strong id="challenge-limit"></strong>
+    </div>
+    <div id="challenge-goals"></div>
+    <div id="blitz-stats" hidden><strong id="blitz-score"></strong><span id="blitz-combo"></span></div>
+    <progress id="challenge-time" max="90" value="90" aria-label="Time left" data-copy-label="timeLeft" hidden></progress>
+    <progress id="blitz-chain" max="3000" value="0" aria-label="Combo time left" data-copy-label="comboTime" hidden></progress>
+  </section>
 
   <!-- ghost customers -->
   <div id="ghost-container"></div>
@@ -54,6 +97,7 @@
       <div class="tray-item next" id="tray-next"></div>
     </div>
   </div>
+  </main>
 
 </div><!-- #app -->
 
@@ -91,10 +135,19 @@
   </div>
 </div>
 
+<div id="challenge-overlay" role="dialog" aria-modal="true" aria-labelledby="challenge-dialog-title">
+  <div id="challenge-dialog">
+    <h2 id="challenge-dialog-title"></h2>
+    <div id="challenge-dialog-content"></div>
+    <div id="challenge-actions"></div>
+  </div>
+</div>
+
 <script src="vendor/three.min.js"></script>
 <script src="vendor/assets/webgl-data.js"></script>
 <script src="shop-visuals.js"></script>
 <script src="game-copy.js"></script>
+<script src="levels.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

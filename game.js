@@ -34,7 +34,7 @@ var textureLoader;
 var particleMaps = {};
 var audioClips = {
   click:'ui-sfx/click1.wav', merge:'ui-sfx/switch8.wav', coins:'rpg/handleCoins.ogg',
-  serve:'rpg/metalClick.ogg', warning:'rpg/creak2.ogg', hit:'rpg/metalLatch.ogg'
+  serve:'rpg/metalClick.ogg', warning:'rpg/creak2.ogg', hit:'rpg/metalLatch.ogg', tick:'ui-sfx/click2.wav'
 };
 var muted=false, backgroundMusic;
 var playingSounds=new Set();
@@ -43,7 +43,7 @@ try{muted=localStorage.getItem('haunted-shop-muted')==='1';}catch(e){}
 function playSound(name){
   if(muted)return;
   var clip=new Audio(ASSETS+'kenney-audio/'+audioClips[name]);
-  clip.volume=name==='click'?0.25:0.52;
+  clip.volume=name==='click'||name==='tick'?0.25:0.52;
   playingSounds.add(clip);
   function remove(){playingSounds.delete(clip);}
   clip.addEventListener('ended',remove,{once:true});
@@ -128,6 +128,8 @@ var raidTimer       = 0;     // seconds since game start
 var raidNextAt      = 120;   // first raid at 120s
 var raidWarned      = false;
 var gameStartMs     = 0;
+var mode=null, run=null, endlessSave=null, challengeProgress=readChallengeProgress({});
+var endlessPending=0;
 
 function newBoard(){
   var b=[];
@@ -139,52 +141,46 @@ function newBoard(){
 //  SAVE / LOAD
 // ═══════════════════════════════════════════════════════════
 function saveGame(){
+  if(mode!=='endless'||mergeInProgress)return;
+  var boardData=[];
+  for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++)
+    if(board[r][c])boardData.push({r:r,c:c,tier:board[r][c].tier});
+  endlessSave={
+    coins:coins, board:boardData,
+    shelf:shelf.map(function(s){return s?s.tier:null;}),
+    shelfSize:shelfSize, unlockCost:unlockCost, shelfExpandCost:shelfExpandCost,
+    lockedCells:Array.from(lockedCells), lastSeen:Date.now(),
+    decree:decree, decreeDateKey:decreeDateKey, raidWave:raidWave,
+  };
+  persistGame();
+}
+
+function persistGame(){
+  try{localStorage.setItem(SAVE_KEY,JSON.stringify(Object.assign({},endlessSave,challengeProgress)));}catch(e){}
+}
+function loadSavedProgress(){
   try{
-    var boardData=[];
-    for(var r=0;r<ROWS;r++) for(var c=0;c<COLS;c++)
-      if(board[r][c]) boardData.push({r:r,c:c,tier:board[r][c].tier});
-    var data={
-      coins:coins, board:boardData,
-      shelf:shelf.map(function(s){return s?s.tier:null;}),
-      shelfSize:shelfSize, unlockCost:unlockCost, shelfExpandCost:shelfExpandCost,
-      lockedCells:Array.from(lockedCells),
-      lastSeen:Date.now(),
-      decree:decree, decreeDateKey:decreeDateKey,
-      raidWave:raidWave,
-    };
-    localStorage.setItem(SAVE_KEY,JSON.stringify(data));
+    var data=JSON.parse(localStorage.getItem(SAVE_KEY))||{};
+    challengeProgress=readChallengeProgress(data);
+    if(typeof data.coins==='number')endlessSave=data;
   }catch(e){}
 }
-
-function loadGame(){
-  try{
-    var raw=localStorage.getItem(SAVE_KEY);
-    if(!raw) return {ok:false,lastSeen:0};
-    var data=JSON.parse(raw);
-    if(typeof data.coins!=='number') return {ok:false,lastSeen:0};
-    coins=data.coins;
-    shelfSize=data.shelfSize||4;
-    unlockCost=data.unlockCost||50;
-    shelfExpandCost=data.shelfExpandCost||100;
-    lockedCells=new Set(data.lockedCells||[]);
-    decree=data.decree||null;
-    decreeDateKey=data.decreeDateKey||'';
-    raidWave=data.raidWave||0;
-    shelf=[];
-    var savedShelf=data.shelf||[];
-    for(var i=0;i<shelfSize;i++){var t=savedShelf[i];shelf.push(t?{tier:t}:null);}
-    board=newBoard();
-    var bd=data.board||[];
-    for(var i=0;i<bd.length;i++){
-      var cell=bd[i];
-      if(cell.r>=0&&cell.r<ROWS&&cell.c>=0&&cell.c<COLS&&cell.tier>=1&&cell.tier<=8)
-        placeItemMesh(cell.r,cell.c,cell.tier,false);
-    }
-    return {ok:true,lastSeen:data.lastSeen||0};
-  }catch(e){return {ok:false,lastSeen:0};}
+function restoreEndless(data){
+  coins=data.coins;
+  shelfSize=data.shelfSize||4;
+  unlockCost=data.unlockCost||50;
+  shelfExpandCost=data.shelfExpandCost||100;
+  lockedCells=new Set(data.lockedCells||[]);
+  decree=data.decree||null;
+  decreeDateKey=data.decreeDateKey||'';
+  raidWave=data.raidWave||0;
+  var savedShelf=data.shelf||[];
+  shelf=Array.from({length:shelfSize},function(_,i){return savedShelf[i]?{tier:savedShelf[i]}:null;});
+  (data.board||[]).forEach(function(cell){
+    if(cell.r>=0&&cell.r<ROWS&&cell.c>=0&&cell.c<COLS&&cell.tier>=1&&cell.tier<=8)
+      placeItemMesh(cell.r,cell.c,cell.tier,false);
+  });
 }
-
-function clearSave(){try{localStorage.removeItem(SAVE_KEY);}catch(e){}}
 
 // ═══════════════════════════════════════════════════════════
 //  DECREE HELPERS
@@ -261,7 +257,7 @@ function updateDecreeCopy(){
 function updateDecreeBadge(){
   var badge=document.getElementById('decree-badge');
   if(!badge) return;
-  if(decree){
+  if(mode==='endless'&&decree){
     var d=DECREES.filter(function(x){return x.id===decree;})[0];
     var copy=d?text(d.id):[];
     badge.innerHTML=d?uiIcon(d.icon)+'<span>'+copy[0]+'</span>':'';
@@ -470,7 +466,7 @@ function spawnParticles(wx,wy,wz,color,count,sprite){
     size:0.33,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});
   var pts=new THREE.Points(geo,mat);pts.frustumCulled=false;scene.add(pts);
   var el=0;
-  animQueue.push({update:function(dt){
+  animQueue.push({particles:true,update:function(dt){
     el+=dt;var t=el/0.9;
     var pa=geo.attributes.position.array;
     for(var i=0;i<count;i++){pa[i*3]+=vel[i].x*dt;pa[i*3+1]+=(vel[i].y-t*4)*dt;pa[i*3+2]+=vel[i].z*dt;}
@@ -530,7 +526,7 @@ function updateTrayUI(){
 // ═══════════════════════════════════════════════════════════
 function makeGhost(slot){
   ghostSpawnCount++;
-  var isVIP = !vipActive && ghostSpawnCount % 5 === 0 && Math.random() < 0.25;
+  var isVIP = mode==='endless' && !vipActive && ghostSpawnCount % 5 === 0 && Math.random() < 0.25;
   if(isVIP) vipActive = true;
   var base = {
     slot:slot, state:'active',
@@ -539,7 +535,8 @@ function makeGhost(slot){
     isVIP:isVIP,
     vipTimer: isVIP ? 45 : 0,
   };
-  base.tier = isVIP ? weightedRandom(VIP_WEIGHTS) : weightedRandom(ORDER_WEIGHTS);
+  base.tier = run&&run.level===1&&ghostSpawnCount<=NUM_GHOSTS?slot+1:
+    weightedRandom(isVIP?VIP_WEIGHTS:ORDER_WEIGHTS);
   return base;
 }
 
@@ -563,7 +560,7 @@ function renderGhosts(slot){
         '<div class="ghost-name"><span class="guest-name"></span>'+countdown+'</div>'+
         '<div class="ghost-order">'+
           '<span class="ghost-want">'+itemSprite(ITEMS[g.tier-1])+'</span>'+
-          '<span class="ghost-reward">+'+rew+' '+uiIcon('icon_circle')+'</span>'+
+          '<span class="ghost-reward">+'+(mode==='blitz'?rew*10:rew)+' '+uiIcon(mode==='blitz'?'star':'icon_circle')+'</span>'+
         '</div>';
     } else {
       card.disabled=true;
@@ -584,7 +581,7 @@ function updateGhostCopy(card,ghost){
   var name=ghostName(ghost),reward=orderReward(ghost.tier);
   if(ghost.isVIP)reward=Math.floor(reward*2.5);
   card.querySelector('.guest-name').textContent=name;
-  var label=text('orderSummary',name,ghost.tier,reward);
+  var label=mode==='blitz'?text('blitzOrder',name,ghost.tier,reward*10):text('orderSummary',name,ghost.tier,reward);
   card.title=label;card.setAttribute('aria-label',label);
   var timer=card.querySelector('.vip-timer');
   if(timer)card.setAttribute('aria-describedby',timer.id);
@@ -594,6 +591,13 @@ function updateVipTimer(el,timer){
   if(!el)return;
   var label=text('seconds',Math.max(0,Math.ceil(timer)));
   if(el.textContent!==label)el.textContent=label;
+}
+function replaceGuest(slot,guest){
+  setTimeout(function(){
+    if(ghosts[slot]!==guest||run?.done)return;
+    ghosts[slot]=makeGhost(slot);renderGhosts(slot);
+    if(run?.level)checkLevel(performance.now());
+  },Math.round(900*decreeMult('ghostspd')));
 }
 function tickGhostFloat(dt){
   ghostT+=dt;
@@ -612,9 +616,7 @@ function tickGhostFloat(dt){
         g.state='waiting';
         renderGhosts(i);
         showToast('vipLeft');
-        setTimeout(function(){
-          ghosts[i]=makeGhost(i);renderGhosts(i);
-        }, Math.round(900 * decreeMult('ghostspd')));
+        replaceGuest(i,g);
       }
     }
   });
@@ -624,6 +626,7 @@ function tickGhostFloat(dt){
 //  SERVE GHOST
 // ═══════════════════════════════════════════════════════════
 function serveGhost(slot){
+  if(!canPlay())return;
   var ghost=ghosts[slot];
   if(!ghost||ghost.state!=='active')return;
   if(!selected){showToast('pickOrder');return;}
@@ -643,23 +646,19 @@ function serveGhost(slot){
   removeFromScene(mesh);
   if(ghostEl&&!reducedMotion.matches)flyTo(from,centerOf(ghostEl),0,spriteImages[ITEMS[cell.tier-1].sprite].src);
   playSound('serve');playSound('coins');
-  spawnCoinFly(ghostEl?centerOf(ghostEl):from);
+  if(mode==='endless')spawnCoinFly(ghostEl?centerOf(ghostEl):from);
   if(ghost.isVIP){
     spawnParticles(worldPos.x,worldPos.y+0.5,worldPos.z,0xffd700,40,'star_04');
     showToast('vipServed',earned);
   } else {
     spawnParticles(worldPos.x,worldPos.y+0.5,worldPos.z,0xffd700);
-    showToast('orderServed',ghost.name,ghost.tier,earned);
+    showToast(mode==='blitz'?'blitzServed':'orderServed',ghost.name,ghost.tier,mode==='blitz'?earned*10:earned);
   }
-  showFloatLabel3D('+'+earned,worldPos);
-  coins+=earned;updateCoinsUI();saveGame();
-
   ghost.state='waiting';renderGhosts(slot);
   document.getElementById('ghost-'+slot).classList.add('ghost-served');
-  var delay=Math.round(900*decreeMult('ghostspd'));
-  setTimeout(function(){
-    ghosts[slot]=makeGhost(slot);renderGhosts(slot);
-  },delay);
+  replaceGuest(slot,ghost);
+  showFloatLabel3D('+'+recordAction('serve',earned),worldPos);
+  if(run?.level)checkLevel(performance.now());
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -824,9 +823,12 @@ function tickRaid(dt){
 function showRaidWarning(){
   playSound('warning');
   var banner=document.getElementById('raid-banner');
-  if(banner){banner.classList.add('show');setTimeout(function(){banner.classList.remove('show');},5000);}
-  document.getElementById('canvas-wrapper').classList.add('raid-warn');
-  setTimeout(function(){document.getElementById('canvas-wrapper').classList.remove('raid-warn');},5000);
+  var wrapper=document.getElementById('canvas-wrapper'),guests=ghosts;
+  banner.classList.add('show');wrapper.classList.add('raid-warn');
+  setTimeout(function(){
+    if(guests!==ghosts)return;
+    banner.classList.remove('show');wrapper.classList.remove('raid-warn');
+  },5000);
 }
 
 function impAfterimage(el,motion){
@@ -962,7 +964,7 @@ function setHover(target){
 }
 
 function onCanvasPointerDown(e){
-  if(mergeInProgress||canvasPointerId!==null||e.button!==0)return;
+  if(!canPlay()||mergeInProgress||canvasPointerId!==null||e.button!==0)return;
   e.preventDefault();
   startMusic();
   canvasPointerId=e.pointerId;
@@ -995,7 +997,7 @@ function onCanvasPointerUp(e){
   if(e.pointerId!==canvasPointerId)return;
   var source=pointerItem,wasOrbiting=orbitDragging;
   cancelCanvasPointer();
-  if(mergeInProgress||wasOrbiting)return;
+  if(!canPlay()||mergeInProgress||wasOrbiting)return;
   var moved=Math.hypot(e.clientX-pointerDownCoords.x,e.clientY-pointerDownCoords.y);
   pointRay(e);
   var target=itemUnderPointer();
@@ -1079,9 +1081,10 @@ function defaultCameraRadius(){
 //  PLACE FROM TRAY
 // ═══════════════════════════════════════════════════════════
 function placeTrayItem(r,c){
-  if(board[r][c])return;
+  if(board[r][c]||(run?.level&&run.moves===0))return;
   ensureTray();var tier=trayQueue.shift();ensureTray();
   placeItemMesh(r,c,tier,true);updateTrayUI();flashTile(r,c);saveGame();
+  if(run?.level&&run.moves!==undefined){run.moves--;checkLevel(performance.now());}
 }
 function flashTile(r,c){
   var tile=tileMeshes[r*COLS+c];
@@ -1098,7 +1101,8 @@ function doMerge(r1,c1,r2,c2){
   if(!a||!b||a.tier!==b.tier)return;
   if(a.tier>=8){showToast('maxTier');clearSelRing();selected=null;return;}
   mergeInProgress=true;
-  var newTier=a.tier+1,earned=ITEMS[a.tier-1].mergeCoins;
+  document.getElementById('btn-modes').disabled=true;
+  var newTier=a.tier+1,earned=ITEMS[a.tier-1].mergeCoins,started=performance.now();
   clearSelRing();selected=null;
   var m1=a.mesh,m2=b.mesh,p1=m1.position.clone(),p2=m2.position.clone();
   board[r1][c1]=null;board[r2][c2]=null;
@@ -1116,10 +1120,13 @@ function doMerge(r1,c1,r2,c2){
       spawnParticles(p2.x,p2.y+.26,p2.z,0xffaf48,22);
       spawnParticles(p2.x,p2.y+.12,p2.z,0xeac4f1,9,'star_04');
       playSound('merge');
-      showFloatLabel3D('+'+earned,p2);
-      showToast('merged',a.tier,newTier,earned);
-      coins+=earned;updateCoinsUI();saveGame();
-      mergeInProgress=false;checkGameOver();
+      mergeInProgress=false;
+      var award=recordAction('merge',earned,newTier,started);
+      showFloatLabel3D('+'+award,p2);
+      showToast(mode==='blitz'?'blitzMerged':'merged',a.tier,newTier,award);
+      document.getElementById('btn-modes').disabled=false;
+      if(run?.level)checkLevel(started);
+      else if(mode==='endless')checkGameOver();
     }
   });
 }
@@ -1166,6 +1173,7 @@ function tickIdle(dt){
 function animate(now){
   requestAnimationFrame(animate);
   var dt=Math.min((now-lastTime)/1000,0.1);lastTime=now;
+  if(!mode)return;
 
   // Smooth orbit
   camTheta  +=(camTargetTheta  -camTheta  )*0.08;
@@ -1175,7 +1183,9 @@ function animate(now){
 
   var activeTweens=animQueue;animQueue=[];
   activeTweens.forEach(function(tw){if(!tw.update(dt))animQueue.push(tw);});
-  tickIdle(dt);tickGhostFloat(dt);tickShelfEarnings(now);tickRaid(dt);
+  tickIdle(dt);
+  if(mode==='endless'){tickGhostFloat(dt);tickShelfEarnings(now);tickRaid(dt);}
+  else if(!run.done){tickGhostFloat(dt);tickChallenge(now);}
   renderer.render(scene,camera);
 }
 
@@ -1219,7 +1229,7 @@ function hideModal(){
 }
 
 var languageControl=document.getElementById('language-switch');
-var gameDialogs=['offline-overlay','decree-overlay','overlay'].map(function(id){return document.getElementById(id);});
+var gameDialogs=['offline-overlay','decree-overlay','overlay','challenge-overlay'].map(function(id){return document.getElementById(id);});
 function activeDialog(){return gameDialogs.find(function(el){return el.classList.contains('show');});}
 function syncGameDialog(){
   var current=activeDialog();
@@ -1246,12 +1256,14 @@ languageControl.addEventListener('click',function(){
   try{localStorage.setItem(LANGUAGE_KEY,language);}catch(e){}
   applyPageCopy();
   updateDecreeCopy();
-  if(renderer)renderShopUI();
+  if(mode==='endless')renderShopUI();
+  renderModeStatus();
+  updateLevelLabels();
+  if(run)renderChallengeHud(performance.now());
   document.querySelectorAll('img[data-tier]').forEach(function(img){img.alt=itemName(Number(img.dataset.tier));});
   ghosts.forEach(function(ghost,i){updateGhostCopy(document.getElementById('ghost-'+i),ghost);});
   raidImps.forEach(updateImpCopy);
 });
-applyPageCopy();
 
 function loadShopTexture(url, isColor){
   var tex=textureLoader.load(url);
@@ -1354,8 +1366,7 @@ function initThree(){
 
   new ResizeObserver(function(){
     var atDefault=Math.abs(camTargetRadius-defaultCameraRadius())<0.01;
-    var nW=wrapper.clientWidth||320,nH=wrapper.clientHeight||nW;
-    renderer.setSize(nW,nH);camera.aspect=nW/(nH||nW);camera.updateProjectionMatrix();
+    if(!resizeBoard())return;
     if(atDefault)camRadius=camTargetRadius=defaultCameraRadius();
   }).observe(wrapper);
 
@@ -1365,31 +1376,320 @@ function initThree(){
 }
 
 // ═══════════════════════════════════════════════════════════
-//  GAME INIT  (fresh start)
+//  MODE FLOW
 // ═══════════════════════════════════════════════════════════
-function initGame(){
-  board=newBoard();itemGroup.clear();clearSelRing();setHover(null);
-  selected=null;animQueue=[];mergeInProgress=false;
-  coins=0;trayQueue=[];pendingCoins=0;lastTickMs=0;
-  shelf=[];shelfSize=4;unlockCost=50;shelfExpandCost=100;
-  for(var i=0;i<shelfSize;i++)shelf.push(null);
-  lockedCells=new Set();
-  LOCKED_CELLS.forEach(function(rc){lockedCells.add(rc[0]+','+rc[1]);});
-  decree=null;decreeDateKey='';
+Object.assign(GAME_COPY.en,{
+  chooseMode:'Choose a mode', backModes:'Back to modes', endlessMode:'Endless', continueMode:'Continue',
+  endlessDesc:'Merge, fill orders, and grow your shop.', levelsMode:'Levels',
+  levelsDesc:'Clear 20 levels and earn up to 3 stars each.', blitzMode:'Blitz 90s',
+  blitzDesc:'Chain merges and beat your high score.', level:id=>`Level ${id}`,
+  levelCount:(n,total)=>`${n}/${total} cleared`, bestScore:n=>`Best: ${n}`,
+  levelLocked:id=>`Level ${id} locked`, levelRank:(id,n)=>`Level ${id}: ${n} of 3 stars`,
+  mission:'Goals', earnGoal:n=>`Earn ${n} coins`, serveGoal:n=>`Serve ${n} guests`,
+  makeGoal:(n,tier)=>`Merge ${n} × ${itemName(tier)}`, progressCount:(n,total)=>`${n}/${total}`,
+  movesLeft:n=>`${n} ${n===1?'move':'moves'} left`, timeLeft:'Time left', comboTime:'Combo time left',
+  launch:'Start', backLevels:'Level select', retryLevel:'Retry', nextLevel:'Next level',
+  levelWon:'Level cleared!', levelLost:'Level failed', allLevels:'All 20 levels cleared!',
+  movesOut:'Out of moves, with no merges or orders left to play.', timeOut:'Time’s up. Give it another try!',
+  noActions:'No playable moves or orders left.', walletReward:n=>`+${n} coins to your Endless wallet`,
+  starsEarned:n=>`${n} of 3 stars`, replay:'Play again', blitzTitle:'Blitz',
+  score:n=>`Score: ${n}`, combo:(n,s)=>`×${n} combo · ${s}s`, noCombo:'No combo',
+  blitzOrder:(name,tier,n)=>`${name} wants ${itemName(tier)}. Reward: ${n} points.`,
+  blitzServed:(name,tier,n)=>`${name} got their ${itemName(tier)}. +${n} points!`,
+  blitzMerged:(from,to,n)=>`2 × ${itemName(from)} → ${itemName(to)}. +${n} points!`,
+  blitzDone:'Blitz complete!', newBest:'NEW BEST!'
+});
+Object.assign(GAME_COPY.zh,{
+  chooseMode:'选择模式', backModes:'返回模式选择', endlessMode:'无尽模式', continueMode:'继续',
+  endlessDesc:'合成道具、招待客人，经营你的小店。', levelsMode:'关卡模式',
+  levelsDesc:'挑战 20 关，每关最多获得 3 星。', blitzMode:'限时挑战 · 90 秒',
+  blitzDesc:'连续合成，刷新你的最高分。', level:id=>`第 ${id} 关`,
+  levelCount:(n,total)=>`已通关 ${n}/${total}`, bestScore:n=>`最高分：${n}`,
+  levelLocked:id=>`第 ${id} 关未解锁`, levelRank:(id,n)=>`第 ${id} 关：${n}/3 星`,
+  mission:'目标', earnGoal:n=>`赚取 ${n} 金币`, serveGoal:n=>`服务 ${n} 位客人`,
+  makeGoal:(n,tier)=>`合成 ${n} 个${itemName(tier)}`, progressCount:(n,total)=>`${n}/${total}`,
+  movesLeft:n=>`剩余 ${n} 步`, timeLeft:'剩余时间', comboTime:'连锁剩余时间',
+  launch:'开始', backLevels:'关卡选择', retryLevel:'重试', nextLevel:'下一关',
+  levelWon:'通关成功！', levelLost:'闯关失败', allLevels:'20 关全部通关！',
+  movesOut:'步数用完，已没有可合成或交付的物品。', timeOut:'时间到了，再试一次吧！',
+  noActions:'已没有可合成或交付的物品。', walletReward:n=>`无尽钱包 +${n} 金币`,
+  starsEarned:n=>`获得 ${n}/3 星`, replay:'再来一局', blitzTitle:'限时挑战',
+  score:n=>`得分：${n}`, combo:(n,s)=>`×${n} 连锁 · ${s} 秒`, noCombo:'暂无连锁',
+  blitzOrder:(name,tier,n)=>`${name} 想要${itemName(tier)}，奖励 ${n} 分。`,
+  blitzServed:(name,tier,n)=>`${name} 收到了${itemName(tier)}，获得 ${n} 分！`,
+  blitzMerged:(from,to,n)=>`${itemName(from)} ×2 → ${itemName(to)}！获得 ${n} 分。`,
+  blitzDone:'挑战结束！', newBest:'刷新纪录！'
+});
+
+var START_ITEMS=[[0,0,1],[0,2,1],[1,1,2]];
+var viewIds=['mode-menu','level-menu','play-area'];
+function showView(id){
+  viewIds.forEach(function(view){document.getElementById(view).hidden=view!==id;});
+  document.getElementById('btn-modes').hidden=id==='mode-menu';
+  document.getElementById('coins-display').hidden=mode!=='endless';
+  document.getElementById('shop-panel').hidden=mode!=='endless';
+  document.getElementById('challenge-hud').hidden=!run;
+  updateDecreeBadge();
+}
+function renderModeStatus(){
+  document.getElementById('endless-status').hidden=!endlessSave||endlessSave.endlessStarted===false;
+  document.getElementById('levels-status').textContent=text('levelCount',Object.keys(challengeProgress.levels.stars).length,LEVELS.length);
+  document.getElementById('blitz-status').textContent=text('bestScore',challengeProgress.blitzBest);
+}
+function starMarkup(count){
+  return '<span class="level-stars" aria-hidden="true">'+[1,2,3].map(function(n){
+    return uiIcon(n<=count?'star':'star_outline');
+  }).join('')+'</span>';
+}
+function updateLevelLabels(){
+  document.querySelectorAll('.level-btn').forEach(function(btn){
+    var id=Number(btn.dataset.level),key=btn.disabled?'levelLocked':'levelRank';
+    var label=text(key,id,challengeProgress.levels.stars[id]||0);
+    btn.setAttribute('aria-label',label);btn.title=label;
+  });
+}
+function showLevels(){
+  mode=null;run=null;
+  document.getElementById('toast-container').replaceChildren();
+  var grid=document.getElementById('level-grid'),progress=challengeProgress.levels;
+  grid.replaceChildren();
+  LEVELS.forEach(function(_,i){
+    var id=i+1,btn=document.createElement('button');
+    btn.type='button';btn.className='level-btn';btn.dataset.level=id;btn.disabled=id>progress.unlocked;
+    btn.innerHTML='<strong>'+id+'</strong>'+(btn.disabled?'<span class="level-lock" aria-hidden="true"></span>':starMarkup(progress.stars[id]||0));
+    btn.addEventListener('click',function(){showLevelBrief(id);});
+    grid.appendChild(btn);
+  });
+  updateLevelLabels();showView('level-menu');
+  document.getElementById('level-menu-title').focus({preventScroll:true});
+}
+function backToModes(){
+  if(mergeInProgress)return;
+  if(mode==='endless'){
+    endlessPending=pendingCoins;saveGame();
+  }
+  mode=null;run=null;
+  document.getElementById('challenge-overlay').classList.remove('show');
+  document.getElementById('toast-container').replaceChildren();
+  if(renderer)cancelCanvasPointer();
+  renderModeStatus();showView('mode-menu');syncGameDialog();
+  document.getElementById('mode-title').focus({preventScroll:true});
+}
+function resizeBoard(){
+  var wrapper=document.getElementById('canvas-wrapper'),width=wrapper.clientWidth,height=wrapper.clientHeight;
+  if(!width||!height)return false;
+  renderer.setSize(width,height);camera.aspect=width/height;camera.updateProjectionMatrix();
+  return true;
+}
+function resetBoard(){
+  board=newBoard();itemGroup.clear();clearSelRing();cancelCanvasPointer();
+  selected=null;mergeInProgress=false;trayQueue=[];
+  document.getElementById('btn-modes').disabled=false;
+  // Let existing particle tweens finish and release their GPU resources.
+  animQueue=animQueue.filter(function(tween){return tween.particles;});
+  lockedCells=new Set();decree=null;decreeDateKey='';
   ghostSpawnCount=0;vipActive=false;
-  raidWave=0;raidActive=false;raidTimer=0;raidNextAt=120;raidWarned=false;
+  raidWave=0;raidImps=[];raidActive=false;raidTimer=0;raidNextAt=120;raidWarned=false;
   gameStartMs=Date.now();
-  var impContainer=document.getElementById('imp-container');
-  if(impContainer)impContainer.innerHTML='';
+  document.getElementById('imp-container').replaceChildren();
+  document.getElementById('raid-banner').classList.remove('show');
+  document.getElementById('toast-container').replaceChildren();
   document.getElementById('canvas-wrapper').classList.remove('raid-active','raid-warn');
-  updateCoinsUI();updateTileLockedVisuals();
-  placeItemMesh(0,0,1,false);placeItemMesh(0,2,1,false);placeItemMesh(1,1,2,false);
-  ensureTray();updateTrayUI();
-  ghosts=[];for(var i=0;i<NUM_GHOSTS;i++)ghosts.push(makeGhost(i));
-  renderGhosts();renderShopUI();updateDecreeBadge();
-  clearSave();
-  // Show decree selection for a new game
-  showDecreeModal(null);
+}
+function enterBoard(){
+  showView('play-area');resizeBoard();resetCamera();
+  camRadius=camTargetRadius;camTheta=camTargetTheta;camPhi=camTargetPhi;setCameraFromSpherical();
+  updateTileLockedVisuals();updateTrayUI();
+  ghosts=Array.from({length:NUM_GHOSTS},function(_,i){return makeGhost(i);});
+  renderGhosts();
+  document.getElementById('btn-modes').focus({preventScroll:true});
+}
+function putItems(items){
+  items.forEach(function([r,c,tier]){placeItemMesh(r,c,tier,false);});
+}
+function startEndless(restart){
+  var data=restart===true?null:endlessSave;
+  mode='endless';run=null;resetBoard();
+  lastTickMs=0;pendingCoins=data?endlessPending:0;
+  if(data)restoreEndless(data);
+  else{
+    coins=0;shelfSize=4;unlockCost=50;shelfExpandCost=100;shelf=Array(shelfSize).fill(null);
+    lockedCells=new Set(LOCKED_CELLS.map(function(cell){return cell.join(',');}));
+    putItems(START_ITEMS);
+  }
+  enterBoard();updateCoinsUI();renderShopUI();
+  if(!decree||decreeDateKey!==todayKey())showDecreeModal(null);
+  if(data?.lastSeen){
+    var mins=(Date.now()-data.lastSeen)/60000,earned=Math.floor(shelfEarningsPerMin()*Math.min(mins,480));
+    if(mins>=1&&earned>0){showOfflineModal(mins,earned);return;}
+  }
+  saveGame();
+}
+function addWalletReward(amount){
+  if(!endlessSave){
+    endlessSave={coins:0,endlessStarted:false,shelf:[null,null,null,null],
+      board:START_ITEMS.map(function([r,c,tier]){return {r:r,c:c,tier:tier};}),
+      lockedCells:LOCKED_CELLS.map(function(cell){return cell.join(',');})};
+  }
+  endlessSave.coins+=amount;
+}
+
+var goalKeys={earn:'earnGoal',serve:'serveGoal',make:'makeGoal'};
+function goalCopy(goal){return text(goalKeys[goal[0]],goal[1],goal[2]);}
+function showChallengeDialog(title,args,content,actions){
+  var overlay=document.getElementById('challenge-overlay');
+  setCopy(document.getElementById('challenge-dialog-title'),title,...args);
+  var body=document.getElementById('challenge-dialog-content');body.replaceChildren();
+  content(body);
+  var controls=document.getElementById('challenge-actions');controls.replaceChildren();
+  actions.forEach(function([key,handler],i){
+    var btn=document.createElement('button');
+    btn.type='button';btn.className='btn '+(i?'btn-ghost btn-sm':'btn-primary');setCopy(btn,key);
+    btn.addEventListener('click',function(){overlay.classList.remove('show');syncGameDialog();handler();});
+    controls.appendChild(btn);
+  });
+  overlay.classList.add('show');syncGameDialog();
+}
+function copyLine(body,key,...args){
+  var p=document.createElement('p');setCopy(p,key,...args);body.appendChild(p);return p;
+}
+function showLevelBrief(id){
+  if(id<1||id>challengeProgress.levels.unlocked)return;
+  var level=LEVELS[id-1];
+  showChallengeDialog('level',[id],function(body){
+    copyLine(body,'mission').className='mission-label';
+    var list=document.createElement('ul');
+    level.goals.forEach(function(goal){
+      var li=document.createElement('li');
+      setCopy(li,goalKeys[goal[0]],goal[1],goal[2]);list.appendChild(li);
+    });
+    body.appendChild(list);
+    copyLine(body,level.moves?'movesLeft':'seconds',level.moves||level.seconds);
+  },[['launch',function(){startChallenge(id);}],['backLevels',showLevels]]);
+}
+
+function startChallenge(id){
+  var level=id?LEVELS[id-1]:null;
+  mode=level?'levels':'blitz';resetBoard();
+  run=level?{level:id,moves:level.moves,earned:0,served:0,made:{}}:{score:0,lastMerge:-Infinity,multiplier:0,tick:11};
+  run.seconds=level?level.seconds:BLITZ_SECONDS;
+  putItems(START_ITEMS);
+  if(id===1)trayQueue=[1,2,2,3];
+  if(id>=11)putItems(id>=16?[[2,0,4],[2,1,4],[2,2,3],[2,3,3],[2,4,4],[2,5,2]]:
+    [[2,0,3],[2,1,3],[2,2,3],[2,3,4],[2,4,2],[2,5,2]]);
+  enterBoard();
+  var now=performance.now();run.deadline=run.seconds?now+run.seconds*1000:Infinity;
+  renderChallengeHud(now);
+}
+
+function canPlay(){
+  if(!mode||run?.done)return false;
+  if(run&&performance.now()>=run.deadline){tickChallenge(performance.now());return false;}
+  return true;
+}
+function recordAction(action,earned,tier,now){
+  if(mode==='endless'){coins+=earned;updateCoinsUI();saveGame();return earned;}
+  if(run.level){
+    run.earned+=earned;
+    if(action==='serve')run.served++;
+    else run.made[tier]=(run.made[tier]||0)+1;
+    return earned;
+  }
+  if(action==='merge')return blitzMerge(run,earned,now);
+  run.score+=earned*10;return earned*10;
+}
+function updateText(id,value){
+  var el=document.getElementById(id);
+  if(el.textContent!==value)el.textContent=value;
+  return el;
+}
+function renderChallengeHud(now){
+  var level=run.level?LEVELS[run.level-1]:null;
+  var remaining=Math.max(0,run.deadline-now),seconds=Math.ceil(remaining/1000);
+  var hud=document.getElementById('challenge-hud');
+  hud.classList.toggle('clock-urgent',mode==='blitz'&&seconds<=10);
+  updateText('challenge-title',level?text('level',run.level):text('blitzTitle'));
+  updateText('challenge-limit',run.seconds?text('seconds',seconds):text('movesLeft',run.moves));
+  var timeBar=document.getElementById('challenge-time');timeBar.hidden=!run.seconds;
+  if(run.seconds){timeBar.max=run.seconds*1000;timeBar.value=remaining;}
+  var goals=document.getElementById('challenge-goals');
+  goals.hidden=!level;
+  if(level){
+    var copy=level.goals.map(function(goal){
+      return goalCopy(goal)+' · '+text('progressCount',Math.min(goal[1],goalProgress(goal,run)),goal[1]);
+    });
+    if(goals.dataset.summary!==copy.join('|')){
+      goals.dataset.summary=copy.join('|');
+      goals.replaceChildren(...copy.map(function(line){
+        var span=document.createElement('span');span.textContent=line;return span;
+      }));
+    }
+  }
+  document.getElementById('blitz-stats').hidden=!!level;
+  var chain=document.getElementById('blitz-chain');chain.hidden=!!level;
+  if(!level){
+    var left=Math.max(0,COMBO_WINDOW-(now-run.lastMerge));
+    updateText('blitz-score',text('score',run.score));
+    updateText('blitz-combo',left?text('combo',run.multiplier,(Math.ceil(left/100)/10).toFixed(1)):text('noCombo'));
+    chain.value=left;
+  }
+}
+function tickChallenge(now){
+  if(run.done)return;
+  renderChallengeHud(now);
+  if(mode==='blitz'){
+    var seconds=Math.ceil((run.deadline-now)/1000);
+    if(seconds>0&&seconds<=10&&seconds<run.tick){run.tick=seconds;playSound('tick');}
+  }
+  if(now>=run.deadline&&!mergeInProgress){
+    if(run.level)finishLevel(0,'timeOut');
+    else finishBlitz();
+  }
+}
+function hasLevelAction(){
+  var counts=Array(9).fill(0);
+  for(var row of board)for(var cell of row)if(cell)counts[cell.tier]++;
+  return counts.slice(1,8).some(function(n){return n>1;})||
+    ghosts.some(function(g){return g.state==='waiting'||counts[g.tier]>0;});
+}
+function checkLevel(now){
+  if(run.done)return;
+  if(now>=run.deadline){tickChallenge(now);return;}
+  var level=LEVELS[run.level-1],remaining=run.seconds?Math.max(0,run.deadline-now):run.moves;
+  renderChallengeHud(performance.now());
+  if(levelComplete(level.goals,run))finishLevel(levelStars(remaining,run.seconds?run.seconds*1000:level.moves));
+  else if((run.moves===0||board.every(function(row){return row.every(Boolean);}))&&!hasLevelAction())
+    finishLevel(0,run.moves===0?'movesOut':'noActions');
+}
+function finishLevel(stars,reason){
+  var id=run.level,level=LEVELS[id-1];run.done=true;
+  if(stars){
+    var progress=challengeProgress.levels;
+    progress.stars[id]=Math.max(progress.stars[id]||0,stars);
+    progress.unlocked=Math.max(progress.unlocked,Math.min(LEVELS.length,id+1));
+    addWalletReward(level.reward);persistGame();playSound('coins');
+  }
+  var actions=[];
+  if(stars&&id<LEVELS.length)actions.push(['nextLevel',function(){showLevelBrief(id+1);}]);
+  actions.push([stars?'replay':'retryLevel',function(){showLevelBrief(id);}]);
+  actions.push(['backLevels',function(){mode=null;run=null;showLevels();}]);
+  showChallengeDialog(stars?'levelWon':'levelLost',[],function(body){
+    if(!stars){copyLine(body,reason);return;}
+    body.insertAdjacentHTML('beforeend',starMarkup(stars));
+    copyLine(body,'starsEarned',stars);
+    copyLine(body,'walletReward',level.reward).className='result-highlight';
+    if(id===LEVELS.length)copyLine(body,'allLevels');
+  },actions);
+}
+function finishBlitz(){
+  run.done=true;
+  var best=run.score>challengeProgress.blitzBest;
+  if(best){challengeProgress.blitzBest=run.score;persistGame();}
+  showChallengeDialog('blitzDone',[],function(body){
+    copyLine(body,'score',run.score).className='result-score';
+    copyLine(body,'bestScore',challengeProgress.blitzBest);
+    if(best)copyLine(body,'newBest').className='result-highlight';
+  },[['replay',function(){startChallenge(0);}],['backModes',backToModes]]);
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1402,40 +1702,16 @@ function showFallback(){
 }
 
 async function startGame(){
+  loadSavedProgress();
+  renderModeStatus();
   try{
     await initSprites();
     initThree();
-    var result=loadGame();
-    var restored=result.ok;
-    if(!restored){
-      board=newBoard();lockedCells=new Set();
-      LOCKED_CELLS.forEach(function(rc){lockedCells.add(rc[0]+','+rc[1]);});
-      placeItemMesh(0,0,1,false);placeItemMesh(0,2,1,false);placeItemMesh(1,1,2,false);
-      shelf=[];for(var i=0;i<shelfSize;i++)shelf.push(null);
-    }
-    updateCoinsUI();updateTileLockedVisuals();
-    ensureTray();updateTrayUI();
-    ghostSpawnCount=0;vipActive=false;
-    raidActive=false;raidTimer=0;
-    raidNextAt=120;raidWarned=false;
-    gameStartMs=Date.now();
-    ghosts=[];for(var i=0;i<NUM_GHOSTS;i++)ghosts.push(makeGhost(i));
-    renderGhosts();renderShopUI();updateDecreeBadge();
-
-    // Show decree if: no decree yet, OR it's a new day
-    // Offline earnings
-    if(restored&&result.lastSeen>0){
-      var offlineMins=(Date.now()-result.lastSeen)/60000;
-      var cappedMins=Math.min(offlineMins,480);
-      var rpm=shelfEarningsPerMin();
-      var offlineEarned=Math.floor(rpm*cappedMins);
-      if(offlineMins>=1&&rpm>0&&offlineEarned>0) showOfflineModal(offlineMins,offlineEarned);
-    }
-    if(!decree || decreeDateKey!==todayKey())showDecreeModal(null);
-
+    document.querySelectorAll('.mode-card').forEach(function(btn){btn.disabled=false;});
     requestAnimationFrame(function(t){lastTime=t;animate(t);});
   }catch(e){
     console.error('Game init failed:',e);
+    showView('play-area');
     showFallback();
   }
 }
@@ -1445,4 +1721,9 @@ window.addEventListener('beforeunload',saveGame);
 if(document.readyState==='complete'){startGame();}
 else{window.addEventListener('load',startGame);}
 
-document.getElementById('btn-restart').addEventListener('click',function(){hideModal();initGame();});
+document.getElementById('btn-restart').addEventListener('click',function(){hideModal();startEndless(true);});
+document.getElementById('mode-endless').addEventListener('click',function(){startEndless(false);});
+document.getElementById('mode-levels').addEventListener('click',showLevels);
+document.getElementById('mode-blitz').addEventListener('click',function(){startChallenge(0);});
+document.getElementById('btn-modes').addEventListener('click',backToModes);
+applyPageCopy();
