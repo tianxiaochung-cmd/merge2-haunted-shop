@@ -10,6 +10,31 @@ function load(name,symbol){
 }
 const TD=load('td.js','HauntedDefense');
 
+test('towers track the leading in-range enemy unless manually assigned',()=>{
+  const first={x:1,z:0,progress:4,hp:10},last={x:0,z:1,progress:7,hp:10};
+  const far={x:3,z:0,progress:12,hp:10},structure={x:1.5,z:0,hp:30};
+  assert.equal(TD.towerTarget([first,far,last],null,0,0,1.5),last);
+  assert.equal(TD.towerTarget([],null,0,0,2),null);
+  assert.equal(TD.towerTarget([last],structure,0,0,1.5),structure);
+  assert.equal(TD.towerTarget([last],structure,0,0,1),null);
+  structure.hp=0;
+  assert.equal(TD.towerTarget([last],structure,0,0,1),last);
+});
+
+test('each battlefield reserves reachable, distinct building sites with three payout types',()=>{
+  for(const map of TD.maps){
+    assert.equal(map.structures.length,3,`map ${map.id}`);
+    assert.equal(new Set(map.structures.map(s=>s.cell)).size,3);
+    assert.equal(new Set(map.structures.map(s=>s.reward.type)).size,3);
+    for(const site of map.structures){
+      assert.ok(!map.cells.includes(site.cell)&&site.cell>=0&&site.cell<map.width*map.height);
+      assert.ok(map.build.some(cell=>!map.locks.includes(cell)&&TD.distance(site.cell,cell,map)===1));
+      if(site.reward.type==='plot')assert.ok(site.hp>=100&&site.hp<=200);
+      if(site.reward.type==='coins')assert.ok(site.hp>=30&&site.hp<=60&&site.reward.value>=10&&site.reward.value<=30);
+    }
+  }
+});
+
 test('opening waves raise pressure without inflating the Boss or rewards',()=>{
   assert.deepEqual([1,2,3].map(w=>TD.wavePlan(w,1).flat().length),[5,6,7]);
   assert.equal(TD.wavePlan(3,1).flat().includes('heavy'),true);

@@ -104,6 +104,7 @@ var TD=HauntedDefense,battleMap=TD.maps[0],lastLevelMaps=[],hero=TD.vitals({}),d
 var coins           = 0;
 var board           = newBoard();
 var lockedCells     = new Set();
+var structures=[],structureProgress={},salvage={coins:0,tools:{}};
 var trayQueue       = [];
 var selected        = null;
 var ghosts          = [];
@@ -160,6 +161,11 @@ function saveGame(){
     lockedCells:Array.from(lockedCells), lastSeen:Date.now(),
     heroHp:hero.hp,heroEnergy:hero.energy,battleMapId:battleMap.id,battleEnded:defeatedShopkeeper,canRushWave:endlessWaveCleared,
     preparedOffering:preparedOffering,
+    structureProgress:structureProgress,salvage:salvage,
+    towerOrders:boardPieces().flatMap(function(piece){
+      var target=board[piece.r][piece.c].manualTarget;
+      return target?.hp>0?[[plotIndex(piece.r,piece.c),target.cell]]:[];
+    }),
     decree:decree, decreeDateKey:decreeDateKey,
   };
   persistGame();
@@ -209,6 +215,14 @@ function restoreEndless(data){
   unlockCost=data.unlockCost||50;
   shelfExpandCost=data.shelfExpandCost||100;
   battleMap=TD.maps[data.battleMapId]||TD.maps[0];
+  structureProgress=data.structureProgress&&typeof data.structureProgress==='object'?data.structureProgress:{};
+  var savedCoins=data.salvage?.coins;
+  if(Number.isSafeInteger(savedCoins)&&savedCoins>0)salvage.coins=savedCoins;
+  HauntedShop.catalog.items.forEach(function(item){
+    var n=data.salvage?.tools?.[item.id];
+    if(Number.isSafeInteger(n)&&n>0)salvage.tools[item.id]=n;
+  });
+  loadStructures();
   board=newBoard();
   hero=TD.vitals(data);
   preparedOffering=offeringRecipeFor(data.preparedOffering)?data.preparedOffering:0;
@@ -225,6 +239,11 @@ function restoreEndless(data){
   var savedShelf=data.shelf||[];
   shelf=Array.from({length:shelfSize},function(_,i){return savedShelf[i]?{tier:savedShelf[i]}:null;});
   putItems(data.board.filter(function(piece){return validPiece(piece,battleMap);}),battleMap);
+  if(Array.isArray(data.towerOrders))data.towerOrders.forEach(function(pair){
+    if(!Array.isArray(pair)||!Number.isInteger(pair[0]))return;
+    var tower=board[rowOf(pair[0])]?.[colOf(pair[0])],target=structures.find(s=>s.cell===pair[1]&&s.hp>0);
+    if(tower?.tier&&target)tower.manualTarget=target;
+  });
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -325,7 +344,7 @@ var itemGroup;
 var raycaster, ndcPointer;
 var itemHitGeometry, itemHitMaterial, hoveredItem;
 var animQueue   = [];
-var selRing     = null;
+var selRing     = null, rangeRing=null,manualRingGeometry,manualRingMaterial;
 var idleT       = 0;
 var ghostT      = 0;
 var lastTime    = 0;
@@ -558,8 +577,9 @@ function createItemMesh(tier){
   if(tier!==0)ShopVisuals.skin(visual,pieceMaterial);
   var hit=new THREE.Mesh(itemHitGeometry,itemHitMaterial);
   hit.position.y=itemH(tier)/2;hit.scale.y=itemH(tier);
-  mesh.add(visual,hit);
-  mesh.userData={type:'item',tier:tier,hit:hit,visual:visual,drop:0,pop:0,stretch:1,hover:1};
+  var heading=new THREE.Group();heading.add(visual);
+  mesh.add(heading,hit);
+  mesh.userData={type:'item',tier:tier,hit:hit,visual:visual,heading:heading,yaw:0,drop:0,pop:0,stretch:1,hover:1};
   return mesh;
 }
 
@@ -584,15 +604,16 @@ function removeFromScene(mesh){
 // ═══════════════════════════════════════════════════════════
 //  LOCKED TILE VISUALS
 // ═══════════════════════════════════════════════════════════
-function updateTileLockedVisuals(){
+function updateTileLockedVisuals(rebuild){
   if(sceneryId!==battleMap.id){
     if(scenery)BattleScenery.dispose(scenery);
     sceneryId=battleMap.id;
     scenery=BattleScenery.build(battleMap,entranceProp(),plotPos);
     scene.add(scenery);
     document.getElementById('canvas-wrapper').classList.toggle('pixel-woodland',battleMap.id===0);
-    rebuildTiles();
+    rebuild=true;
   }
+  if(rebuild)rebuildTiles();
   tileMeshes.forEach(function(tile){
     var cell=plotIndex(tile.userData.r,tile.userData.c);
     var mark=tile.userData.mark,index=battleMap.pathIndex.get(cell),next=battleMap.path[index+1];
@@ -623,8 +644,11 @@ function plotColor(cell){
 }
 function plotKey(cell){return rowOf(cell)+','+colOf(cell);}
 function plotLocked(cell){return lockedCells.has(plotKey(cell))&&!releasedPlots.has(cell);}
-function buildable(cell){return battleMap.buildSet.has(cell)&&!blockedPlots.has(cell)&&!plotLocked(cell);}
-function freePlots(){return battleMap.build.filter(function(cell){return buildable(cell)&&!board[rowOf(cell)][colOf(cell)];});}
+function newPlot(site){return site.reward.type==='plot'&&site.hp===0;}
+function builtPlot(cell){return battleMap.buildSet.has(cell)||structures.some(s=>s.cell===cell&&newPlot(s));}
+function buildPlots(){return battleMap.build.concat(structures.filter(newPlot).map(s=>s.cell));}
+function buildable(cell){return builtPlot(cell)&&!blockedPlots.has(cell)&&!plotLocked(cell);}
+function freePlots(){return buildPlots().filter(function(cell){return buildable(cell)&&!board[rowOf(cell)][colOf(cell)];});}
 function tdMark(type){
   if(tdMarks[type])return tdMarks[type];
   var canvas=document.createElement('canvas');canvas.width=canvas.height=64;
@@ -679,10 +703,19 @@ function showSelRing(r,c){
   selRing.rotation.x=Math.PI/2;
   selRing.position.set(pos.x,pos.y+0.025,pos.z);
   scene.add(selRing);
+  if(cell.tier){
+    var range=TD.attackRange(cell.tier,battleMap,plotIndex(r,c));
+    rangeRing=new THREE.Mesh(new THREE.RingGeometry(range-.024,range,80),
+      new THREE.MeshBasicMaterial({color:0xaee1c6,transparent:true,opacity:.57,depthWrite:false}));
+    rangeRing.rotation.x=-Math.PI/2;rangeRing.position.set(pos.x,.019,pos.z);
+    scene.add(rangeRing);
+  }
 }
 function clearSelRing(){
-  if(!selRing)return;
-  scene.remove(selRing);selRing.geometry.dispose();selRing.material.dispose();selRing=null;
+  for(var ring of [selRing,rangeRing])if(ring){
+    ring.removeFromParent();ring.geometry.dispose();ring.material.dispose();
+  }
+  selRing=rangeRing=null;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -993,10 +1026,10 @@ function renderShopUI(){
 // ═══════════════════════════════════════════════════════════
 function buyItem(){
   var price=BUY_PRICES[0];
-  if(coins<price){showToast('buyPoor',price);return;}
+  if(localBalance()<price){showToast('buyPoor',price);return;}
   var target=freePlots()[0];
   if(target===undefined){showToast('noRoom');return;}
-  coins-=price;updateCoinsUI();
+  spendLocal(price);updateCoinsUI();
   placeItemMesh(rowOf(target),colOf(target),1,true);saveGame();
   showToast('bought',price);
   renderShopUI();
@@ -1004,17 +1037,17 @@ function buyItem(){
 function unlockCell(){
   if(lockedCells.size===0){showToast('unlockedAll');return;}
   var cost=effectiveCost(unlockCost);
-  if(coins<cost){showToast('unlockPoor',cost);return;}
+  if(localBalance()<cost){showToast('unlockPoor',cost);return;}
   var key=Array.from(lockedCells)[0];lockedCells.delete(key);
-  coins-=cost;unlockCost*=2;
+  spendLocal(cost);unlockCost*=2;
   updateCoinsUI();updateTileLockedVisuals();renderShopUI();saveGame();
   showToast('unlocked');
 }
 function expandShelf(){
   if(shelfSize>=12){showToast('shelfMax');return;}
   var cost=effectiveCost(shelfExpandCost);
-  if(coins<cost){showToast('expandPoor',cost);return;}
-  coins-=cost;shelfExpandCost*=2;shelfSize+=2;shelf.push(null,null);
+  if(localBalance()<cost){showToast('expandPoor',cost);return;}
+  spendLocal(cost);shelfExpandCost*=2;shelfSize+=2;shelf.push(null,null);
   updateCoinsUI();renderShopUI();saveGame();
   showToast('expanded',shelfSize);
 }
@@ -1023,6 +1056,86 @@ function expandShelf(){
 //  NIGHT RAID
 // ═══════════════════════════════════════════════════════════
 var raidWrapper=document.getElementById('canvas-wrapper'),raidBanner=document.getElementById('raid-banner');
+var buildTargets=document.getElementById('build-targets'),targetAuto=document.getElementById('target-auto');
+var salvageDisplay=document.getElementById('salvage-coins');
+targetAuto.addEventListener('click',function(){
+  var tower=selectedTower();
+  if(!tower?.manualTarget||!canPlay())return;
+  tower.manualTarget=null;saveGame();drawBattle();
+  var next=structures.find(site=>!site.button.hidden);
+  (next?.button||renderer.domElement).focus({preventScroll:true});
+});
+
+function selectedTower(){return selected&&board[selected.r]?.[selected.c];}
+function loadStructures(){
+  structures.forEach(function(site){
+    if(site.model){site.halo.removeFromParent();BattleScenery.dispose(site.model);}
+  });
+  buildTargets.replaceChildren();
+  structures=battleMap.structures.map(function(spec){
+    var pos=plotPos(spec.cell),saved=structureProgress[battleMap.id]?.[spec.cell];
+    return {...spec,x:pos.x,z:pos.z,maxHp:spec.hp,hp:Number.isInteger(saved)?Math.max(0,Math.min(spec.hp,saved)):spec.hp};
+  });
+}
+function mountStructures(){
+  structures.forEach(function(site){
+    if(!site.hp)return;
+    site.model=BattleScenery.destructible(battleMap,site.kind);
+    site.model.position.set(site.x,0,site.z);scene.add(site.model);
+    site.halo=new THREE.Mesh(manualRingGeometry,manualRingMaterial);
+    site.halo.rotation.x=-Math.PI/2;site.halo.position.y=.025;
+    site.halo.scale.setScalar(3.8);site.halo.visible=false;site.model.add(site.halo);
+    site.button=document.createElement('button');site.button.type='button';
+    site.button.className='build-target';site.button.hidden=true;
+    site.button.innerHTML='<strong></strong><progress></progress><span></span>';
+    site.button.addEventListener('click',function(){
+      var tower=selectedTower();
+      if(!canPlay()||!tower?.tier||!site.hp||!canAimAt(tower,site))return;
+      tower.manualTarget=site;saveGame();drawBattle();
+    });
+    buildTargets.appendChild(site.button);
+  });
+}
+function canAimAt(tower,site){
+  var {r,c}=tower.mesh.userData,{x,z}=tower.mesh.position;
+  return TD.inRange(x,z,site,TD.attackRange(tower.tier,battleMap,plotIndex(r,c)));
+}
+function lootCopy(reward){
+  return reward.type==='coins'?text('salvageReward',reward.value):
+    reward.type==='tool'?text('salvageTool',shopName(reward.value)):text('salvagePlot');
+}
+function damageStructure(site,damage){
+  if(!site.hp)return false;
+  site.hp=Math.max(0,site.hp-damage);
+  (structureProgress[battleMap.id]??={})[site.cell]=site.hp;
+  if(site.hp)return true;
+  var focused=document.activeElement===site.button;
+  site.halo.removeFromParent();
+  BattleScenery.dispose(site.model);site.model=null;site.button.remove();
+  var {type,value}=site.reward;
+  if(type==='coins'){salvage.coins+=value;updateSalvage();playSound('coins');}
+  else if(type==='tool'){salvage.tools[value]=(salvage.tools[value]||0)+1;renderTools();}
+  else updateTileLockedVisuals(true);
+  for(var row of board)for(var tower of row)if(tower?.manualTarget===site)tower.manualTarget=null;
+  if(!reducedMotion.matches)spawnParticles(site.x,.32,site.z,0xecc784,15,'pixelHit');
+  showToast('structureBroken',site.kind,type,value);
+  if(focused)renderer.domElement.focus({preventScroll:true});
+  saveGame();
+  return true;
+}
+function updateSalvage(){
+  salvageDisplay.hidden=!salvage.coins;
+  salvageDisplay.lastElementChild.textContent=salvage.coins;
+  salvageDisplay.title=text('salvageBalance',salvage.coins);
+  salvageDisplay.setAttribute('aria-label',salvageDisplay.title);
+}
+function localBalance(){return coins+salvage.coins;}
+function spendLocal(price){
+  var local=Math.min(price,salvage.coins);
+  salvage.coins-=local;coins-=price-local;updateSalvage();
+  return local;
+}
+
 var raidActors=document.getElementById('imp-container'),RAID_ENTRY_SECONDS=.9;
 var raidHud=document.getElementById('raid-hud'),bossHud=document.getElementById('boss-hud');
 var raidFlash=document.getElementById('raid-screen');
@@ -1187,11 +1300,11 @@ function tickRaid(dt,now=performance.now()){
     if(raid){
       if(raid.batch<raid.batches.length&&battleTime>=raid.nextBatch)spawnRaidBatch(pace);
       moveEnemies(dt,pace.speed);
-      if(raid){
-        if(!mergeInProgress&&raid.pendingShift?.length)raid.pendingShift.splice(0).forEach(shiftBattlefield);
-        fireTowers();tickShots();
-        if(!mergeInProgress&&!raidImps.length&&raid.batch===raid.batches.length)endWave();
-      }
+      if(raid&&!mergeInProgress&&raid.pendingShift?.length)raid.pendingShift.splice(0).forEach(shiftBattlefield);
+    }
+    if(!defeatedShopkeeper&&!run?.done){
+      fireTowers();tickShots();
+      if(raid&&!mergeInProgress&&!raidImps.length&&raid.batch===raid.batches.length)endWave();
     }
   }
   if(mode)drawBattle();
@@ -1217,19 +1330,17 @@ function raidBurst(at,boss){
 function activeEnemies(){return raidImps.filter(function(imp){return imp.el&&imp.spawnsAt<=battleTime;});}
 function fireTowers(){
   var enemies=activeEnemies();
-  if(!enemies.length)return;
-  for(var cell of battleMap.build){
+  for(var cell of buildPlots()){
     var tower=board[rowOf(cell)][colOf(cell)];
-    if(!tower?.tier||tower.nextShot>battleTime)continue;
+    if(!tower?.tier)continue;
     var spec=TD.towers[tower.tier],range=TD.attackRange(tower.tier,battleMap,cell);
-    var x=tower.mesh.position.x,z=tower.mesh.position.z,target=null;
-    for(var imp of enemies){
-      if(imp.el&&(!target||imp.progress>target.progress)&&Math.hypot(imp.x-x,imp.z-z)<=range)target=imp;
-    }
-    if(!target)continue;
+    var x=tower.mesh.position.x,z=tower.mesh.position.z,target=TD.towerTarget(enemies,tower.manualTarget,x,z,range);
+    tower.mesh.userData.yaw=target?Math.atan2(target.x-x,target.z-z):0;
+    if(!target||tower.nextShot>battleTime)continue;
     tower.nextShot=battleTime+1/spec.rate;
-    if(!reducedMotion.matches)ShopVisuals.strike(tower.mesh.userData.visual,idleT,target.x-x,target.z-z);
-    var shot={spec:spec,tier:tower.tier,range:range,target:target,x:x,z:z,toX:target.x,toZ:target.z,start:battleTime};
+    if(!reducedMotion.matches)ShopVisuals.strike(tower.mesh.userData.visual,idleT);
+    var shot={spec:spec,tier:tower.tier,range:range,target:target,structure:target===tower.manualTarget,
+      x:x,z:z,toX:target.x,toZ:target.z,start:battleTime};
     if(spec.type==='beam'||spec.type==='gold'){
       showShotEffect(shot);
       hitShot(shot);
@@ -1243,7 +1354,7 @@ function fireTowers(){
 function showShotEffect(shot){
   if(reducedMotion.matches)return;
   var length=Math.hypot(shot.toX-shot.x,shot.toZ-shot.z)||1;
-  var reach=shot.spec.type==='beam'?shot.range:length;
+  var reach=!shot.structure&&shot.spec.type==='beam'?shot.range:length;
   var directionX=(shot.toX-shot.x)/length,directionZ=(shot.toZ-shot.z)/length;
   for(var i=1;i<=6;i++){
     var step=reach*i/6;
@@ -1251,7 +1362,15 @@ function showShotEffect(shot){
   }
 }
 function hitShot(shot){
-  var {spec,target,x,z,toX,toZ}=shot,enemies=activeEnemies(),landed=false;
+  var {spec,target,x,z,toX,toZ}=shot,landed=false;
+  if(shot.structure){
+    if(damageStructure(target,spec.damage)){
+      if(!muted)TowerAudio.hit(raidAudio,shot.tier);
+      if(!reducedMotion.matches)spawnParticles(toX,.3,toZ,spec.color,5,'pixelHit');
+    }
+    return;
+  }
+  var enemies=activeEnemies();
   function impact(imp){landed=true;damageEnemy(imp,spec.damage);}
   if(spec.type==='beam'){
     var length=Math.hypot(toX-x,toZ-z)||1,dx=(toX-x)/length,dz=(toZ-z)/length;
@@ -1334,7 +1453,7 @@ function endWave(){
   raid=null;
   if(mode==='endless')endlessWaveCleared=true;
   restoreBattlefield();
-  shots.forEach(function(shot){shot.el.remove();});shots=[];
+  shots=shots.filter(function(shot){if(shot.structure)return true;shot.el.remove();return false;});
   raidWrapper.classList.remove('raid-active');raidFlash.className='';bossHud.hidden=true;
   raidNextAt=battleTime+(mode==='endless'?60:mode==='levels'&&run.seconds?3:5);
   raidMessage(result.bossWon?'bossDown':qualified?'raidVictory':'raidSurvived','victory',battleTime+2.8);
@@ -1366,6 +1485,7 @@ function drawBattle(){
   }
   var finish=plotPos(battleMap.path.at(-1)),prop=entranceProp();
   at(heroButton,finish.x,.42,finish.z,true);
+  drawTargets(point,width,height);
   var furthest=0;
   raidImps.forEach(function(imp){
     if(imp.el.hidden)return;
@@ -1401,10 +1521,59 @@ function drawBattle(){
   updateText('hero-health-text',hero.hp+' / 10');
   recycleButton.disabled=!selected||!board[selected.r][selected.c]?.tier||mergeInProgress||defeatedShopkeeper||!!run?.done;
 }
+function drawTargets(point,width,height){
+  var tower=selectedTower(),show=!!tower?.tier&&!armedTool&&!defeatedShopkeeper&&!run?.done;
+  targetAuto.hidden=!show||!tower.manualTarget?.hp;
+  var labels=[];
+  for(var site of structures){
+    if(!site.hp)continue;
+    var available=show&&canAimAt(tower,site);
+    site.halo.visible=available;
+    point.set(site.x,site.kind==='cabin'||site.kind==='lamppost'?.82:.51,site.z).project(camera);
+    site.button.hidden=!available||Math.abs(point.x)>1||Math.abs(point.y)>1;
+    if(site.button.hidden)continue;
+    var [name,bar,reward]=site.button.children,summary=text(site.kind),payout=lootCopy(site.reward);
+    var hp=text('structureHP',site.hp,site.maxHp);
+    if(name.textContent!==summary)name.textContent=summary;
+    if(bar.value!==site.hp||bar.max!==site.maxHp){bar.max=site.maxHp;bar.value=site.hp;}
+    if(reward.textContent!==payout)reward.textContent=payout;
+    var label=summary+' · '+hp+' · '+payout;
+    if(site.button.getAttribute('aria-label')!==label){
+      site.button.setAttribute('aria-label',label);site.button.title=label;
+      bar.setAttribute('aria-label',hp);
+    }
+    site.button.setAttribute('aria-pressed',tower.manualTarget===site);
+    var x=THREE.MathUtils.clamp((point.x+1)*width/2,47,width-47);
+    var top=bossHud.hidden?54:90,y=THREE.MathUtils.clamp((1-point.y)*height/2-45,top,height-105);
+    labels.push({site:site,x:x,y:y});
+  }
+  // When the camera compresses nearby sites, keep each of the three hit targets reachable.
+  var placed=[],ceiling=bossHud.hidden?54:90,floor=Math.max(ceiling,height-105);
+  labels.sort((a,b)=>a.y-b.y).forEach(function(label){
+    var {site,x,y}=label;
+    var best=Infinity;
+    for(var dx of [0,-92,92,-184,184])for(var dy of [0,51,-51,102,-102]){
+      var cx=THREE.MathUtils.clamp(label.x+dx,46,width-46);
+      var cy=THREE.MathUtils.clamp(label.y+dy,ceiling,floor);
+      var distance=Math.abs(cx-label.x)+Math.abs(cy-label.y);
+      if(distance>=best||placed.some(p=>Math.abs(p.x-cx)<90&&Math.abs(p.y-cy)<48))continue;
+      x=cx;y=cy;best=distance;
+    }
+    placed.push({site:site,x:x,y:y,overlap:best===Infinity});
+  });
+  if(placed.some(p=>p.overlap)){
+    placed.sort((a,b)=>a.x-b.x);
+    placed.forEach(function(p,i){p.x=width/2+(i-(placed.length-1)/2)*90;p.y=ceiling;});
+  }
+  placed.forEach(function({site,x,y}){
+    var transform='translate3d('+x+'px,'+y+'px,0) translateX(-50%)';
+    if(site.button.style.transform!==transform)site.button.style.transform=transform;
+  });
+}
 function fixTowerPlots(animate){
   if(selected)clearSelRing();selected=null;
   var refund=0;
-  for(var i of battleMap.build){
+  for(var i of buildPlots()){
     var row=rowOf(i),col=colOf(i),tower=board[row][col];
     if(!tower||buildable(i))continue;
     board[row][col]=null;
@@ -1433,7 +1602,9 @@ function restoreBattlefield(){
 function swapEndlessMap(){
   var remaining=lockedCells.size,previous=battleMap,pieces=boardPieces();
   clearSelRing();selected=null;cancelCanvasPointer();itemGroup.clear();
+  shots.forEach(function(shot){shot.el.remove();});shots=[];
   battleMap=TD.chooseMap(1,battleMap.id,Math.random);
+  loadStructures();mountStructures();
   board=newBoard();
   lockedCells=new Set(battleMap.locks.slice(0,remaining).map(plotKey));
   putItems(pieces,previous);resetCamera();updateTileLockedVisuals();renderShopUI();
@@ -1860,7 +2031,16 @@ function tickIdle(dt){
     var width=(motion?d.stretch:1)*d.hover;
     mesh.scale.set(width,(2-(motion?d.stretch:1))*d.hover,width);
     mesh.position.y=BOARD_Y+(motion?d.drop+d.pop:0);
-    if(d.tier)ShopVisuals.pose(d.visual,d.tier,idleT+(d.r*7+d.c)*.19,idleT,motion);
+    if(d.tier){
+      var delta=d.yaw-d.heading.rotation.y;
+      d.heading.rotation.y=motion?d.heading.rotation.y+Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*14):d.yaw;
+      ShopVisuals.pose(d.visual,d.tier,idleT+(d.r*7+d.c)*.19,idleT,motion);
+      if(cell.manualTarget&&!d.manualMark){
+        d.manualMark=new THREE.Mesh(manualRingGeometry,manualRingMaterial);
+        d.manualMark.position.y=itemH(d.tier)+.25;d.manualMark.rotation.z=Math.PI/4;mesh.add(d.manualMark);
+      }
+      if(d.manualMark)d.manualMark.visible=!!cell.manualTarget;
+    }
   });
   if(!reducedMotion.matches){
     if(selRing)selRing.scale.setScalar(1+Math.sin(idleT*4)*.023);
@@ -1885,12 +2065,12 @@ function animate(now){
 
   var activeTweens=animQueue;animQueue=[];
   activeTweens.forEach(function(tw){if(!tw.update(dt))animQueue.push(tw);});
-  tickIdle(dt);
   if(mode==='endless'){tickGhostFloat(dt);tickShelfEarnings(now);tickRaid(dt);}
   else if(!run.done){
     tickGhostFloat(dt);tickChallenge(now);
     if(!run.done)tickRaid(dt,now);
   }
+  tickIdle(dt);
   renderer.render(scene,camera);
 }
 
@@ -1975,6 +2155,7 @@ languageControl.addEventListener('click',function(){
   language=language==='en'?'zh':'en';
   try{localStorage.setItem(LANGUAGE_KEY,language);}catch(e){}
   applyPageCopy();
+  updateSalvage();if(mode)drawBattle();
   renderTools();renderOffering();if(shopOverlay.classList.contains('show'))renderMetaShop();
   updateDecreeCopy();
   if(mode==='endless')renderShopUI();
@@ -2014,12 +2195,12 @@ function rebuildTiles(){
     tile.children.forEach(function(child){child.material.dispose();});
   });
   tileMeshes=[];tilesByPlot.clear();
-  battleMap.cells.forEach(function(cell){
+  battleMap.cells.concat(structures.filter(newPlot).map(s=>s.cell)).forEach(function(cell){
     var r=rowOf(cell),c=colOf(cell);
     // Keep the full logical hit target even though only a round plinth is drawn.
     var tile=new THREE.Mesh(tileHitGeo,tileHitMat),pad,edge;
     tile.position.copy(cellPos(r,c));
-    if(battleMap.buildSet.has(cell)){
+    if(builtPlot(cell)){
       pad=new THREE.Mesh(padGeo,new THREE.MeshStandardMaterial({roughness:.93,envMapIntensity:.12}));
       pad.rotation.y=cell*2.4;pad.receiveShadow=true;tile.add(pad);
       edge=new THREE.Mesh(padEdgeGeo,new THREE.MeshStandardMaterial({roughness:.98,envMapIntensity:.07}));
@@ -2028,7 +2209,8 @@ function rebuildTiles(){
     var mark=new THREE.Mesh(markGeo,new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
     mark.position.y=-.009;mark.visible=false;tile.add(mark);
     tile.userData={type:'tile',r:r,c:c,pad:pad,edge:edge,mark:mark};
-    scene.add(tile);tileMeshes.push(tile);tilesByPlot.set(cell,tile);
+    scene.add(tile);tile.updateMatrixWorld(true);
+    tileMeshes.push(tile);tilesByPlot.set(cell,tile);
   });
 }
 
@@ -2040,6 +2222,9 @@ function initThree(){
   var W=wrapper.clientWidth||320,H=wrapper.clientHeight||W;
   var rW=W>10?W:320,rH=H>10?H:320;
   renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'default'});
+  renderer.domElement.tabIndex=-1;
+  manualRingGeometry=new THREE.RingGeometry(.104,.123,4);
+  manualRingMaterial=new THREE.MeshBasicMaterial({color:0xffcf75,side:THREE.DoubleSide,depthWrite:false});
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
   renderer.setSize(rW,rH,false);
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -2265,6 +2450,7 @@ function resetBoard(){
   board=newBoard();itemGroup.clear();clearSelRing();cancelCanvasPointer();
   selected=null;mergeInProgress=false;trayQueue=[];
   preparedOffering=0;
+  structureProgress={};salvage={coins:0,tools:{}};
   armedTool=null;
   document.getElementById('btn-modes').disabled=false;
   // Let existing particle tweens finish and release their GPU resources.
@@ -2277,7 +2463,7 @@ function resetBoard(){
 function enterBoard(){
   showView('play-area');resizeBoard();resetCamera();
   camRadius=camTargetRadius;camTheta=camTargetTheta;camPhi=camTargetPhi;camX=camTargetX;camZ=camTargetZ;setCameraFromSpherical();
-  updateTileLockedVisuals();updateTrayUI();renderOffering();
+  updateTileLockedVisuals(true);mountStructures();updateSalvage();updateTrayUI();renderOffering();
   raidHud.hidden=false;drawBattle();updateRaidHud();
   ghosts=Array.from({length:NUM_GHOSTS},function(_,i){return makeGhost(i);});
   renderGhosts();
@@ -2304,6 +2490,7 @@ function startEndless(restart){
     endlessWaveCleared=false;
     shelfSize=4;unlockCost=50;shelfExpandCost=100;shelf=Array(shelfSize).fill(null);
     battleMap=TD.maps[0];board=newBoard();lockedCells=new Set(battleMap.locks.map(plotKey));
+    loadStructures();
     putItems(layoutFromTuples(START_ITEMS),LEGACY_LAYOUT);
   }
   enterBoard();updateCoinsUI();renderShopUI();
@@ -2401,16 +2588,18 @@ function renderMetaShop(){
   }
 }
 function buyOrEquip(item,inShop){
-  var offer=HauntedShop.offer(shopState,item,coins,getTotalStars()),name=shopName(item.id);
+  var offer=HauntedShop.offer(shopState,item,inShop?coins:localBalance(),getTotalStars()),name=shopName(item.id);
   var notice;
   if(offer==='shopEquip'){
     shopState.equipped[item.category]=item.id;applyEquippedSkins();
     notice=['shopWorn',item.id];
   }else if(offer==='shopBuy'){
-    coins-=item.price;
+    var local=inShop?0:spendLocal(item.price);
+    if(inShop)coins-=item.price;
     if(item.category==='items'){
-      shopState.inventory[item.id]++;
-      notice=['shopRestocked',item.id,shopState.inventory[item.id]];
+      if(local)salvage.tools[item.id]=(salvage.tools[item.id]||0)+1;
+      else shopState.inventory[item.id]++;
+      notice=['shopRestocked',item.id,inShop?shopState.inventory[item.id]:toolStock(item.id)];
     }else{
       shopState.owned.push(item.id);notice=['shopBought',item.id];
     }
@@ -2419,7 +2608,9 @@ function buyOrEquip(item,inShop){
     return;
   }
   if(inShop)shopNotice=notice;
-  updateCoinsUI();persistGame();renderTools();
+  updateCoinsUI();
+  if(!inShop&&mode==='endless')saveGame();else persistGame();
+  renderTools();
   if(!inShop)showToast(notice[0],name,...notice.slice(2));
 }
 function ghostOutfit(id){
@@ -2470,9 +2661,10 @@ HauntedShop.catalog.items.forEach(function(item){
 function toolFits(id){
   return id==='time'?mode==='blitz':id==='moves'?mode==='levels'&&run?.moves!==undefined:!!mode;
 }
+function toolStock(id){return (salvage.tools[id]||0)+shopState.inventory[id];}
 function renderTools(){
   HauntedShop.catalog.items.forEach(function(item){
-    var id=item.id,count=shopState.inventory[id],btn=toolButtons[id],armed=armedTool===id;
+    var id=item.id,count=toolStock(id),btn=toolButtons[id],armed=armedTool===id;
     btn.hidden=!toolFits(id);btn.disabled=!!run?.done;
     var label=armed?text('toolCancel',shopName(id)):count?text('toolUse',shopName(id),count):text('toolBuy',shopName(id),item.price);
     btn.setAttribute('aria-label',label);btn.title=label;
@@ -2493,7 +2685,7 @@ function armTool(id){
 function activateTool(item){
   var id=item.id;
   if(!canPlay()||mergeInProgress||!toolFits(id))return;
-  if(!shopState.inventory[id]){
+  if(!toolStock(id)){
     if(armedTool)armTool(null);
     buyOrEquip(item,false);return;
   }
@@ -2540,7 +2732,9 @@ function shufflePieces(){
   return true;
 }
 function spendTool(id){
-  shopState.inventory[id]--;armTool(null);
+  if(salvage.tools[id])salvage.tools[id]--;
+  else shopState.inventory[id]--;
+  armTool(null);
   if(mode==='endless')saveGame();else persistGame();
   playSound(id==='hammer'?'hit':'merge');showToast(id+'Done');
   if(run)renderChallengeHud(performance.now());
@@ -2604,6 +2798,7 @@ function startChallenge(id){
     battleMap=TD.chooseMap(id,lastLevelMaps[band],Math.random);
     lastLevelMaps[band]=battleMap.id;persistGame();
   }else battleMap=TD.maps[0];
+  loadStructures();
   board=newBoard();
   var extra=id>=16?[[2,0,6],[2,1,6],[2,2,5],[2,3,4],[2,4,4],[2,5,3]]:
     id>=11?[[2,0,5],[2,1,4],[2,2,3],[2,3,3],[2,4,2],[2,5,2]]:
@@ -2738,6 +2933,10 @@ Object.assign(GAME_COPY.en,{
   recycleReward:n=>`Piece sold for ${n} coins.`,relocationRefund:n=>`No room to relocate. Refunded ${n} coins.`,
   recycleTowerPoints:'Sell the selected piece for points',recyclePoints:n=>`Piece sold for ${n} points.`,
   relocationPoints:n=>`No room to relocate. +${n} points.`,
+  targetAuto:'Resume auto',salvageBalance:n=>`${n} run coins`,salvageReward:n=>`+${n} run coins`,
+  salvageTool:name=>`${name} ×1`,salvagePlot:'New build plot',structureHP:(n,max)=>`${n} / ${max} HP`,
+  lamppost:'Lamppost',pumpkins:'Pumpkin pile',graves:'Gravestones',crate:'Supply crate',altar:'Ritual altar',cabin:'Abandoned cabin',
+  structureBroken:(kind,type,value)=>`${text(kind)} destroyed · ${lootCopy({type,value})}`,
   shockCast:'Pumpkin Shock!',shockWait:'Pumpkin Shock is charged. Wait for enemies to enter.',
   newBattleMap:id=>`Battlefield: ${text('mapNames',id)}`,
   mapNames:id=>['Ghost Trail','Fogwood Path','Pumpkin Maze','Graveyard Bend','Twilight Switchback','Blood Moon Arcade',
@@ -2767,6 +2966,10 @@ Object.assign(GAME_COPY.zh,{
   recycleReward:n=>`已出售棋子，获得 ${n} 金币。`,relocationRefund:n=>`没有空位搬迁，已返还 ${n} 金币。`,
   recycleTowerPoints:'出售所选棋子换取分数',recyclePoints:n=>`已出售棋子，获得 ${n} 分。`,
   relocationPoints:n=>`没有空位搬迁，补偿 ${n} 分。`,
+  targetAuto:'恢复自动',salvageBalance:n=>`本局金币 ${n}`,salvageReward:n=>`+${n} 本局金币`,
+  salvageTool:name=>`${name} ×1`,salvagePlot:'新增建造格',structureHP:(n,max)=>`${n} / ${max} 生命`,
+  lamppost:'灯柱',pumpkins:'南瓜堆',graves:'墓碑堆',crate:'补给木箱',altar:'仪式祭坛',cabin:'废弃小屋',
+  structureBroken:(kind,type,value)=>`${text(kind)}已摧毁 · ${lootCopy({type,value})}`,
   shockCast:'南瓜冲击！',shockWait:'南瓜冲击已充满，等待怪物进场。',newBattleMap:id=>`战场：${text('mapNames',id)}`,
   mapNames:id=>['幽灵小径','雾林小道','南瓜迷宫','墓园弯道','暮色折径','血月回廊',
     '长灯堤道','空洞渡口','女巫隘道','午夜螺旋','地窖长坡','亡王迷宫'][id],

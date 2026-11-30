@@ -87,6 +87,30 @@ var BattleScenery=(function(){
     if(cross)p('box',stone,x,.45*s-.12,z,.66*s,.13*s,.16*s,0,.21,.09);
     else p('ball',stone,x,.53*s-.16,z,.22*s,.19*s,.076*s);
   }
+  function destructible(map,kind){
+    var [,stone,light]=themes[map.id],paint=painter(),p=paint.add;
+    p('fieldstone',0x656056,0,-.22,0,.46,.14,.44,0,.18);
+    if(kind==='lamppost')lamp(p,0,0,.91,light);
+    else if(kind==='pumpkins'){
+      pumpkin(p,-.16,-.19,.11,.46);pumpkin(p,.18,-.20,-.13,.57);pumpkin(p,.20,-.20,.19,.28);
+    }else if(kind==='graves'){
+      grave(p,-.18,.13,.62,0x697b7e,false);grave(p,.14,-.12,.93,0x77878d,true);
+    }else if(kind==='crate'){
+      p('plank',0x9b6845,0,.075,0,.69,.53,.64);
+      p('box',0x30353e,0,.07,.326,.65,.085,.025,0,0,.59);
+      p('box',light,0,.115,.34,.10,.10,.042,0,0,0,true);
+    }else if(kind==='altar'){
+      p('brick',0x7c728e,0,-.02,0,.52,.34,.54);
+      p('box',stone,0,.17,0,.62,.11,.61);
+      p('roof',light,0,.33,0,.24,.30,.24,0,Math.PI/4,0,true);
+    }else{
+      p('plank',0x8d6552,0,.13,0,.77,.72,.76);
+      p('roof',stone,0,.66,0,1.06,.52,1.06,0,Math.PI/4);
+      p('box',0x281d25,.16,.075,.387,.24,.48,.025);
+      p('box',light,-.22,.25,.387,.19,.19,.026,0,0,0,true);
+    }
+    return paint.finish();
+  }
   function bat(p,x,y,z,s){
     [-1,1].forEach(function(k){
       p('roof',0x100f1a,x+k*s*.38,y,z,s*.77,s*.46,.065,0,0,k*.35,true);
@@ -271,7 +295,8 @@ var BattleScenery=(function(){
       var z0=(noise(scatter+300+id*31)-.5)*(map.height+4);
       if(nearHouse(x0,z0))continue;
       if(samples.some(function(s){return Math.hypot(s.x-x0,s.z-z0)<.68;}))continue;
-      if(map.build.some(function(cell){var s=point(cell);return Math.hypot(s.x-x0,s.z-z0)<.48;}))continue;
+      if(map.build.some(function(cell){var s=point(cell);return Math.hypot(s.x-x0,s.z-z0)<.48;})||
+        map.structures.some(function(site){var s=point(site.cell);return Math.hypot(s.x-x0,s.z-z0)<.64;}))continue;
       scrub(p,x0,z0,scatter+id*31,stone,id===0);
     }
     for(var i=0;i<14;i++){
@@ -386,5 +411,5 @@ var BattleScenery=(function(){
     }
     return draw;
   }
-  return {build:build,dispose:dispose,home:home};
+  return {build:build,destructible:destructible,dispose:dispose,home:home};
 })();

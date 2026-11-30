@@ -210,9 +210,8 @@ var ShopVisuals=(function(){
     var i=Math.floor(t),a=poses[i%4],b=poses[(i+1)%4];
     return a+(b-a)*(t-i);
   }
-  function strike(rig,at,dx,dz){
+  function strike(rig,at){
     rig.userData.strikeAt=at;
-    rig.userData.aim=Math.atan2(dx,dz);
   }
   function pose(rig,tier,t,now,motion){
     var data=rig.userData,p=data.parts;
@@ -223,7 +222,6 @@ var ShopVisuals=(function(){
     var power=active?Math.sin(Math.PI*phase):0;
     var recoil=active&&phase<.42?Math.sin(Math.PI*phase/.42):0;
     var drift=motion?Math.sin(t*3.4):0,flutter=motion?Math.sin(t*12):0;
-    var yaw=power?(data.aim||0):0;
     rig.position.set(0,0,0);rig.rotation.set(0,0,0);rig.scale.setScalar(1);
     for(var key in p){
       p[key].position.copy(p[key].userData.rest);
@@ -233,56 +231,53 @@ var ShopVisuals=(function(){
     switch(tier){
     case 1:
       rig.scale.y=1+.035*drift;
-      p.flame.rotation.x=.19*flutter+.75*recoil;p.flame.rotation.y=yaw*power;
+      p.flame.rotation.x=.19*flutter+.75*recoil;
       p.flame.scale.set(1+.08*flutter,1+.15*flutter-.45*recoil+.43*power,1);
       break;
     case 2:
       rig.position.y=.044*drift*drift+.075*power;
-      rig.rotation.z=.10*drift-.12*recoil;rig.rotation.y=yaw*power;
+      rig.rotation.z=.10*drift-.12*recoil;
       rig.scale.set(1+.13*recoil,1-.19*recoil,1+.13*recoil);
       p.face.scale.set(1+.10*drift,1+.09*drift+.35*power,1);
       break;
     case 3:
-      rig.position.y=.08+.04*drift-.062*power;rig.rotation.y=yaw*power;
+      rig.position.y=.08+.04*drift-.062*power;
       rig.rotation.x=.18*power;
       var flap=keyframe(wingFrames,t*10)*(1-power)-.51*power;
       p.left.rotation.set(0,-.67*power,-flap);
       p.right.rotation.set(0,.67*power,flap);
       break;
     case 4:
-      rig.position.y=keyframe(floatFrames,t*6)+.048*drift*drift;rig.rotation.y=yaw*power;
+      rig.position.y=keyframe(floatFrames,t*6)+.048*drift*drift;
       rig.rotation.z=-.09*drift;rig.rotation.x=.48*power;
       rig.scale.y=1+.19*power;
       p.eyes.scale.y=t%3.1>2.95?.11:1;
       p.mouth.scale.set(1+.28*power,1+1.85*power,1);
       break;
     case 5:
-      rig.rotation.z=.12*drift;rig.rotation.y=yaw*power;rig.rotation.x=.71*power;
+      rig.rotation.z=.12*drift;rig.rotation.x=.71*power;
       p.cork.position.y+=.14*power;p.cork.rotation.z=.52*power;
       p.bubbles.position.y+=.034*flutter+.034*power;p.bubbles.scale.setScalar(1+.13*drift+.22*power);
       break;
     case 6:
-      rig.position.y=.048+.042*drift;rig.rotation.z=.09*drift;rig.rotation.y=yaw*power;
+      rig.position.y=.048+.042*drift;rig.rotation.z=.09*drift;
       p.handle.rotation.x=.45*drift-.55*power;
       p.wick.position.z+=.12*power;p.wick.scale.set(1+.05*flutter,1+.12*flutter,1+.75*power);
       break;
     case 7:
-      p.skull.rotation.z=.11*drift;p.skull.rotation.y=yaw*power;
+      p.skull.rotation.z=.11*drift;
       p.skull.position.z+=.28*power;
       p.jaw.rotation.x=.09+.08*flutter+.78*power;
       break;
     case 8:
-      rig.position.y=.09+.04*drift+.09*power;rig.rotation.y=yaw*power;
+      rig.position.y=.09+.04*drift+.09*power;
       p.face.scale.y=1+.13*drift+.28*power;
-      p.crown.position.y+=.05*drift+.28*power;p.crown.rotation.y=t*1.9;
+      p.crown.position.y+=.05*drift+.28*power;p.crown.rotation.z=.14*drift-.2*power;
       p.crown.scale.setScalar(1+.06*drift+.70*power);
       break;
     }
     var lunge=tier===3?.25:tier===4?.17:tier===2?.14:tier===6?.06:0;
-    if(lunge&&power){
-      rig.position.x=Math.sin(yaw)*power*lunge;
-      rig.position.z=Math.cos(yaw)*power*lunge;
-    }
+    rig.position.z=power*lunge;
   }
   function setDressing(scene,map){
     var stone=new Batch(),rust=new Batch(),glow=new Batch(),cross=new THREE.Shape();

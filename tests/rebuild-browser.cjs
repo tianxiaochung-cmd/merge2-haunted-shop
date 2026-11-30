@@ -160,6 +160,118 @@ async function mergePair(p){
       }
       await p.locator(canvasSelector).waitFor();
     }
+    async function buildingTargets(viewport,mobile){
+      const p=await open(viewport,{...legacy,board:[],coins:211,raidWave:4},mobile);
+      await endless(p);
+      const position=await p.evaluate(()=>{
+        resetRaid(Infinity);
+        const cell=battleMap.high.find(cell=>structures.every(s=>{
+          const v=plotPos(cell);return TD.inRange(v.x,v.z,s,TD.attackRange(8,battleMap,cell));
+        }));
+        const r=rowOf(cell),c=colOf(cell);placeItemMesh(r,c,8,false);
+        const tower=board[r][c];
+        // Track a moving enemy while the tower is still on cooldown.
+        startRaidWave();spawnRaidBatch({cadence:1});
+        const boss=raidImps.find(e=>e.kind==='boss'),{x,z}=tower.mesh.position;
+        boss.spawnsAt=battleTime;boss.x=x+1;boss.z=z;boss.progress=5;
+        tower.nextShot=Infinity;fireTowers();tickIdle(.1);
+        assertQA(tower.mesh.userData.heading.rotation.y===Math.PI/2);
+        boss.x=x;boss.z=z-1;fireTowers();tickIdle(.1);
+        assertQA(tower.mesh.userData.heading.rotation.y===Math.PI);
+        boss.x=x+6;fireTowers();tickIdle(.1);
+        assertQA(Math.abs(tower.mesh.userData.heading.rotation.y)<.0001);
+        assertQA(structures.every(s=>s.hp===s.maxHp)&&raid.defeated===0);
+        resetRaid(Infinity);return {r,c};
+        function assertQA(result){if(!result)throw Error('Unexpected automatic tower orientation or building damage');}
+      });
+      assert.equal(await p.locator('.build-target:visible').count(),0);
+      const point=await boardPoint(p,position.r,position.c,true);
+      const selectTower=async()=>mobile?p.touchscreen.tap(point.x,point.y):p.mouse.click(point.x,point.y);
+      await selectTower();
+      const pumpkins=p.getByRole('button',{name:/Pumpkin pile.*42.*20 run coins/});
+      const graves=p.getByRole('button',{name:/Gravestones.*64.*Hammer/});
+      const cabin=p.getByRole('button',{name:/Abandoned cabin.*110.*New build plot/});
+      const press=async button=>mobile?button.tap():button.click();
+      const checkHitTargets=async()=>{
+        await cabin.waitFor();
+        assert.ok(await p.evaluate(()=>[...document.querySelectorAll('.build-target:not([hidden])')].every(button=>{
+          const {x,y,width,height}=button.getBoundingClientRect();
+          return width>=44&&height>=44&&button.contains(document.elementFromPoint(x+width/2,y+height/2));
+        })));
+      };
+      await checkHitTargets();
+      const area=p.locator('#canvas-wrapper');
+      const before=await area.screenshot({path:path.join(output,`targets-${mobile?'mobile':'desktop'}.png`)});
+      assert.ok(palette(before)>110,'battlefield failed to render with target controls');
+      await press(pumpkins);
+      await p.waitForFunction(()=>selectedTower()?.mesh.userData.manualMark?.visible===true);
+      assert.equal(await pumpkins.getAttribute('aria-pressed'),'true');
+      const resume=p.getByRole('button',{name:'Resume auto'});
+      if(mobile)await resume.tap();else {await resume.focus();await p.keyboard.press('Enter');}
+      assert.equal(await pumpkins.getAttribute('aria-pressed'),'false');
+      await p.evaluate(()=>{
+        raidWave=4;startRaidWave();spawnRaidBatch({cadence:1});raid.nextBatch=Infinity;
+        raidImps.forEach(e=>{e.arrivesAt=e.spawnsAt=Infinity;});
+        raidHud.hidden=false;updateRaidHud();
+      });
+      await selectTower();
+      await checkHitTargets();
+      assert.ok(await p.locator('#boss-hud').isVisible());
+      if(mobile)await p.screenshot({path:path.join(output,'targets-mobile-boss.png')});
+      await press(pumpkins);
+      const damage=await p.evaluate(()=>{
+        // Real Boss movement and firing loop; force the wave number but not the damage.
+        const boss=raidImps.find(e=>e.kind==='boss'),tower=selectedTower(),site=tower.manualTarget;
+        const index=battleMap.path.findIndex(c=>{const v=plotPos(c);return canAimAt(tower,v);});
+        boss.arrivesAt=boss.spawnsAt=battleTime;boss.progress=index;
+        raid.nextBatch=Infinity;moveEnemies(0,1);
+        const hp=boss.hp,progress=boss.progress,wave=battleWave,coinsBefore=coins;
+        tower.nextShot=0;tickRaid(.1);
+        const first=site.hp;const kept=tower.manualTarget===site;
+        tower.nextShot=0;tickRaid(.1);
+        const noCredit=raid.defeated===0&&raid.earned===0&&battleWave===wave&&coins===coinsBefore;
+        return {first,kept,zero:site.hp===0,auto:!tower.manualTarget,gold:salvage.coins,noCredit,
+          boss:boss.hp===hp&&boss.progress>progress&&!bossHud.hidden};
+      });
+      assert.deepEqual(damage,{first:2,kept:true,zero:true,auto:true,gold:20,noCredit:true,boss:true});
+      await press(graves);
+      await p.evaluate(()=>{for(let i=0;i<2;i++){selectedTower().nextShot=0;fireTowers();}});
+      assert.deepEqual(await p.evaluate(()=>[toolStock('hammer'),shopState.inventory.hammer]),[1,0]);
+      if(!mobile){
+        await press(cabin);
+        await p.evaluate(()=>{selectedTower().nextShot=0;fireTowers();selectedTower().nextShot=Infinity;saveGame();});
+        await p.reload();
+        await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
+        await endless(p);
+        assert.deepEqual(await p.evaluate(({r,c})=>[structures[0].hp,structures[1].hp,
+          structures[2].hp,board[r][c].manualTarget?.kind,salvage.coins,toolStock('hammer')],position),[0,0,70,'cabin',20,1]);
+        const plot=await p.evaluate(({r,c})=>{
+          const tower=board[r][c],site=tower.manualTarget;resetRaid(Infinity);
+          for(let i=0;i<2;i++){tower.nextShot=0;fireTowers();}
+          return {r:rowOf(site.cell),c:colOf(site.cell),open:buildable(site.cell)&&freePlots().includes(site.cell)};
+        },position);
+        assert.equal(plot.open,true);
+        const empty=await boardPoint(p,plot.r,plot.c,false);
+        const hit=await p.evaluate(({x,y})=>document.elementFromPoint(x,y)?.outerHTML.slice(0,140),empty);
+        assert.match(hit,/^<canvas/,JSON.stringify({plot,empty,hit}));
+        await p.mouse.click(empty.x,empty.y);
+        assert.ok(await p.evaluate(({r,c})=>!!board[r][c],plot),JSON.stringify({plot,empty,hit}));
+        await p.locator('#btn-buy-item').click();
+        assert.deepEqual(await p.evaluate(()=>[salvage.coins,coins]),[10,211]);
+        const hammer=p.locator('[data-tool="hammer"]');await hammer.click();
+        const newTower=await boardPoint(p,plot.r,plot.c,true);await p.mouse.click(newTower.x,newTower.y);
+        assert.deepEqual(await p.evaluate(()=>[toolStock('hammer'),shopState.inventory.hammer]),[0,0]);
+        await p.evaluate(()=>startEndless(true));
+        assert.ok(await p.evaluate(()=>structures.every(s=>s.hp===s.maxHp)&&salvage.coins===0&&toolStock('hammer')===0));
+      }else{
+        await p.locator('#language-switch').click();
+        assert.equal(await p.getByRole('button',{name:/废弃小屋.*新增建造格/}).count(),1);
+        assert.ok(await p.evaluate(()=>text('structureBroken','pumpkins','coins',20)==='南瓜堆已摧毁 · +20 本局金币'));
+        await p.screenshot({path:path.join(output,'targets-mobile-zh-boss.png')});
+      }
+      await p.context().close();
+      console.log(`Tower targeting ${mobile?'touch':'desktop'}: preview, manual lock, auto aim, Boss isolation and run loot`);
+    }
     async function sharedArtwork(viewport,mobile){
       const p=await open(viewport,{...legacy,coins:1500,owned:['neon','retro','pumpkin','pointed','bat','hat','crown','jack']},mobile);
       const device=mobile?'mobile':'desktop';
@@ -430,6 +542,8 @@ async function mergePair(p){
     await boss.context().close();
     await towerMotion({width:1440,height:900});
     await towerMotion({width:390,height:844},true);
+    await buildingTargets({width:1440,height:900},false);
+    await buildingTargets({width:320,height:568},true);
     await sharedArtwork({width:1440,height:900},false);
     await sharedArtwork({width:390,height:844},true);
     const entryPhone=await open({width:320,height:568},legacy,true);
@@ -728,7 +842,7 @@ async function mergePair(p){
         const entries=new Set();
         for(let id=0;id<12;id++){
           const proof=await p.evaluate(id=>{
-            const map=TD.maps[id];battleMap=map;resetBoard();enterBoard();
+            const map=TD.maps[id];battleMap=map;resetBoard();loadStructures();enterBoard();
             const trail=scenery.getObjectByName('Battle path');
             const pads=tileMeshes.filter(tile=>tile.userData.pad);
             const terrain=!!scenery.getObjectByName('Terrain island')&&!scene.getObjectByName('Shop floor');

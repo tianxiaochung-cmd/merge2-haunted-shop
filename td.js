@@ -14,6 +14,12 @@ var HauntedDefense = (function(){
     [14,'......../......../...#..../......../......../..#...../#......#','00 50 51 11 15 55 57 37'],
     [13,'#.......#/........./........./...###.../...###.../........./#.......#','10 17 57 51 31 32 22 26 36']
   ];
+  // Three authored sites per map: salvage, supply, then the unlockable plot.
+  var sites=['15 04 30','13 24 02','13 10 32','02 16 24','23 09 19','25 20 34',
+    '08 01 23','15 11 26','33 06 22','24 17 44','32 06 36','38 21 05'];
+  var supplies=[
+    {kind:'graves',tool:'hammer'},{kind:'crate',tool:'shuffle'},{kind:'altar',tool:'rainbow'}
+  ];
   function row(cell,map){return Math.floor(cell/map.width);}
   function col(cell,map){return cell%map.width;}
   function index(r,c,map){return r*map.width+c;}
@@ -62,8 +68,16 @@ var HauntedDefense = (function(){
     var decor=[...build].reverse().find(function(cell){return !high.includes(cell);});
     var locks=[...build].reverse().filter(function(cell){return !high.includes(cell);}).slice(0,Math.min(6,count-10));
     var cells=path.concat(build).sort(function(a,b){return a-b;});
+    var rank=Math.floor(id/3),pumpkins=id%2===0,supply=supplies[id%3];
+    var structures=sites[id].split(' ').map(function(token,i){
+      var cell=index(Number(token[0]),Number(token[1]),map);
+      if(i===0)return {cell:cell,kind:pumpkins?'pumpkins':'lamppost',hp:(pumpkins?42:30)+5*rank,
+        reward:{type:'coins',value:pumpkins?20:10}};
+      if(i===1)return {cell:cell,kind:supply.kind,hp:64+8*rank,reward:{type:'tool',value:supply.tool}};
+      return {cell:cell,kind:'cabin',hp:110+20*rank,reward:{type:'plot'}};
+    });
     return Object.assign(map,{path:path,pathIndex:pathIndex,build:build,buildSet:new Set(build),cells:cells,
-      high:high,slow:slow,decor:decor,locks:locks});
+      high:high,slow:slow,decor:decor,locks:locks,structures:structures});
   });
   var routeScores=maps.map(function(map){return routeScore(map.path);});
   var weights=[[55,33,12],[40,30,15,10,5],[32,24,16,12,8,5,3],[25,22,16,13,10,7,5,2]];
@@ -131,6 +145,15 @@ var HauntedDefense = (function(){
   }
   function craftOffering(recipe,random){return random()<recipe.chance;}
   function attackRange(tier,map,cell){return towers[tier].range+(map.high.includes(cell)?.5:0);}
+  function inRange(x,z,target,range){return (target.x-x)**2+(target.z-z)**2<=range**2;}
+  function towerTarget(enemies,manual,x,z,range){
+    if(manual?.hp>0)return inRange(x,z,manual,range)?manual:null;
+    var target=null;
+    for(var enemy of enemies){
+      if(enemy.hp>0&&(!target||enemy.progress>target.progress)&&inRange(x,z,enemy,range))target=enemy;
+    }
+    return target;
+  }
   function fear(hp,progress,end){
     if(hp<2)return 'trembling';
     if(hp<4||progress>=end-3)return 'scared';
@@ -182,5 +205,5 @@ var HauntedDefense = (function(){
   return {maps:maps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
     enemy:enemy,wavePlan:wavePlan,waveSettlement:waveSettlement,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
-    attackRange:attackRange,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
+    attackRange:attackRange,inRange:inRange,towerTarget:towerTarget,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();
