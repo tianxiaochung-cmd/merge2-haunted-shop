@@ -109,7 +109,33 @@ var HauntedDefense = (function(){
     {range:2,damage:25,rate:.4,type:'blast',radius:1.65,color:0xea9bcb},
     {range:4,damage:40,rate:.8,type:'gold',color:0xffdf66}
   ];
-  var enemies={imp:[26,1.1,5,1],heavy:[72,.6,10,1],flying:[36,1.5,8,1],elite:[144,.8,20,2],boss:[800,.5,200,5]};
+  var enemies={imp:[26,1.1,5,1],heavy:[72,.6,10,1],flying:[36,1.5,8,1],elite:[144,.8,20,2],boss:[800,.5,200,5],
+    cat:[23,1.43,6,1],raven:[28,1.58,7,1],skeleton:[33,1.02,6,1],zombie:[68,.63,10,1],
+    scarecrow:[45,.82,7,1],specter:[39,1.34,8,1],vampire:[46,1.19,9,1]};
+  var residents=[['cat',20,5],['raven',22,6],['skeleton',28,8],['zombie',40,15],
+    ['scarecrow',34,11],['specter',25,7],['vampire',36,12]];
+  function residentPlan(map){
+    return [0,3].map(function(offset){
+      var [kind,hp,coins]=residents[(map.id+offset)%residents.length];
+      return {kind:kind,hp:hp,coins:coins};
+    });
+  }
+  function residentRoutes(map){
+    var nodes=new Map(),key=(r,c)=>r+','+c;
+    var start=map.path[0],end=map.path.at(-1);
+    var entryR=2*row(start,map)-row(map.path[1],map),entryC=2*col(start,map)-col(map.path[1],map);
+    for(var r=-1;r<=map.height;r++)for(var c=-1;c<=map.width;c++){
+      var cell=index(r,c,map),inside=r>=0&&r<map.height&&c>=0&&c<map.width;
+      if(r===entryR&&c===entryC||inside&&(cell===start||cell===end||map.buildSet.has(cell)||
+        map.structures.some(s=>s.cell===cell)))continue;
+      nodes.set(key(r,c),{r:r,c:c,neighbors:[]});
+    }
+    for(var node of nodes.values())node.neighbors=[[0,1],[0,-1],[1,0],[-1,0]]
+      .map(([dr,dc])=>nodes.get(key(node.r+dr,node.c+dc))).filter(Boolean);
+    var connected=new Set([nodes.get(key(-1,-1))]);
+    for(var point of connected)for(var next of point.neighbors)connected.add(next);
+    return Array.from(connected);
+  }
   var rankHealth=[0,5,12,22];
   function enemy(kind,wave,rank=1){
     var [hp,speed,coins,damage]=enemies[kind];
@@ -124,6 +150,12 @@ var HauntedDefense = (function(){
     var count=Math.min(7,wave+4)+Math.floor((wave-1)/3)+rank-1,kinds=[];
     for(var i=0;i<count;i++){
       kinds.push(wave>=3&&i%5===3?'heavy':wave>=2&&i%4===1?'flying':'imp');
+    }
+    if(wave>=2){kinds[2]='cat';kinds[5]='raven';}
+    if(wave>=3){kinds[4]='skeleton';kinds[6]='zombie';}
+    if(wave>=4){
+      var cast=['scarecrow','specter','vampire'],offset=(wave+rank)%cast.length;
+      kinds[2]=cast[offset];kinds[4]=cast[(offset+1)%3];
     }
     if(wave%5===0)kinds.unshift('boss');
     else if(wave>=9)kinds.push('elite');
@@ -204,6 +236,7 @@ var HauntedDefense = (function(){
   }
   return {maps:maps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
-    enemy:enemy,wavePlan:wavePlan,waveSettlement:waveSettlement,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
+    enemy:enemy,wavePlan:wavePlan,residentPlan:residentPlan,residentRoutes:residentRoutes,
+    waveSettlement:waveSettlement,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
     attackRange:attackRange,inRange:inRange,towerTarget:towerTarget,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();

@@ -9,11 +9,13 @@
 | `kenney-particles/` | [Kenney Particle Pack](https://kenney.nl/assets/particle-pack)，Kenney Vleugels；滤镜模板贡献者见包内 `LICENSE.txt` | CC0 1.0 | `spark_04.png` 合成、交单、击退和棋盘余烬；`star_04.png` 合成及贵宾服务；`flare_01.png` 夜袭警报 |
 | `kenney-audio/rpg/` | [Kenney RPG Audio](https://kenney.nl/assets/rpg-audio)，Kenney Vleugels；包内 `license.txt` | CC0 1.0 | `handleCoins.ogg` 金币，`metalClick.ogg` 交单，`creak2.ogg` 夜袭警报，`metalLatch.ogg` 攻击 |
 | `kenney-audio/ui-sfx/` | [Kenney 音频素材目录](https://kenney.nl/assets/category:Audio)，Kenney Vleugels | CC0 1.0 | `click1.wav` 界面点击，`switch8.wav` 合成 |
-| `kenney-graveyard/` | [Graveyard Kit 5.0（Kenney 发布于 OpenGameArt）](https://opengameart.org/content/graveyard-kit)，Kenney Vleugels | CC0 1.0，见包内 `License.txt` | `pine-crooked.glb`、`pine-fall-crooked.glb`、`Textures/colormap.png`，用于首页和户外战场；`node vendor/tools/build-trees.cjs` 可重新生成本地 `trees.js` |
+| `kenney-graveyard/` | [Graveyard Kit 5.0（Kenney 发布于 OpenGameArt）](https://opengameart.org/content/graveyard-kit)，Kenney Vleugels | CC0 1.0，见包内 `License.txt` | 三种松树、雕脸南瓜、灯柱、小墓屋、骷髅、僵尸、吸血鬼与幽灵模型及原始调色图；幽灵模型用于店主和场景幽灵；运行 `node vendor/tools/build-trees.cjs` 重建本地 `trees.js` |
+| `pixor/scarecrow-selout-48.png` | [Scarecrow](https://pixor.art/library/seasonal/scarecrow/)，Frakassets | CC0 1.0 | 稻草人居民与敌人共用南向摆动帧 |
+| `tbbk/pixel-raven.png` | [Pixel Raven](https://opengameart.org/content/pixel-raven)，tbbk | CC0 1.0 | 乌鸦居民与敌人共用飞行动画；调整成夜景蓝灰调色 |
 | `polyhaven/black_painted_planks/` | [Black Painted Planks](https://polyhaven.com/a/black_painted_planks)，Dimitrios Savva | CC0 1.0 | 木地板：`diff`、`nor_gl`、`rough` |
 | `polyhaven/broken_brick_wall/` | [Broken Brick Wall](https://polyhaven.com/a/broken_brick_wall)，Amal Kumar | CC0 1.0 | 砖墙：`diff`、`nor_gl`、`rough` |
 | `polyhaven/moonlit_golf/moonlit_golf_2k.hdr` | [Moonlit Golf](https://polyhaven.com/a/moonlit_golf)，Greg Zaal | CC0 1.0 | Three.js HDR 环境光和反射 |
-| `spooky-bits/Spooky-Bits-16x16/` | [Spooky Bits](https://leckie1989.itch.io/spooky-bits-free-16x16-halloween-pixel-pack)，Leckie Pixel Studio（leckie1989） | CC0 1.0，见 `LICENCE.txt` | 八阶物品与动作的设计参考；旧版 2D 图对应见下表 |
+| `spooky-bits/Spooky-Bits-16x16/` | [Spooky Bits](https://leckie1989.itch.io/spooky-bits-free-16x16-halloween-pixel-pack)，Leckie Pixel Studio（leckie1989） | CC0 1.0，见 `LICENCE.txt` | 八阶物品与动作的设计参考；`singles/1x/creatures/black_cat.png` 用于变异猫居民与敌人；旧版 2D 图对应见下表 |
 | `garebear/halloween-pack/` | [Halloween Asset & Audio SFX Pack (FREE)](https://garebearproductionz.itch.io/halloween-asset-audio-sfx-pack-free)，GareBearProductionz 发布，包内署名 TizWildin Entertainment | 包内 `LICENSE.txt` 的自定义许可：可商用、修改及随成品发行，不得作为独立素材包、素材库或训练数据集再分发，也不得冒称原创 | 原顾客帧只保留在历史素材中；`sprites/1x/bat_0..1.png` 的改色版用于部分夜袭敌人 |
 | `garebear/halloween-pack/audio/music/haunted_hollow_full_song.ogg` | 同一 itch.io 页面单独提供的《Haunted Hollow》完整版，TizWildin Entertainment / GareBearProductionz | 同页发布的素材使用条款；不是 CC0，不单独再分发 | 本地循环背景音乐 |
 | `willosuna/LICENSE.txt` | [Pixel Halloween Pack Lite](https://willosuna.itch.io/pixel-halloween-pack-lite)，Willosuna | 包内 `LICENSE.txt` 的自定义许可：个人及商用项目免版税，可修改；不得将图像本身作为素材包、素材库或合集再分发 | 本版未引用，只保留许可记录 |

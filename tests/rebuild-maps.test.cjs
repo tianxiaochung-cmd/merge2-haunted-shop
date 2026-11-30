@@ -10,6 +10,47 @@ function load(name,symbol){
 }
 const TD=load('td.js','HauntedDefense');
 
+test('new enemy families rotate through existing wave slots without changing Boss or elite timing',()=>{
+  const seen=new Set();
+  for(let rank=1;rank<=4;rank++){
+    for(let wave=1;wave<=10;wave++){
+      const kinds=TD.wavePlan(wave,rank).flat();
+      kinds.forEach(kind=>{
+        seen.add(kind);
+        const stats=TD.enemy(kind,wave,rank);
+        assert.ok(stats.hp>0&&stats.speed>0&&stats.coins>0&&stats.damage>0);
+      });
+      assert.equal(kinds.length,Math.min(7,wave+4)+Math.floor((wave-1)/3)+rank-1+
+        Number(wave%5===0||wave>=9));
+      assert.equal(kinds.includes('boss'),wave%5===0);
+      assert.equal(kinds.includes('elite'),wave>=9&&wave%5!==0);
+    }
+  }
+  for(const kind of ['cat','raven','skeleton','zombie','scarecrow','specter','vampire'])assert.ok(seen.has(kind),kind);
+});
+
+test('resident routes cover both edges and open interior without blocking plots or houses',()=>{
+  const seen=new Set();
+  for(const map of TD.maps){
+    const nodes=TD.residentRoutes(map);
+    assert.ok(nodes.length>=map.path.length*1.5);
+    assert.ok(nodes.some(n=>n.c===-1)&&nodes.some(n=>n.c===map.width));
+    assert.ok(nodes.some(n=>n.r===-1)&&nodes.some(n=>n.r===map.height));
+    assert.ok(nodes.some(n=>n.r>0&&n.r<map.height-1&&n.c>0&&n.c<map.width-1));
+    for(const n of nodes){
+      if(n.r>=0&&n.r<map.height&&n.c>=0&&n.c<map.width){
+        const cell=TD.index(n.r,n.c,map);
+        assert.ok(!map.buildSet.has(cell)&&!map.structures.some(s=>s.cell===cell));
+      }
+      assert.ok(n.neighbors.length>0);
+    }
+    for(const spec of TD.residentPlan(map)){
+      seen.add(spec.kind);assert.ok(spec.hp>=20&&spec.hp<=40&&spec.coins>=5&&spec.coins<=15);
+    }
+  }
+  assert.equal(seen.size,7);
+});
+
 test('towers track the leading in-range enemy unless manually assigned',()=>{
   const first={x:1,z:0,progress:4,hp:10},last={x:0,z:1,progress:7,hp:10};
   const far={x:3,z:0,progress:12,hp:10},structure={x:1.5,z:0,hp:30};

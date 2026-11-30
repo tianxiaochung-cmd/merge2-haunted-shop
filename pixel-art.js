@@ -76,27 +76,43 @@ var PixelArt=(function(){
       for(var i=0;i<row.length;i++)if(ink[row[i]])fill(c,ink[row[i]],x+i*scale,y+j*scale,scale,scale);
     });
   }
-  function keeper(fear){
+  function keeper(fear,image){
     return raster('keeper-'+fear,48,function(c){
-      mask(c,[
-        '........oooooo..........','......oo111111oo........','.....o1111111111o.......',
-        '....o111111111112o......','...o11111111111122o.....','...o111111111111222o....',
-        '..o1111111111111222o....','..o1111111111111222o....','..o1111111111111222o....',
-        '..o1111111111111222o....','..o1111111111112222o....','..o1111111111122222o....',
-        '.o21111111112222222o....','.o221111112222222222o...','.o2221222222222222222o..',
-        '..o222222222222222222o..','...oo222oo22222ooo222o..','.....ooo..ooooo...ooo...'
-      ],{o:'#29253b',1:'#efead7',2:fear==='trembling'?'#b79cb1':'#99acb5'},2,6,2);
-      fill(c,'#fff8e1',15,12,10,2);fill(c,'#fff8e1',13,14,3,2);
+      c.drawImage(image,0,0);
+      fill(c,'#e8e7e1',14,17,20,10);
+      fill(c,'#ced5d4',30,19,4,8);
       var startled=fear==='scared'||fear==='trembling',mouth='#29253b';
-      fill(c,mouth,14,startled?21:22,4,startled?7:5);
-      fill(c,mouth,28,startled?21:22,4,startled?7:5);
-      fill(c,'#f4efdf',15,22,1,2);fill(c,'#f4efdf',29,22,1,2);
-      fill(c,'#d99b9d',10,28,4,2);fill(c,'#d99b9d',32,28,4,2);
-      if(startled){fill(c,mouth,21,29,6,6);fill(c,'#c98488',22,33,4,1);}
-      else if(fear==='nervous'){fill(c,mouth,22,29,5,2);fill(c,mouth,21,31,2,2);}
-      else{fill(c,mouth,21,29,2,2);fill(c,mouth,23,31,4,2);fill(c,mouth,27,29,2,2);}
-      if(fear!=='calm'){fill(c,'#629fb0',35,19,2,5);fill(c,'#9ee1d7',35,20,1,2);}
-      if(fear==='trembling')fill(c,'#629fb0',9,24,2,4);
+      fill(c,mouth,17,startled?18:20,4,startled?6:4);
+      fill(c,mouth,27,startled?18:20,4,startled?6:4);
+      fill(c,'#fff4dc',18,20,1,2);fill(c,'#fff4dc',28,20,1,2);
+      if(startled){fill(c,mouth,22,24,5,4);fill(c,'#c98488',23,26,3,1);}
+      else if(fear==='nervous')fill(c,mouth,22,25,5,2);
+      else{fill(c,mouth,22,24,1,2);fill(c,mouth,23,26,3,1);fill(c,mouth,26,24,1,2);}
+      if(fear!=='calm'){fill(c,'#629fb0',32,16,2,5);fill(c,'#9ee1d7',32,17,1,2);}
+      if(fear==='trembling')fill(c,'#629fb0',14,22,2,4);
+    });
+  }
+  function castSheet(kind,image){
+    var frames=kind==='raven'?[1,2,3,4,5,6]:kind==='scarecrow'?[0,2,4,6]:[0,1,2,1];
+    return frames.map(function(frame){
+      return source(raster(kind+'-cast-'+frame,48,function(c){
+        c.imageSmoothingEnabled=false;
+        if(kind==='scarecrow')c.drawImage(image,frame*48,0,48,48,0,0,48,48);
+        if(kind==='cat'){
+          c.drawImage(image,0,0,16,16,4,6-frame,40,40);
+          fill(c,'#9de47f',22,22-frame,2,2);
+        }
+        if(kind==='raven'){
+          c.drawImage(image,frame%3*32+4,Math.floor(frame/3)*32+7,24,16,2,9,44,29);
+          var pixels=c.getImageData(0,0,48,48);
+          for(var i=0;i<pixels.data.length;i+=4){
+            if(!pixels.data[i+3])continue;
+            var shade=pixels.data[i];
+            pixels.data[i]=shade+40;pixels.data[i+1]=shade+48;pixels.data[i+2]=shade+68;
+          }
+          c.putImageData(pixels,0,0);
+        }
+      }));
     });
   }
   function imp(frame){
@@ -173,7 +189,7 @@ var PixelArt=(function(){
     material:material,texture:texture,
     moon:moon,moonSource:function(){return source(moon());},
     customer:function(frame){return source(customer(frame));},
-    keeper:function(fear){return source(keeper(fear));},
+    keeper:function(fear,image){return source(keeper(fear,image));},castSheet:castSheet,
     imp:function(frame){return source(imp(frame));},
     icon:function(name){return source(symbol(name,({bolt:'#f5a78e',hat:'#b588df',hammer:'#caa7df',
       shuffle:'#d0a5ef',time:'#91dec8',moves:'#e8bd85'})[name]||'#ffd57a'));},

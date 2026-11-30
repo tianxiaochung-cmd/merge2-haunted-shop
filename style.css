@@ -245,7 +245,13 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 
 /* ── imps ─────────────────────────────────────────────────── */
 #imp-container{position:absolute;inset:0;pointer-events:none;z-index:5;}
-#build-targets{position:absolute;inset:0;z-index:7;pointer-events:none;}
+#resident-actors{position:absolute;inset:0;pointer-events:none;z-index:4;}
+.resident{position:absolute;top:0;left:0;width:34px;height:34px;}
+.resident .sprite{width:100%;height:100%;object-fit:contain;filter:drop-shadow(1px 2px 0 #22212c);}
+.resident::before{content:"";position:absolute;inset:auto 6px 3px;height:6px;border-radius:50%;background:#18132370;z-index:-1;}
+.resident-in-range::before{background:#5fb9a844;outline:1px solid #a0dac4;}
+.resident-target{border-color:#85bea9;}
+#build-targets{position:absolute;inset:0;z-index:8;pointer-events:none;}
 .build-target{
   position:absolute;top:0;left:0;pointer-events:auto;display:grid;align-content:center;gap:1px;
   height:46px;width:88px;padding:3px 5px;border:1px solid #acd4bf;
@@ -277,6 +283,8 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
   width:34px;height:34px;animation:imp-walk .42s steps(2) infinite;
   filter:drop-shadow(1px 2px 0 #231324);
 }
+.imp[class*=" cast-"] .sprite{animation:none;}
+.imp:is(.cast-raven,.cast-specter) .sprite{filter:drop-shadow(1px 2px 1px #14202f);}
 .imp-hp,#hero-health,#hero-energy{
   appearance:none;height:5px;width:30px;border:1px solid #d97782;border-radius:3px;overflow:hidden;
   background:#281823;--bar:#ef6974;
@@ -320,7 +328,7 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 #hero-health,#hero-energy{width:42px;border-color:#522f49;}
 #hero-energy{height:4px;--bar:#ffca64;}
 #hero-health-text{font-size:11px;font-weight:800;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;}
-.hero-body{width:37px;height:31px;filter:drop-shadow(1px 2px 0 #241d2d);}
+.hero-body{width:39px;height:35px;object-fit:contain;filter:drop-shadow(1px 2px 0 #241d2d);}
 #shopkeeper[data-fear="scared"] .hero-body{animation:keeper-shiver .54s ease-in-out infinite;}
 #shopkeeper[data-fear="trembling"] .hero-body{animation:keeper-shiver .2s linear infinite;}
 @keyframes keeper-shiver{25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
@@ -924,6 +932,7 @@ div[role="dialog"] h2{font-family:Kenney Future,system-ui,sans-serif;color:#ffdd
 }
 @media (pointer:coarse) and (orientation:portrait) and (max-width:767px){
   #canvas-wrapper:has(#rotate-hint:not([hidden])) #target-controls{bottom:51px;}
+  #canvas-wrapper:has(.build-target:not([hidden])) #rotate-hint{visibility:hidden;}
   #rotate-hint{
     position:absolute;z-index:9;bottom:4px;left:6px;display:flex;align-items:center;gap:2px;
     max-width:calc(100% - 154px);padding-left:6px;color:#fff1d9;font-size:10px;

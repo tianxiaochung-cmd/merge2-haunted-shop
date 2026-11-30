@@ -160,6 +160,80 @@ async function mergePair(p){
       }
       await p.locator(canvasSelector).waitFor();
     }
+    async function residentTargets(viewport,mobile){
+      const p=await open(viewport,{...legacy,board:[],coins:211},mobile);
+      await endless(p);
+      const spot=await p.evaluate(()=>{
+        resetRaid(Infinity);
+        const npc=residents[0];
+        const plot=freePlots().find(cell=>{
+          const {x,z}=plotPos(cell);return Math.hypot(npc.x-x,npc.z-z)<3;
+        });
+        const r=rowOf(plot),c=colOf(plot);placeItemMesh(r,c,6,false);
+        fireTowers();
+        if(npc.hp!==npc.maxHp||board[r][c].nextShot!==undefined)throw Error('Automatic tower targeted a resident');
+        return {r,c};
+      });
+      const v=await boardPoint(p,spot.r,spot.c,true);
+      if(mobile)await p.touchscreen.tap(v.x,v.y);else await p.mouse.click(v.x,v.y);
+      const cat=p.getByRole('button',{name:/Mutant cat \(resident\).*5 run coins/});
+      await cat.waitFor();
+      await p.screenshot({path:path.join(output,`residents-${mobile?'mobile':'desktop'}.png`)});
+      const center=await p.evaluate(()=>{
+        const npc=residents[0],{x,y,width,height}=npc.button.getBoundingClientRect();
+        const at={x:x+width/2,y:y+height/2};
+        if(!npc.button.contains(document.elementFromPoint(at.x,at.y)))throw Error('Resident target is occluded');
+        return at;
+      });
+      if(mobile)await p.touchscreen.tap(center.x,center.y);else await p.mouse.click(center.x,center.y);
+      await p.waitForFunction(()=>residents[0].hp===5);
+      const data=await p.evaluate(()=>{
+        const npc=residents[0],tower=selectedTower(),sameArt=actorFrames.cat.some(im=>im.src===npc.el.firstElementChild.src);
+        const running=npc.fleeUntil>battleTime&&tower.manualTarget===npc,before=[npc.x,npc.z];
+        tickResidents(.18,false);
+        const distance=Math.hypot(npc.x-before[0],npc.z-before[1]);
+        const wallet=coins,wave=battleWave;
+        tower.nextShot=0;fireTowers();
+        const defeated=npc.hp===0&&npc.el.hidden&&!tower.manualTarget,loot=salvage.coins;
+        const intact=coins===wallet&&battleWave===wave&&!raid;
+        battleTime=npc.respawnAt-.1;tickResidents(0,false);
+        const waiting=!npc.hp;
+        battleTime+=.11;tickResidents(0,false);
+        const timed=npc.hp===npc.maxHp&&!npc.el.hidden;
+        damageResident(npc,npc.hp,tower.mesh.position.x,tower.mesh.position.z);
+        startRaidWave();
+        const next=npc.hp===npc.maxHp&&!npc.el.hidden&&raid.defeated===0&&raid.earned===0;
+        return {running,defeated,loot,intact,waiting,timed,next,sameArt,distance};
+      });
+      const {distance,...proof}=data;
+      assert.deepEqual(proof,{running:true,defeated:true,loot:5,intact:true,waiting:true,timed:true,next:true,sameArt:true});
+      assert.ok(distance>.125,'Fleeing resident did not move faster');
+      if(!mobile){
+        const cast=await p.evaluate(()=>{
+          const npc=residents[0],wanted=['cat','raven','skeleton','zombie','scarecrow','specter','vampire'];
+          const seen=new Set();
+          for(let wave=2;wave<=8;wave++){
+            resetRaid(Infinity);raidWave=wave-1;startRaidWave();
+            for(let i=0;i<raid.batches.length;i++)spawnRaidBatch({cadence:1});
+            for(const imp of raidImps){
+              if(wanted.includes(imp.kind)&&imp.el.firstElementChild.src===actorFrames[imp.kind][0].src)
+                seen.add(imp.kind);
+            }
+          }
+          damageResident(npc,npc.hp,npc.x,npc.z);
+          return {art:[...seen].sort(),loot:salvage.coins};
+        });
+        assert.deepEqual(cast.art,['cat','raven','scarecrow','skeleton','specter','vampire','zombie']);
+        await p.reload();
+        await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
+        await endless(p);
+        assert.deepEqual(await p.evaluate(()=>[residents[0].hp,residents[0].el.hidden,salvage.coins]),[0,true,cast.loot]);
+        await p.evaluate(()=>startEndless(true));
+        assert.ok(await p.evaluate(()=>residents.every(n=>n.hp===n.maxHp)&&!salvage.coins));
+      }
+      await p.context().close();
+      console.log(`Resident ${mobile?'touch':'desktop'}: manual hit, flee, local reward, both respawn triggers`);
+    }
     async function buildingTargets(viewport,mobile){
       const p=await open(viewport,{...legacy,board:[],coins:211,raidWave:4},mobile);
       await endless(p);
@@ -466,7 +540,7 @@ async function mergePair(p){
       return [battleMap.id,road.image.width,road.magFilter===THREE.NearestFilter,props,
         document.querySelector('#game-title img').naturalWidth,actorFrames.customer[0].naturalWidth,
         actorFrames.woodlandImp.map(image=>image.naturalWidth),particleMaps.pixelHit.image.width,
-        new Set(['calm','nervous','scared','trembling'].map(PixelArt.keeper)).size];
+        new Set(['calm','nervous','scared','trembling'].map(fear=>keeperFrames[fear])).size];
     });
     assert.deepEqual(art,[0,32,true,[32,32],48,48,[48,48],24,4]);
     const woodland=await game.screenshot({path:path.join(output,'stage2-woodland.png')});
@@ -544,6 +618,8 @@ async function mergePair(p){
     await towerMotion({width:390,height:844},true);
     await buildingTargets({width:1440,height:900},false);
     await buildingTargets({width:320,height:568},true);
+    await residentTargets({width:1440,height:900},false);
+    await residentTargets({width:390,height:844},true);
     await sharedArtwork({width:1440,height:900},false);
     await sharedArtwork({width:390,height:844},true);
     const entryPhone=await open({width:320,height:568},legacy,true);
@@ -852,7 +928,7 @@ async function mergePair(p){
             const visual=[trail?.material.color.getHex(),scenery.userData.plot];
             startRaidWave();tickRaid(.01);
             const imp=raidImps[0];
-            const trees=scenery.children.filter(mesh=>mesh.name.startsWith('Kenney '));
+            const trees=scenery.children.filter(mesh=>mesh.name.startsWith('Kenney pine'));
             const forest=map.id===7||map.id===8?trees.length===0:
               trees.length>0&&trees.every(mesh=>mesh.isInstancedMesh&&mesh.geometry.index.count>500&&mesh.material.map.image?.complete);
             const house=scenery.getObjectByName('Monster house'),start=plotPos(map.path[0]);
