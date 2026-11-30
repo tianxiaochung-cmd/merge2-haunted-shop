@@ -83,6 +83,7 @@ var HauntedDefense = (function(){
     });
   }
   function wavesFor(level){return 3+Math.floor((level-1)*7/19);}
+  function offeringCoins(mergeCoins){return Math.min(25,mergeCoins*2);}
   function attackRange(tier,map,cell){return towers[tier].range+(map.high.includes(cell)?.5:0);}
   function fear(hp,progress,end){
     if(hp<2)return 'trembling';
@@ -110,5 +111,5 @@ var HauntedDefense = (function(){
     return {blocks:blocks,opens:sample(closed,blocks.length)};
   }
   return {maps:maps,chooseMap:chooseMap,band:band,distance:distance,nearest:nearest,pool:pool,towers:towers,
-    enemy:enemy,wavePlan:wavePlan,wavesFor:wavesFor,attackRange:attackRange,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
+    enemy:enemy,wavePlan:wavePlan,wavesFor:wavesFor,offeringCoins:offeringCoins,attackRange:attackRange,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();

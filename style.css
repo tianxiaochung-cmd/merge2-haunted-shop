@@ -334,11 +334,11 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 @keyframes rift-open{0%{opacity:.15;transform:scale(.45,.1)}24%,50%{opacity:1;transform:none}100%{opacity:0;transform:scale(1.2,.35)}}
 @keyframes rift-drift{from{opacity:0;transform:translateY(5px) scale(.55)}32%{opacity:.44}to{opacity:0;transform:translateY(-26px) scale(1.35)}}
 #raid-hud{
-  position:absolute;inset:8px 9px auto;z-index:6;display:grid;grid-template-columns:1fr auto;
+  position:absolute;inset:8px 9px auto;z-index:6;display:grid;grid-template-columns:minmax(0,1fr) auto;
   gap:4px 7px;align-items:center;pointer-events:none;color:#ffe3dd;font-size:11px;
 }
 #raid-wave,#raid-left{
-  padding:4px 7px;background:#321d2c;border:1px solid #af6468;border-radius:4px;width:max-content;
+  padding:4px 7px;background:#321d2c;border:1px solid #af6468;border-radius:4px;width:max-content;max-width:100%;
 }
 #battle-map-name{grid-column:1/-1;width:max-content;max-width:100%;font-weight:700;text-shadow:0 1px 4px #181022;}
 #boss-hud{
@@ -353,12 +353,12 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 #boss-health::-webkit-progress-value{background:#d686fe;}
 #boss-health::-moz-progress-bar{background:#d686fe;}
 #raid-banner{
-  position:absolute;top:52px;left:50%;transform:translateX(-50%);pointer-events:none;
+  grid-column:1/-1;justify-self:center;
   background:#622139;border:1px solid #e87366;border-radius:6px;
   color:#fff;font-size:13px;font-weight:700;padding:5px 14px;
-  max-width:calc(100% - 16px);width:max-content;text-align:center;z-index:20;
+  max-width:100%;width:max-content;text-align:center;text-wrap:balance;
 }
-#raid-banner[data-kind="boss"]{top:90px;background:#591799;border-color:#d48df9;color:#fff0ff;font-weight:900;}
+#raid-banner[data-kind="boss"]{background:#591799;border-color:#d48df9;color:#fff0ff;font-weight:900;}
 #raid-banner[data-kind="victory"]{border-color:#dfb665;background:#483323;color:#ffe2a2;}
 #raid-bursts{z-index:987;}
 .raid-burst,.raid-burst i{position:absolute;pointer-events:none;}

@@ -130,6 +130,7 @@ var raid=null,raidImps=[],raidNextAt=30,raidWarning=false,battleTime=0,battleWav
 var endlessWaveCleared=false;
 var raidBannerUntil=0,raidResultTimer,raidShakeMotion,raidSignals=new Set();
 var TD=HauntedDefense,battleMap=TD.maps[0],lastLevelMaps=[],hero=TD.vitals({}),defeatedShopkeeper=false;
+var OFFER_COOLDOWN_MS=20000,offerReadyAt=0;
 var blockedPlots=new Set(),releasedPlots=new Set(),shots=[],tdMarks={};
 var mode=null, run=null, endlessSave=null, challengeProgress=readChallengeProgress({});
 var endlessPending=0;
@@ -163,7 +164,8 @@ function saveGame(){
 
 function persistGame(){
   try{localStorage.setItem(SAVE_KEY,JSON.stringify(Object.assign({},endlessSave,challengeProgress,shopState,{
-    coins:coins,endlessStarted:!!endlessSave,raidWave:raidWave,raidBosses:raidBosses,raidShake:raidShake,levelMapIds:lastLevelMaps
+    coins:coins,endlessStarted:!!endlessSave,raidWave:raidWave,raidBosses:raidBosses,raidShake:raidShake,levelMapIds:lastLevelMaps,
+    offerReadyAt:offerReadyAt
   })));}catch(e){}
 }
 function loadSavedProgress(){
@@ -174,6 +176,7 @@ function loadSavedProgress(){
     raidWave=Number.isSafeInteger(data.raidWave)&&data.raidWave>0?data.raidWave:0;
     raidBosses=Number.isSafeInteger(data.raidBosses)&&data.raidBosses>=0?data.raidBosses:0;
     raidShake=data.raidShake!==false;
+    if(Number.isFinite(data.offerReadyAt))offerReadyAt=data.offerReadyAt;
     lastLevelMaps=Array.isArray(data.levelMapIds)?data.levelMapIds.slice(0,4):[];
     document.getElementById('raid-shake').checked=raidShake;
     if(data.endlessStarted!==false&&Array.isArray(data.board))endlessSave=data;
@@ -969,8 +972,10 @@ function updateRaidHud(){
   var boss=raidImps.find(function(imp){return imp.kind==='boss';});
   bossHud.hidden=!boss;
   if(boss){
-    raidLabel('boss-health-text','bossHealth',Math.ceil(boss.hp));
-    document.getElementById('boss-health').value=boss.hp;
+    raidLabel('boss-health-text','bossHealth',Math.ceil(boss.hp),boss.maxHp);
+    var bar=document.getElementById('boss-health');
+    if(bar.max!==boss.maxHp)bar.max=boss.maxHp;
+    bar.value=boss.hp;
   }
   earlyButton.hidden=mode!=='endless';
   earlyButton.disabled=!endlessWaveCleared||!!raid||raidWarning||defeatedShopkeeper;
@@ -1144,12 +1149,14 @@ function damageEnemy(imp,damage){
   imp.hp=Math.max(0,imp.hp-damage);
   if(Math.ceil(before)!==Math.ceil(imp.hp)){imp.bar.value=imp.hp;updateImpCopy(imp);}
   if(imp.kind==='boss'){
-    for(var cut of [600,400,200])if(before>cut&&imp.hp<=cut)shiftBattlefield(1);
+    for(var step=3;step>0;step--){
+      var cut=imp.maxHp*step/4;
+      if(before>cut&&imp.hp<=cut)shiftBattlefield(1);
+    }
   }
   if(imp.hp>0)return;
   raid.defeated++;raid.earned+=imp.coins;
-  if(mode==='blitz')run.score+=imp.coins*10;
-  addWalletReward(imp.coins);
+  awardBattleCoins(imp.coins);
   dismissEnemy(imp,true);
   if(imp.kind==='boss'){
     var drops=['hammer','shuffle','rainbow'];
@@ -1191,10 +1198,14 @@ function endWave(){
   raidWrapper.classList.remove('raid-active');raidFlash.className='';bossHud.hidden=true;
   raidNextAt=battleTime+(mode==='endless'?60:mode==='blitz'?5:7);
   raidMessage(result.bossDrop?'bossDown':'raidVictory','victory',battleTime+4.8);
-  addWalletReward(reward);persistRaid();playSound('coins');
+  awardBattleCoins(reward);persistRaid();playSound('coins');
   if(run?.level&&battleWave>=TD.wavesFor(run.level))finishLevel(levelStars(hero.hp,10));
   else if(mode==='endless')showRaidResult(result,reward);
-  else if(result.bossDrop)showToast('bossLoot',result.bossDrop);
+  else if(result.bossDrop)showToast(mode==='blitz'?'blitzBossLoot':'bossLoot',result.bossDrop);
+}
+function awardBattleCoins(amount){
+  if(mode==='blitz')run.score+=amount*10;
+  else addWalletReward(amount);
 }
 function drawBattle(){
   camera.updateMatrixWorld();
@@ -1220,8 +1231,9 @@ function drawBattle(){
   var fear=TD.fear(hero.hp,furthest,battleMap.path.length-1);
   if(heroButton.dataset.fear!==fear)heroButton.dataset.fear=fear;
   heroButton.classList.toggle('hero-ready',hero.energy===100);
-  heroButton.classList.toggle('hero-offer',!!selected);
-  var label=text(hero.energy===100?'heroCast':'heroOffer')+' · '+text(fear);
+  var giftWait=offeringWait(),canCast=hero.energy===100&&raidImps.some(function(imp){return imp.spawnsAt<=battleTime;});
+  heroButton.classList.toggle('hero-offer',!!selected&&!giftWait);
+  var label=(canCast?text('heroCast'):giftWait?text('offerWait',giftWait):text('heroOffer'))+' · '+text(fear);
   if(heroButton.getAttribute('aria-label')!==label)heroButton.setAttribute('aria-label',label);
   document.getElementById('hero-health').value=hero.hp;
   document.getElementById('hero-energy').value=hero.energy;
@@ -1264,17 +1276,23 @@ function swapEndlessMap(){
   fixTowerPlots(true);updateTileLockedVisuals();renderShopUI();
   showToast('newBattleMap',battleMap.id);
 }
+function offeringWait(){
+  return Math.max(0,Math.ceil((offerReadyAt-Date.now())/1000));
+}
 function disposeTower(offering){
   if(!canPlay()||mergeInProgress||armedTool||!selected)return;
   var {r,c}=selected,tower=board[r][c];
   if(!tower?.tier){showToast('rainbowOnly');return;}
-  var base=ITEMS[tower.tier-1].mergeCoins,amount=offering?base*2:Math.floor(base/2);
+  var wait=offering?offeringWait():0;
+  if(wait){showToast('offerWait',wait);return;}
+  var base=ITEMS[tower.tier-1].mergeCoins,amount=offering?TD.offeringCoins(base):Math.floor(base/2);
   var from=screenPoint(tower.mesh.position);
   var target=centerOf(offering?heroButton:recycleButton);
   if(!reducedMotion.matches)flyTo(from,target,0,spriteImages[ITEMS[tower.tier-1].sprite].src);
   showFloatLabel3D('+'+amount,tower.mesh.position);
   removeFromScene(tower.mesh);board[r][c]=null;clearSelRing();selected=null;
   if(offering){
+    offerReadyAt=Date.now()+OFFER_COOLDOWN_MS;
     var previous=hero.hp;
     hero.hp=Math.min(10,hero.hp+(tower.tier>=5?2:1));hero.energy=Math.min(100,hero.energy+25);
     if(!reducedMotion.matches){
@@ -1298,7 +1316,8 @@ function pumpkinShock(){
 heroButton.addEventListener('click',function(){
   if(hero.energy===100&&activeEnemies().length)pumpkinShock();
   else if(selected)disposeTower(true);
-  else showToast(hero.energy===100?'shockWait':'heroOffer');
+  else if(hero.energy===100)showToast('shockWait');
+  else{var wait=offeringWait();showToast(wait?'offerWait':'heroOffer',wait);}
 });
 recycleButton.addEventListener('click',function(){disposeTower(false);});
 earlyButton.addEventListener('click',function(){
@@ -2311,11 +2330,12 @@ Object.assign(GAME_COPY.en,{
   gameSettings:'Settings',screenShake:'Screen shake',raidBanner:'Night raid incoming!',raidWaveLabel:(n,max)=>max?`Wave ${n} / ${max}`:`Wave ${n}`,
   raidBatch:(i,total,n)=>`${i}/${total} batches · ${n} left`,raidBreak:n=>`Next wave in ${n}s`,
   impName:'Imp',heavyName:'Heavy Ghost',flyingName:'Flying Ghost',eliteName:'Horned Elite',bossName:'The Hollow King',bossIncoming:'BOSS INCOMING!',
-  bossHealth:n=>`${n} / 800 HP`,bossHealthLabel:'Boss health',bossShuffle:'The Hollow King reshaped the battlefield!',
+  bossHealth:(n,max)=>`${n} / ${max} HP`,bossHealthLabel:'Boss health',bossShuffle:'The Hollow King reshaped the battlefield!',
   bossDown:'The Hollow King is defeated!',raidVictory:'Invasion repelled!',raidContinue:'Continue',
   raidSummary:n=>`${n} ${n===1?'enemy':'enemies'} defeated`,
   raidDamage:n=>`Shopkeeper lost ${n} HP`,raidPayout:n=>`Wave bonus: +${n} coins`,
   bossLoot:id=>`Boss bounty: +200 coins and ${shopName(id)} ×1`,
+  blitzBossLoot:id=>`Boss bounty: +2,000 points and ${shopName(id)} ×1`,
   heroHealth:'Shopkeeper health',heroEnergy:'Pumpkin Shock charge',heroCast:'Cast Pumpkin Shock',heroOffer:'Give a piece to the shopkeeper',
   calm:'Calm',nervous:'Nervous',scared:'Scared',trembling:'Trembling',
   heroHit:(kind,n)=>`${raidEnemyName(kind)} reached the shopkeeper. −${n} HP`,heroLost:'The shopkeeper ran out of health.',
@@ -2323,6 +2343,7 @@ Object.assign(GAME_COPY.en,{
   roadBlocked:'Enemies travel here. Build on an open plot.',plotDisrupted:'The Hollow King blocked this plot for the wave.',
   noBuildMoves:'No placements left. You can still merge and defend.',defendWaves:n=>`Survive ${n} waves.`,
   offerReward:(coins,hp,energy)=>`Offering accepted. +${coins} coins · +${hp} HP · ${energy}% charge`,
+  offerWait:n=>`Next offering in ${n}s.`,
   recycleReward:n=>`Piece sold for ${n} coins.`,relocationRefund:n=>`No room to relocate. Refunded ${n} coins.`,
   shockCast:'Pumpkin Shock!',shockWait:'Pumpkin Shock is charged. Wait for enemies to enter.',
   newBattleMap:id=>`Battlefield: ${text('mapNames',id)}`,
@@ -2334,11 +2355,12 @@ Object.assign(GAME_COPY.zh,{
   gameSettings:'设置',screenShake:'屏幕震动',raidBanner:'夜袭即将来临！',raidWaveLabel:(n,max)=>max?`第 ${n} 波 / 共 ${max} 波`:`第 ${n} 波`,
   raidBatch:(i,total,n)=>`${i}/${total} 批 · 剩 ${n} 只`,raidBreak:n=>`下一波还有 ${n} 秒`,
   impName:'小鬼',heavyName:'胖鬼',flyingName:'飞鬼',eliteName:'长角精英',bossName:'空洞之王',bossIncoming:'BOSS 来袭！',
-  bossHealth:n=>`${n} / 800 生命`,bossHealthLabel:'Boss 生命值',bossShuffle:'空洞之王打乱了战场！',
+  bossHealth:(n,max)=>`${n} / ${max} 生命`,bossHealthLabel:'Boss 生命值',bossShuffle:'空洞之王打乱了战场！',
   bossDown:'空洞之王已被击败！',raidVictory:'入侵已击退！',raidContinue:'继续',
   raidSummary:n=>`击败 ${n} 只怪物`,
   raidDamage:n=>`店主损失 ${n} 点生命`,raidPayout:n=>`波次奖励：+${n} 金币`,
   bossLoot:id=>`Boss 悬赏：+200 金币和 ${shopName(id)} ×1`,
+  blitzBossLoot:id=>`Boss 悬赏：+2,000 分和 ${shopName(id)} ×1`,
   heroHealth:'店主生命值',heroEnergy:'南瓜冲击能量',heroCast:'释放南瓜冲击',heroOffer:'把选中的棋子上供给店主',
   calm:'平静',nervous:'紧张',scared:'惊恐',trembling:'颤抖',
   heroHit:(kind,n)=>`${raidEnemyName(kind)}冲到店主身边，扣除 ${n} 点生命。`,heroLost:'店主的生命值耗尽了。',
@@ -2346,6 +2368,7 @@ Object.assign(GAME_COPY.zh,{
   roadBlocked:'这是怪物路线，请在空闲建造格上放置棋子。',plotDisrupted:'此格本波已被空洞之王封锁。',
   noBuildMoves:'放置步数已用完，仍可合成和防守。',defendWaves:n=>`守住 ${n} 波入侵。`,
   offerReward:(coins,hp,energy)=>`上供成功。+${coins} 金币 · +${hp} 生命 · 能量 ${energy}%`,
+  offerWait:n=>`还需 ${n} 秒才能再次上供。`,
   recycleReward:n=>`已出售棋子，获得 ${n} 金币。`,relocationRefund:n=>`没有空位搬迁，已返还 ${n} 金币。`,
   shockCast:'南瓜冲击！',shockWait:'南瓜冲击已充满，等待怪物进场。',newBattleMap:id=>`战场：${text('mapNames',id)}`,
   mapNames:id=>['幽灵小径','雾林小道','南瓜迷宫','墓园弯道','暮色折径','血月回廊',
