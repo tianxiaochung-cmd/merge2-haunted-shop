@@ -67,7 +67,7 @@ async function walkFromHouse(p){
     startRaidWave();
     raid.batches[0]=['imp','flying','boss'];
     spawnRaidBatch({cadence:1});
-    const prop=entranceProp(),start=plotPos(battleMap.path[0]);
+    const prop=entranceProp(),entry=TD.routePoint(battleMap,-battleMap.leadIn),start=cellPos(entry.r,entry.c);
     const at=(t,y)=>{
       const point=prop.clone().lerp(start,t);point.y=y;point.project(camera);
       return [(point.x+1)*renderer.domElement.clientWidth/2,(1-point.y)*renderer.domElement.clientHeight/2];
@@ -186,7 +186,7 @@ async function mergePair(p){
         return at;
       });
       if(mobile)await p.touchscreen.tap(center.x,center.y);else await p.mouse.click(center.x,center.y);
-      await p.waitForFunction(()=>residents[0].hp===5);
+      await p.waitForFunction(()=>residents[0].hp===residents[0].maxHp-TD.towers[6].damage);
       const data=await p.evaluate(()=>{
         const npc=residents[0],tower=selectedTower(),sameArt=actorFrames.cat.some(im=>im.src===npc.el.firstElementChild.src);
         const running=npc.fleeUntil>battleTime&&tower.manualTarget===npc,before=[npc.x,npc.z];
@@ -263,15 +263,17 @@ async function mergePair(p){
       const selectTower=async()=>mobile?p.touchscreen.tap(point.x,point.y):p.mouse.click(point.x,point.y);
       await selectTower();
       const pumpkins=p.getByRole('button',{name:/Pumpkin pile.*42.*20 run coins/});
-      const graves=p.getByRole('button',{name:/Gravestones.*64.*Hammer/});
+      const graves=p.getByRole('button',{name:/Gravestones.*64.*Shuffle/});
       const cabin=p.getByRole('button',{name:/Abandoned cabin.*110.*New build plot/});
       const press=async button=>mobile?button.tap():button.click();
       const checkHitTargets=async()=>{
         await cabin.waitFor();
-        assert.ok(await p.evaluate(()=>[...document.querySelectorAll('.build-target:not([hidden])')].every(button=>{
+        const blocked=await p.evaluate(()=>[...document.querySelectorAll('.build-target:not([hidden])')].flatMap(button=>{
           const {x,y,width,height}=button.getBoundingClientRect();
-          return width>=44&&height>=44&&button.contains(document.elementFromPoint(x+width/2,y+height/2));
-        })));
+          const hit=document.elementFromPoint(x+width/2,y+height/2);
+          return width>=44&&height>=44&&button.contains(hit)?[]:[[button.title,x,y,hit?.outerHTML.slice(0,120)]];
+        }));
+        assert.deepEqual(blocked,[]);
       };
       await checkHitTargets();
       const area=p.locator('#canvas-wrapper');
@@ -307,10 +309,10 @@ async function mergePair(p){
         return {first,kept,zero:site.hp===0,auto:!tower.manualTarget,gold:salvage.coins,noCredit,
           boss:boss.hp===hp&&boss.progress>progress&&!bossHud.hidden};
       });
-      assert.deepEqual(damage,{first:2,kept:true,zero:true,auto:true,gold:20,noCredit:true,boss:true});
+      assert.deepEqual(damage,{first:6,kept:true,zero:true,auto:true,gold:20,noCredit:true,boss:true});
       await press(graves);
       await p.evaluate(()=>{for(let i=0;i<2;i++){selectedTower().nextShot=0;fireTowers();}});
-      assert.deepEqual(await p.evaluate(()=>[toolStock('hammer'),shopState.inventory.hammer]),[1,0]);
+      assert.deepEqual(await p.evaluate(()=>[toolStock('shuffle'),shopState.inventory.shuffle]),[1,0]);
       if(!mobile){
         await press(cabin);
         await p.evaluate(()=>{selectedTower().nextShot=0;fireTowers();selectedTower().nextShot=Infinity;saveGame();});
@@ -318,10 +320,10 @@ async function mergePair(p){
         await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
         await endless(p);
         assert.deepEqual(await p.evaluate(({r,c})=>[structures[0].hp,structures[1].hp,
-          structures[2].hp,board[r][c].manualTarget?.kind,salvage.coins,toolStock('hammer')],position),[0,0,70,'cabin',20,1]);
+          structures[2].hp,board[r][c].manualTarget?.kind,salvage.coins,toolStock('shuffle')],position),[0,0,74,'cabin',20,1]);
         const plot=await p.evaluate(({r,c})=>{
           const tower=board[r][c],site=tower.manualTarget;resetRaid(Infinity);
-          for(let i=0;i<2;i++){tower.nextShot=0;fireTowers();}
+          for(let i=0;i<3;i++){tower.nextShot=0;fireTowers();}
           return {r:rowOf(site.cell),c:colOf(site.cell),open:buildable(site.cell)&&freePlots().includes(site.cell)};
         },position);
         assert.equal(plot.open,true);
@@ -334,9 +336,29 @@ async function mergePair(p){
         assert.deepEqual(await p.evaluate(()=>[salvage.coins,coins]),[10,211]);
         const hammer=p.locator('[data-tool="hammer"]');await hammer.click();
         const newTower=await boardPoint(p,plot.r,plot.c,true);await p.mouse.click(newTower.x,newTower.y);
-        assert.deepEqual(await p.evaluate(()=>[toolStock('hammer'),shopState.inventory.hammer]),[0,0]);
+        assert.deepEqual(await p.evaluate(()=>[toolStock('hammer'),salvage.coins,coins,toolStock('shuffle')]),[Infinity,10,211,1]);
+        const paid=await p.evaluate(()=>{
+          const tower=boardPieces().find(piece=>piece.paid);
+          selected={r:tower.r,c:tower.c};shelveSelected();return shelf.findIndex(piece=>piece?.paid);
+        });
+        await p.reload();
+        await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
+        await endless(p);
+        const funded=await p.evaluate(index=>{
+          const snapshot=[shelf[index].paid,shelf[index].local];
+          unshelve(index);const {r,c}=boardPieces().find(piece=>piece.paid);
+          return [...snapshot,r,c];
+        },paid);
+        assert.deepEqual(funded.slice(0,2),[10,10]);
+        await hammer.click();
+        const paidTower=await boardPoint(p,funded[2],funded[3],true);await p.mouse.click(paidTower.x,paidTower.y);
+        assert.deepEqual(await p.evaluate(()=>[salvage.coins,coins,armedTool]),[15,211,null]);
+        await p.locator('#open-shop').click();
+        await p.locator('#shop-tab-items').click();
+        assert.equal(await p.locator('[data-product="hammer"]').count(),0);
+        await p.keyboard.press('Escape');
         await p.evaluate(()=>startEndless(true));
-        assert.ok(await p.evaluate(()=>structures.every(s=>s.hp===s.maxHp)&&salvage.coins===0&&toolStock('hammer')===0));
+        assert.ok(await p.evaluate(()=>structures.every(s=>s.hp===s.maxHp)&&salvage.coins===0&&toolStock('hammer')===Infinity));
       }else{
         await p.locator('#language-switch').click();
         assert.equal(await p.getByRole('button',{name:/废弃小屋.*新增建造格/}).count(),1);
@@ -422,7 +444,7 @@ async function mergePair(p){
       }
       await shot('skins');
       await p.locator('#shop-tab-items').click();
-      assert.ok(await p.evaluate(()=>HauntedShop.catalog.items.every(item=>
+      assert.ok(await p.evaluate(()=>HauntedShop.catalog.items.filter(item=>item.id!=='hammer').every(item=>
         document.querySelector(`[data-product="${item.id}"] img`).src===
         document.querySelector(`[data-tool="${item.id}"]>.sprite`).src)));
       await shot('tools');
@@ -682,6 +704,7 @@ async function mergePair(p){
         resetRaid(30);startRaidWave();tickRaid(.01);
         const imp=raidImps[0],before=imp.hp;
         battleTime=imp.spawnsAt;
+        imp.progress=-.25;pathPosition(imp);
         const plot=freePlots().find(cell=>TD.distance(cell,battleMap.path[0],battleMap)===1);
         placeItemMesh(rowOf(plot),colOf(plot),1,false);
         TowerAudio.hit=(ctx,tier)=>{evidence.push([tier,battleTime,imp.hp]);return original(ctx,tier);};
@@ -695,14 +718,60 @@ async function mergePair(p){
         return {silent,landed,start,before,extra:evidence.filter(([tier])=>tier===1).length};
       }finally{TowerAudio.hit=original;}
     });
-    assert.ok(audio.silent&&audio.landed?.[1]>audio.start&&audio.landed[2]===audio.before-5&&audio.extra===1,JSON.stringify(audio));
+    assert.ok(audio.silent&&audio.landed?.[1]>audio.start&&audio.landed[2]===audio.before-4.5&&audio.extra===1,JSON.stringify(audio));
     await altar.context().close();
     assert.deepEqual(errors,[]);
     console.log('Stage 3: offering cancel/fail/craft/restore/deliver and actual impact audio passed');
     if(stage===3)return;
 
+    const fast=await open({width:390,height:844},{
+      ...legacy,levels:{unlocked:16,stars:{1:3,2:3,3:3,4:3,5:3}}
+    },true);
+    await fast.locator('#mode-blitz').tap();
+    assert.equal(await fast.locator('[data-speed="1"]').getAttribute('aria-pressed'),'true');
+    for(const rate of [2,3]){
+      const button=fast.locator(`[data-speed="${rate}"]`);
+      const {width,height}=await button.boundingBox();
+      assert.ok(width>=44&&height>=44);
+      await button.tap();
+      assert.equal(await button.getAttribute('aria-pressed'),'true');
+    }
+    await fast.screenshot({path:path.join(output,'blitz-speed-mobile.png')});
+    const parity=await fast.evaluate(()=>{
+      const previous=Math.random;
+      function snapshot(rate){
+        let seed=7541;
+        Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223|0)>>>0)/4294967296;
+        startChallenge(0);setBattleSpeed(rate);
+        for(const cell of freePlots())placeItemMesh(rowOf(cell),colOf(cell),5,false);
+        for(let t=0;t<240;t++)stepCombat(100/rate);
+        return [Math.round(combatNow),+battleTime.toFixed(5),run.deadline,run.score,hero.hp,
+          raidImps.map(g=>[g.kind,+g.hp.toFixed(4),+g.progress.toFixed(5)])];
+      }
+      try{return [1,2,3].map(snapshot);}finally{Math.random=previous;}
+    });
+    assert.deepEqual(parity[0],parity[1]);assert.deepEqual(parity[0],parity[2]);
+    assert.deepEqual(parity[0].slice(0,3),[24000,24,90000]);
+    await fast.evaluate(()=>{
+      startChallenge(0);
+      for(const cell of freePlots())placeItemMesh(rowOf(cell),colOf(cell),8,false);
+      const dialog=document.getElementById('challenge-overlay');
+      const observer=new MutationObserver(()=>{
+        if(!run.done)return;
+        dialog.dataset.testFinished=performance.now();
+        observer.disconnect();
+      });
+      observer.observe(dialog,{attributes:true,attributeFilter:['class']});
+    });
+    await fast.locator('[data-speed="3"]').tap();
+    const fastStarted=await fast.evaluate(()=>({wall:performance.now(),game:combatNow}));
+
     const blitz=await open({width:1366,height:768});
     await blitz.locator('#mode-blitz').click();
+    assert.equal(await blitz.locator('[data-speed="3"]').getAttribute('aria-disabled'),'true');
+    const lockedSpeed=await blitz.locator('[data-speed="3"]').boundingBox();
+    await blitz.mouse.click(lockedSpeed.x+lockedSpeed.width/2,lockedSpeed.y+lockedSpeed.height/2);
+    assert.equal(await blitz.locator('[data-speed="1"]').getAttribute('aria-pressed'),'true');
     const blitzStarted=Date.now();
     await mergePair(blitz);
     const scored=await blitz.evaluate(()=>{
@@ -711,7 +780,7 @@ async function mergePair(p){
       placeItemMesh(r,c,3,false);selected={r,c};disposeTower();
       return [coins-before,run.score-score,board[r][c]===null];
     });
-    assert.deepEqual(scored,[0,200,true]);
+    assert.deepEqual(scored,[0,0,true]);
     await blitz.evaluate(()=>{
       for(const cell of freePlots())placeItemMesh(rowOf(cell),colOf(cell),8,false);
     });
@@ -751,7 +820,7 @@ async function mergePair(p){
     });
     assert.ok(Math.abs(rush.normal-1)<.0001&&Math.abs(rush.urgent-1.7)<.0001&&
       Math.abs(rush.spacing-.62/1.7)<.0001&&Math.abs(rush.movement-1.35)<.0001,JSON.stringify(rush));
-    await desktop.evaluate(()=>{run.deadline=performance.now()+9000;});
+    await desktop.evaluate(()=>{run.deadline=combatNow+9000;});
     await desktop.locator('#challenge-hud.clock-urgent').waitFor();
     await desktop.screenshot({path:path.join(output,'timed-level-rush.png')});
     await desktop.evaluate(()=>tickChallenge(run.deadline));
@@ -961,7 +1030,16 @@ async function mergePair(p){
     assert.ok(Date.now()-blitzStarted>=89000);
     assert.match(await blitz.locator('#challenge-dialog-title').textContent(),/Blitz complete/);
     assert.ok(await blitz.evaluate(()=>mode==='blitz'&&run.done&&!defeatedShopkeeper&&challengeProgress.blitzBest>320));
+    const fastResult=await fast.evaluate(()=>{
+      const before=run.score;activateTool(HauntedShop.byId.time);
+      const dialog=document.getElementById('challenge-overlay');
+      return {done:!!run.done,combatNow,hero:hero.hp,postDeadlineScore:run.score-before,
+        wall:Number(dialog.dataset.testFinished)};
+    });
+    assert.ok(fastResult.done&&fastResult.hero>0&&fastResult.postDeadlineScore===0&&Math.abs(fastResult.combatNow-90000)<.05);
+    assert.ok(fastResult.wall-fastStarted.wall>28000&&fastResult.wall-fastStarted.wall<37000,JSON.stringify({fastResult,fastStarted}));
     assert.deepEqual(errors,[]);
+    await fast.context().close();
     await blitz.context().close();
     console.log(`Stage 4: real ${Math.round((Date.now()-blitzStarted)/1000)}s Blitz, five viewports, 12 map entries, zero console errors (${output})`);
   }finally{

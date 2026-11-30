@@ -18,12 +18,16 @@ var HauntedDefense = (function(){
   var sites=['15 04 30','13 24 02','13 10 32','02 16 24','23 09 19','25 20 34',
     '08 01 23','15 11 26','33 06 22','24 17 44','32 06 36','38 21 05'];
   var supplies=[
-    {kind:'graves',tool:'hammer'},{kind:'crate',tool:'shuffle'},{kind:'altar',tool:'rainbow'}
+    {kind:'graves',tool:'shuffle'},{kind:'crate',tool:'shuffle'},{kind:'altar',tool:'rainbow'}
   ];
   function row(cell,map){return Math.floor(cell/map.width);}
   function col(cell,map){return cell%map.width;}
   function index(r,c,map){return r*map.width+c;}
   function distance(a,b,map){return Math.abs(row(a,map)-row(b,map))+Math.abs(col(a,map)-col(b,map));}
+  function routePoint(map,progress){
+    var i=Math.max(0,Math.floor(progress)),a=map.path[i],b=map.path[i+1]??a,t=progress-i;
+    return {r:row(a,map)+(row(b,map)-row(a,map))*t,c:col(a,map)+(col(b,map)-col(a,map))*t};
+  }
   function routeScore(path){
     var runs=[],direction=0;
     for(var i=1;i<path.length;i++){
@@ -36,7 +40,7 @@ var HauntedDefense = (function(){
   }
   var maps=layouts.map(function([count,mask,waypoints],id){
     var rows=mask.split('/').map(function(line){return line.trim();});
-    var map={id:id,width:rows[0].length,height:rows.length};
+    var map={id:id,width:rows[0].length,height:rows.length,leadIn:1.5};
     var path=[],visited=new Set(),r,c;
     function append(){
       var cell=index(r,c,map);
@@ -100,14 +104,14 @@ var HauntedDefense = (function(){
     return rates.map(function(w,i){return {tier:i+1,w:w};});
   }
   var towers=[null,
-    {range:1.5,damage:5,rate:1,type:'ember',color:0xffae60},
-    {range:2,damage:8,rate:.7,type:'splash',radius:.85,color:0xff8e41},
-    {range:3,damage:6,rate:1.5,type:'homing',color:0xc09aff},
-    {range:2,damage:4,rate:.8,type:'frost',color:0x9debff},
-    {range:2.5,damage:3,rate:.65,type:'poison',color:0xa8f579},
-    {range:3.5,damage:15,rate:.5,type:'beam',color:0xffdd8b},
-    {range:2,damage:25,rate:.4,type:'blast',radius:1.65,color:0xea9bcb},
-    {range:4,damage:40,rate:.8,type:'gold',color:0xffdf66}
+    {range:1.5,damage:4.5,rate:1,type:'ember',color:0xffae60},
+    {range:2,damage:7,rate:.7,type:'splash',radius:.85,color:0xff8e41},
+    {range:3,damage:5.5,rate:1.5,type:'homing',color:0xc09aff},
+    {range:2,damage:3.5,rate:.8,type:'frost',color:0x9debff},
+    {range:2.5,damage:2.5,rate:.65,type:'poison',color:0xa8f579},
+    {range:3.5,damage:14,rate:.5,type:'beam',color:0xffdd8b},
+    {range:2,damage:23,rate:.4,type:'blast',radius:1.65,color:0xea9bcb},
+    {range:4,damage:36,rate:.8,type:'gold',color:0xffdf66}
   ];
   var enemies={imp:[26,1.1,5,1],heavy:[72,.6,10,1],flying:[36,1.5,8,1],elite:[144,.8,20,2],boss:[800,.5,200,5],
     cat:[23,1.43,6,1],raven:[28,1.58,7,1],skeleton:[33,1.02,6,1],zombie:[68,.63,10,1],
@@ -205,7 +209,7 @@ var HauntedDefense = (function(){
   function layoutPieces(pieces,from,to,available){
     var open=new Set(available),placed=[],deferred=[],overflow=[];
     function place(cell,piece){
-      open.delete(cell);placed.push({r:row(cell,to),c:col(cell,to),tier:piece.tier});
+      open.delete(cell);placed.push({...piece,r:row(cell,to),c:col(cell,to)});
     }
     pieces.forEach(function(piece){
       var r=Math.round(piece.r*(to.height-1)/(from.height-1));
@@ -221,6 +225,25 @@ var HauntedDefense = (function(){
     });
     return {placed:placed,overflow:overflow};
   }
+  function speedCap(stars){
+    var cleared=0,perfect=true;
+    for(var i=1;i<=20;i++){
+      if(stars[i]>=1&&stars[i]<=3)cleared++;
+      if(i<=5&&stars[i]!==3)perfect=false;
+    }
+    return cleared>=10||perfect?3:cleared>=5?2:1;
+  }
+  function funding(data){
+    var paid=Number.isSafeInteger(data?.paid)&&data.paid>0?data.paid:0;
+    var local=Number.isSafeInteger(data?.local)?Math.max(0,Math.min(paid,data.local)):0;
+    return {paid:paid,local:local};
+  }
+  function recycleValue(tier,data){
+    var {paid,local}=funding(data);
+    var amount=tier>0?Math.floor(Math.min(10*2**(tier-1),paid)/2):0;
+    var shared=paid?Math.floor(amount*((paid-local)/paid)):0;
+    return {coins:shared,salvage:amount-shared};
+  }
   function blockedPlots(map,locks,blocked,released,count,random){
     var eligible=map.build.filter(function(cell){return !map.high.includes(cell);});
     var open=eligible.filter(function(cell){return !blocked.has(cell)&&(!locks.has(cell)||released.has(cell));});
@@ -235,6 +258,7 @@ var HauntedDefense = (function(){
     return {blocks:blocks,opens:sample(closed,blocks.length)};
   }
   return {maps:maps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
+    routePoint:routePoint,speedCap:speedCap,funding:funding,recycleValue:recycleValue,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
     enemy:enemy,wavePlan:wavePlan,residentPlan:residentPlan,residentRoutes:residentRoutes,
     waveSettlement:waveSettlement,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,

@@ -36,15 +36,17 @@ var audioClips = {
   banish:'rpg/metalPot3.ogg', bossDown:'rpg/handleCoins2.ogg'
 };
 var muted=false, backgroundMusic, raidAudio;
-var playingSounds=new Set();
+var playingSounds=new Map();
+var battleSounds=new Set(['merge','coins','serve','warning','hit','tick','banish','bossDown']);
 try{muted=localStorage.getItem('haunted-shop-muted')==='1';}catch(e){}
 
 function playSound(name){
-  if(muted)return;
+  if(muted||playingSounds.has(name))return;
   var clip=new Audio(ASSETS+'kenney-audio/'+audioClips[name]);
+  if(mode&&battleSounds.has(name))clip.playbackRate=battleSpeed;
   clip.volume=name==='click'||name==='tick'?0.25:0.52;
-  playingSounds.add(clip);
-  function remove(){playingSounds.delete(clip);}
+  playingSounds.set(name,clip);
+  function remove(){if(playingSounds.get(name)===clip)playingSounds.delete(name);}
   clip.addEventListener('ended',remove,{once:true});
   clip.play().catch(remove);
 }
@@ -129,13 +131,15 @@ var raidWave=0,raidBosses=0,raidShake=true;
 var raid=null,raidImps=[],raidNextAt=30,raidWarning=false,battleTime=0,battleWave=0,earlyWave=false;
 var endlessWaveCleared=false;
 var raidBannerUntil=0,raidShakeMotion,raidSignals=new Set();
-var OFFER_COOLDOWN_MS=20000,offerReadyAt=0;
+var OFFER_COOLDOWN_MS=20000,offerRemaining=0;
 var preparedOffering=0,offeringDraft=null;
 var blockedPlots=new Set(),releasedPlots=new Set(),shots=[],tdMarks={};
 var mode=null, run=null, endlessSave=null, challengeProgress=readChallengeProgress({});
 var endlessPending=0;
 var shopState=HauntedShop.read({});
 var armedTool=null;
+var battleSpeed=1,combatNow=0,combatRemainder=0,combatMotions=new Set();
+var COMBAT_STEP=1000/60;
 
 function newBoard(){
   return Array.from({length:battleMap.height},function(){return Array(battleMap.width).fill(null);});
@@ -145,7 +149,9 @@ function colOf(cell){return TD.col(cell,battleMap);}
 function plotIndex(r,c){return TD.index(r,c,battleMap);}
 function boardPieces(){
   var pieces=[];
-  board.forEach(function(row,r){row.forEach(function(piece,c){if(piece)pieces.push({r:r,c:c,tier:piece.tier});});});
+  board.forEach(function(row,r){row.forEach(function(piece,c){
+    if(piece)pieces.push({r:r,c:c,tier:piece.tier,...(piece.paid?{paid:piece.paid,local:piece.local}:{})});
+  });});
   return pieces;
 }
 
@@ -157,6 +163,7 @@ function saveGame(){
   endlessSave={
     board:boardPieces(),
     shelf:shelf.map(function(s){return s?s.tier:null;}),
+    shelfFunding:shelf.map(function(s){return s?.paid?TD.funding(s):null;}),
     shelfSize:shelfSize, unlockCost:unlockCost, shelfExpandCost:shelfExpandCost,
     lockedCells:Array.from(lockedCells), lastSeen:Date.now(),
     heroHp:hero.hp,heroEnergy:hero.energy,battleMapId:battleMap.id,battleEnded:defeatedShopkeeper,canRushWave:endlessWaveCleared,
@@ -176,7 +183,7 @@ function saveGame(){
 function persistGame(){
   try{localStorage.setItem(SAVE_KEY,JSON.stringify(Object.assign({},endlessSave,challengeProgress,shopState,{
     coins:coins,endlessStarted:!!endlessSave,raidWave:raidWave,raidBosses:raidBosses,raidShake:raidShake,levelMapIds:lastLevelMaps,
-    offerReadyAt:offerReadyAt
+    offerReadyAt:Date.now()+offerRemaining
   })));}catch(e){}
 }
 function loadSavedProgress(){
@@ -200,7 +207,7 @@ function loadSavedProgress(){
     raidWave=Number.isSafeInteger(data.raidWave)&&data.raidWave>0?data.raidWave:0;
     raidBosses=Number.isSafeInteger(data.raidBosses)&&data.raidBosses>=0?data.raidBosses:0;
     raidShake=data.raidShake!==false;
-    if(Number.isFinite(data.offerReadyAt))offerReadyAt=data.offerReadyAt;
+    if(Number.isFinite(data.offerReadyAt))offerRemaining=Math.max(0,Math.min(OFFER_COOLDOWN_MS,data.offerReadyAt-Date.now()));
     lastLevelMaps=Array.isArray(data.levelMapIds)?data.levelMapIds.slice(0,4):[];
     document.getElementById('raid-shake').checked=raidShake;
     if(data.endlessStarted!==false&&Array.isArray(data.board))endlessSave=data;
@@ -221,6 +228,7 @@ function restoreEndless(data){
   var savedCoins=data.salvage?.coins;
   if(Number.isSafeInteger(savedCoins)&&savedCoins>0)salvage.coins=savedCoins;
   HauntedShop.catalog.items.forEach(function(item){
+    if(item.id==='hammer')return;
     var n=data.salvage?.tools?.[item.id];
     if(Number.isSafeInteger(n)&&n>0)salvage.tools[item.id]=n;
   });
@@ -239,7 +247,9 @@ function restoreEndless(data){
   decree=data.decree||null;
   decreeDateKey=data.decreeDateKey||'';
   var savedShelf=data.shelf||[];
-  shelf=Array.from({length:shelfSize},function(_,i){return savedShelf[i]?{tier:savedShelf[i]}:null;});
+  shelf=Array.from({length:shelfSize},function(_,i){
+    return savedShelf[i]?{tier:savedShelf[i],...TD.funding(data.shelfFunding?.[i])}:null;
+  });
   putItems(data.board.filter(function(piece){return validPiece(piece,battleMap);}),battleMap);
   if(Array.isArray(data.towerOrders))data.towerOrders.forEach(function(pair){
     if(!Array.isArray(pair)||!Number.isInteger(pair[0]))return;
@@ -390,7 +400,7 @@ function cellPos(r,c){
 function plotPos(cell){return cellPos(rowOf(cell),colOf(cell));}
 function entranceProp(){
   var entry=plotPos(battleMap.path[0]),next=plotPos(battleMap.path[1]);
-  return entry.clone().addScaledVector(entry.clone().sub(next),1.12);
+  return entry.clone().addScaledVector(entry.clone().sub(next),1.12+battleMap.leadIn);
 }
 function setCameraFromSpherical(){
   var x=camRadius*Math.sin(camTheta)*Math.sin(camPhi);
@@ -609,13 +619,13 @@ function createItemMesh(tier){
   return mesh;
 }
 
-function placeItemMesh(r,c,tier,animate){
+function placeItemMesh(r,c,tier,animate,funding){
   if(animate===undefined)animate=true;
   var mesh=createItemMesh(tier);
   var pos=cellPos(r,c);
   mesh.position.copy(pos);
   mesh.userData.r=r;mesh.userData.c=c;
-  itemGroup.add(mesh);board[r][c]={tier:tier,mesh:mesh};
+  itemGroup.add(mesh);board[r][c]={tier:tier,mesh:mesh,...TD.funding(funding)};
   if(animate&&!reducedMotion.matches){
     mesh.position.y=mesh.userData.drop=.84;
     addTween({duration:0.37,ease:'bounce',update:function(t){mesh.userData.drop=.84*(1-t);}});
@@ -789,7 +799,7 @@ function flyTo(from,to,i,tier){
   el.setAttribute('aria-hidden','true');
   el.style.left=from.x+'px';el.style.top=from.y+'px';document.body.appendChild(el);
   var dx=to.x-from.x,dy=to.y-from.y;
-  var motion=el.animate([
+  var motion=animateCombatEffect(el,[
     {transform:'translate(-50%,-50%) scale(.72)',opacity:0},
     {transform:'translate(-50%,-50%) translate('+dx*.33+'px,'+(dy*.33-27-i*4)+'px) scale(1.12)',opacity:1,offset:.44},
     {transform:'translate(-50%,-50%) translate('+dx+'px,'+dy+'px) scale(.34)',opacity:0}
@@ -896,23 +906,17 @@ function updateVipTimer(el,timer){
   if(el.textContent!==label)el.textContent=label;
 }
 function replaceGuest(slot,guest){
-  setTimeout(function(){
-    if(ghosts[slot]!==guest||run?.done)return;
-    ghosts[slot]=makeGhost(slot);renderGhosts(slot);
-    if(run?.level)checkLevel(performance.now());
-  },Math.round(900*decreeMult('ghostspd')));
+  guest.returnAt=combatNow+900*decreeMult('ghostspd');
 }
-function tickGhostFloat(dt){
+function tickGuests(dt){
   ghostT+=dt;
   ghosts.forEach(function(g,i){
-    var icon=document.getElementById('ghost-icon-'+i);
-    if(!icon||g.state==='waiting')return;
-    setActorFrame(icon.firstElementChild,'customer',ghostT+g.phase,6);
-    if(!reducedMotion.matches) icon.style.transform='translateY('+(Math.sin(ghostT*2.5+g.phase)*3.5)+'px)';
-    // VIP countdown
+    if(g.state==='waiting'){
+      if(combatNow>=g.returnAt){ghosts[i]=makeGhost(i);renderGhosts(i);}
+      return;
+    }
     if(g.isVIP&&g.state==='active'){
       g.vipTimer-=dt;
-      updateVipTimer(document.getElementById('vip-timer-'+i),g.vipTimer);
       if(g.vipTimer<=0){
         // VIP leaves
         vipActive=false;
@@ -922,6 +926,16 @@ function tickGhostFloat(dt){
         replaceGuest(i,g);
       }
     }
+  });
+}
+function drawGuests(){
+  ghosts.forEach(function(g,i){
+    if(g.state==='waiting')return;
+    var icon=document.getElementById('ghost-icon-'+i);
+    if(!icon)return;
+    setActorFrame(icon.firstElementChild,'customer',ghostT+g.phase,6);
+    if(!reducedMotion.matches)icon.style.transform='translateY('+(Math.sin(ghostT*2.5+g.phase)*3.5)+'px)';
+    if(g.isVIP)updateVipTimer(document.getElementById('vip-timer-'+i),g.vipTimer);
   });
 }
 
@@ -961,7 +975,7 @@ function serveGhost(slot){
   document.getElementById('ghost-'+slot).classList.add('ghost-served');
   replaceGuest(slot,ghost);
   showFloatLabel3D('+'+recordAction('serve',earned),worldPos);
-  if(run?.level)checkLevel(performance.now());
+  if(run?.level)checkLevel();
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -987,16 +1001,16 @@ function shelveSelected(){
     update:function(t){mesh.scale.setScalar(lerp(1,0,t));mesh.position.y+=0.05;},
     onDone:function(){removeFromScene(mesh);}
   });
-  shelf[slotIdx]={tier:cell.tier};renderShopUI();saveGame();
+  shelf[slotIdx]={tier:cell.tier,...TD.funding(cell)};renderShopUI();saveGame();
   showToast('stocked',cell.tier);
 }
 function unshelve(slotIdx){
   if(!shelf[slotIdx])return;
   var target=freePlots()[0];
   if(target===undefined){showToast('noRoom');return;}
-  var tier=shelf[slotIdx].tier;shelf[slotIdx]=null;
-  placeItemMesh(rowOf(target),colOf(target),tier,true);renderShopUI();saveGame();
-  showToast('returned',tier);
+  var piece=shelf[slotIdx];shelf[slotIdx]=null;
+  placeItemMesh(rowOf(target),colOf(target),piece.tier,true,piece);renderShopUI();saveGame();
+  showToast('returned',piece.tier);
 }
 function collectShelfCoins(){
   var amount=Math.floor(pendingCoins);
@@ -1055,8 +1069,8 @@ function buyItem(){
   if(localBalance()<price){showToast('buyPoor',price);return;}
   var target=freePlots()[0];
   if(target===undefined){showToast('noRoom');return;}
-  spendLocal(price);updateCoinsUI();
-  placeItemMesh(rowOf(target),colOf(target),1,true);saveGame();
+  var local=spendLocal(price);updateCoinsUI();
+  placeItemMesh(rowOf(target),colOf(target),1,true,{paid:price,local:local});saveGame();
   showToast('bought',price);
   renderShopUI();
 }
@@ -1112,7 +1126,7 @@ function loadStructures(cooldowns){
   });
   structures=battleMap.structures.map(function(spec){
     var pos=plotPos(spec.cell),saved=structureProgress[battleMap.id]?.[spec.cell];
-    return {...spec,x:pos.x,z:pos.z,maxHp:spec.hp,hp:Number.isInteger(saved)?Math.max(0,Math.min(spec.hp,saved)):spec.hp};
+    return {...spec,x:pos.x,z:pos.z,maxHp:spec.hp,hp:Number.isFinite(saved)?Math.max(0,Math.min(spec.hp,saved)):spec.hp};
   });
 }
 function mountStructures(){
@@ -1231,6 +1245,44 @@ var raidFlash=document.getElementById('raid-screen');
 var raidBursts=document.getElementById('raid-bursts');
 var mapVeil=document.getElementById('map-veil'),mapTransition=null;
 var MAP_COVER_MS=240,MAP_REVEAL_MS=380;
+var speedControl=document.getElementById('battle-speed');
+var speedButtons=Array.from(speedControl.querySelectorAll('button'));
+
+function renderBattleSpeed(){
+  var cap=TD.speedCap(challengeProgress.levels.stars);
+  speedButtons.forEach(function(button){
+    var rate=Number(button.dataset.speed),locked=rate>cap;
+    button.setAttribute('aria-disabled',String(locked));
+    button.setAttribute('aria-pressed',String(rate===battleSpeed));
+    button.title=text(locked?(rate===2?'speedUnlockTwo':'speedUnlockThree'):'speedOption',rate);
+    button.setAttribute('aria-label',button.title);
+  });
+}
+function setBattleSpeed(rate){
+  battleSpeed=rate;
+  document.documentElement.style.setProperty('--battle-pace',rate);
+  combatMotions.forEach(function(motion){motion.updatePlaybackRate(rate);});
+  playingSounds.forEach(function(clip,name){if(battleSounds.has(name))clip.playbackRate=rate;});
+  renderBattleSpeed();
+}
+speedButtons.forEach(function(button){
+  button.addEventListener('click',function(){
+    if(!canPlay()||activeDialog())return;
+    if(button.getAttribute('aria-disabled')==='true'){
+      showToast(Number(button.dataset.speed)===2?'speedUnlockTwo':'speedUnlockThree');
+      return;
+    }
+    setBattleSpeed(Number(button.dataset.speed));
+  });
+});
+function animateCombatEffect(el,frames,options){
+  var motion=el.animate(frames,options);
+  if(!mode)return motion;
+  motion.playbackRate=battleSpeed;combatMotions.add(motion);
+  var forget=function(){combatMotions.delete(motion);};
+  motion.finished.then(forget,forget);
+  return motion;
+}
 
 function resetRaid(firstAt){
   raid=null;raidImps=[];raidWarning=false;raidNextAt=firstAt;raidBannerUntil=0;
@@ -1250,21 +1302,22 @@ function persistRaid(){
 }
 function playRaidSignal(roar){
   if(muted||raidAudio?.state!=='running')return;
-  var now=raidAudio.currentTime,duration=roar?1.3:1.95;
+  raidSignals.forEach(function(signal){signal.stop();});raidSignals.clear();
+  var now=raidAudio.currentTime,speed=battleSpeed,duration=(roar?1.3:1.95)/speed;
   var signal=raidAudio.createOscillator(),filter=raidAudio.createBiquadFilter(),gain=raidAudio.createGain();
   signal.type='sawtooth';
   filter.type='lowpass';filter.frequency.value=roar?410:1380;filter.Q.value=roar?7:1;
   if(roar){
     signal.frequency.setValueAtTime(67,now);
-    signal.frequency.exponentialRampToValueAtTime(116,now+.19);
+    signal.frequency.exponentialRampToValueAtTime(116,now+.19/speed);
     signal.frequency.exponentialRampToValueAtTime(33,now+duration);
     filter.frequency.setValueAtTime(540,now);
     filter.frequency.exponentialRampToValueAtTime(145,now+duration);
   }else{
-    [400,770,400,770,400].forEach(function(f,i){signal.frequency.linearRampToValueAtTime(f,now+i*.43);});
+    [400,770,400,770,400].forEach(function(f,i){signal.frequency.linearRampToValueAtTime(f,now+i*.43/speed);});
   }
   gain.gain.setValueAtTime(.001,now);
-  gain.gain.exponentialRampToValueAtTime(roar?.14:.065,now+.12);
+  gain.gain.exponentialRampToValueAtTime(roar?.14:.065,now+.12/speed);
   gain.gain.exponentialRampToValueAtTime(.001,now+duration);
   signal.connect(filter).connect(gain).connect(raidAudio.destination);
   raidSignals.add(signal);
@@ -1276,7 +1329,7 @@ function shakeRaid(strong){
   raidShakeMotion?.cancel();
   var distance=strong?7:2;
   var frames=[[0,0],[-1,.4],[.9,-.6],[-.7,-.25],[.45,.3],[-.24,0],[0,0]];
-  raidShakeMotion=document.getElementById('app').animate(frames.map(function([x,y]){
+  raidShakeMotion=animateCombatEffect(document.getElementById('app'),frames.map(function([x,y]){
     return {transform:'translate('+x*distance+'px,'+y*distance+'px)'};
   }),{duration:strong?540:270});
 }
@@ -1341,7 +1394,8 @@ function spawnRaidBatch(pace){
       (kind==='boss'?artImage(PixelArt.icon('crown'),'boss-crown pixel-icon'):'');
     imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
     imp.arrivesAt=battleTime+i*.62/pace.cadence;
-    imp.spawnsAt=imp.arrivesAt+RAID_ENTRY_SECONDS;pathPosition(imp);
+    imp.spawnsAt=imp.arrivesAt+RAID_ENTRY_SECONDS;
+    imp.progress=-battleMap.leadIn;pathPosition(imp);
     el.dataset.arrival='house';
     el.hidden=true;raidActors.appendChild(el);raidImps.push(imp);updateImpCopy(imp);
   });
@@ -1353,9 +1407,9 @@ function spawnRaidBatch(pace){
   }else{playSound('warning');shakeRaid(false);}
 }
 function pathPosition(imp){
-  var i=Math.floor(imp.progress),left=battleMap.path[i],right=battleMap.path[i+1]??left,t=imp.progress-i;
-  imp.x=(lerp(colOf(left),colOf(right),t)-(battleMap.width-1)/2)*CELL;
-  imp.z=(lerp(rowOf(left),rowOf(right),t)-(battleMap.height-1)/2)*CELL;
+  var pos=TD.routePoint(battleMap,imp.progress);
+  imp.x=(pos.c-(battleMap.width-1)/2)*CELL;
+  imp.z=(pos.r-(battleMap.height-1)/2)*CELL;
 }
 function moveEnemies(dt,speed){
   var end=battleMap.path.length-1;
@@ -1380,11 +1434,14 @@ function moveEnemies(dt,speed){
     if(!raid)return;
   }
 }
-function tickRaid(dt,now=performance.now()){
+function combatUnpaused(){
+  var dialog=activeDialog();
+  return !dialog||dialog===shopOverlay||(run?.seconds&&dialog===offeringDialog);
+}
+function tickRaid(dt,now=combatNow,draw=true){
   if(defeatedShopkeeper||run?.done||mapTransition)return;
   var pace=finalRush((run?.deadline??Infinity)-now);
-  var dialog=activeDialog();
-  if(!dialog||dialog===shopOverlay||(run?.seconds&&dialog===offeringDialog)){
+  if(!draw||combatUnpaused()){
     battleTime+=dt;
     tickResidents(dt,false);
     var rushTime=dt*(pace.cadence-1);
@@ -1403,25 +1460,29 @@ function tickRaid(dt,now=performance.now()){
       if(raid&&!mergeInProgress&&!raidImps.length&&raid.batch===raid.batches.length)endWave();
     }
   }
-  if(!defeatedShopkeeper&&!run?.done)updateRaidHud(pace);
-  if(mode)drawBattle();
+  if(draw){
+    if(!defeatedShopkeeper&&!run?.done)updateRaidHud(pace);
+    if(mode)drawBattle();
+  }
 }
 function raidBurst(at,boss){
   var burst=document.createElement('div');burst.className='raid-burst'+(boss?' boss-burst':'');
   burst.style.left=at.x+'px';burst.style.top=at.y+'px';raidBursts.appendChild(burst);
   var ring=document.createElement('i');ring.className='raid-shockwave';burst.appendChild(ring);
   var amount=boss?38:13;
+  var last;
   for(var i=0;i<amount;i++){
     var coin=i%3===0,el=document.createElement('i'),angle=i*2.39996;
     var radius=(boss?125:45)*(.5+Math.random()*.5),x=Math.cos(angle)*radius,y=Math.sin(angle)*radius;
     el.className=coin?'raid-splash-coin':'raid-spark';burst.appendChild(el);
-    el.animate([
+    last=animateCombatEffect(el,[
       {transform:'translate(0,0) scale(.68)',opacity:1},
       {transform:'translate('+x+'px,'+(y*.6-(coin?radius:0))+'px) scale(1)',opacity:1,offset:.46},
       {transform:'translate('+x*1.3+'px,'+(y+(boss&&coin?105:18))+'px) rotate('+(i*19)+'deg) scale(.64)',opacity:0}
     ],{duration:boss?1250:520,easing:'cubic-bezier(.2,.65,.35,1)',delay:i%6*23,fill:'both'});
   }
-  setTimeout(function(){burst.remove();},boss?1400:670);
+  var remove=function(){burst.remove();};
+  last.finished.then(remove,remove);
 }
 function activeEnemies(){return raidImps.filter(function(imp){return imp.el&&imp.spawnsAt<=battleTime;});}
 function fireTowers(){
@@ -1462,7 +1523,7 @@ function hitShot(shot){
   if(shot.manual){
     var hit=target.resident?shot.life===target.life&&damageResident(target,spec.damage,x,z):damageStructure(target,spec.damage);
     if(hit){
-      if(!muted)TowerAudio.hit(raidAudio,shot.tier);
+      if(!muted)TowerAudio.hit(raidAudio,shot.tier,battleSpeed);
       if(!reducedMotion.matches)spawnParticles(toX,.3,toZ,spec.color,5,'pixelHit');
     }
     return;
@@ -1485,7 +1546,7 @@ function hitShot(shot){
     if(spec.type==='poison')target.poisonUntil=battleTime+3;
     impact(target);
   }
-  if(landed&&!muted)TowerAudio.hit(raidAudio,shot.tier);
+  if(landed&&!muted)TowerAudio.hit(raidAudio,shot.tier,battleSpeed);
   if(!reducedMotion.matches&&spec.type!=='beam'&&spec.type!=='gold')
     spawnParticles(toX,.3,toZ,spec.color,spec.radius?8:4,'pixelHit');
 }
@@ -1516,7 +1577,7 @@ function damageEnemy(imp,damage){
   awardBattleCoins(imp.coins);
   dismissEnemy(imp,true);
   if(imp.kind==='boss'){
-    var drops=['hammer','shuffle','rainbow'];
+    var drops=['shuffle','rainbow'];
     raid.bossDrop=drops[Math.floor(Math.random()*drops.length)];raid.bossWon=true;
     shopState.inventory[raid.bossDrop]++;renderTools();
     raidMessage('bossDown','victory',battleTime+4);shakeRaid(true);playSound('bossDown');
@@ -1626,7 +1687,11 @@ function drawBattle(){
 function drawTargets(point,width,height){
   var tower=selectedTower(),show=!!tower?.tier&&!armedTool&&!defeatedShopkeeper&&!run?.done;
   targetAuto.hidden=!show||!tower.manualTarget?.hp;
-  var labels=[];
+  var labels=[],top=54;
+  if(show){
+    var hudBottom=bossHud.hidden?speedControl:bossHud;
+    top=Math.min(Math.max(54,height-98),Math.max(54,raidHud.offsetTop+hudBottom.offsetTop+hudBottom.offsetHeight+4));
+  }
   for(var site of structures.concat(residents)){
     if(!site.hp)continue;
     var available=show&&canAimAt(tower,site);
@@ -1636,7 +1701,7 @@ function drawTargets(point,width,height){
     site.button.hidden=!available||Math.abs(point.x)>1||Math.abs(point.y)>1;
     if(site.button.hidden)continue;
     var [name,bar,reward]=site.button.children,summary=text(site.kind),payout=lootCopy(site.reward);
-    var hp=text('structureHP',site.hp,site.maxHp);
+    var hp=text('structureHP',Math.ceil(site.hp),site.maxHp);
     if(name.textContent!==summary)name.textContent=summary;
     if(bar.value!==site.hp||bar.max!==site.maxHp){bar.max=site.maxHp;bar.value=site.hp;}
     if(reward.textContent!==payout)reward.textContent=payout;
@@ -1647,13 +1712,13 @@ function drawTargets(point,width,height){
     }
     site.button.setAttribute('aria-pressed',tower.manualTarget===site);
     var x=THREE.MathUtils.clamp((point.x+1)*width/2,47,width-47);
-    var top=bossHud.hidden?54:90,y=THREE.MathUtils.clamp((1-point.y)*height/2-45,top,height-105);
+    var y=THREE.MathUtils.clamp((1-point.y)*height/2-45,top,Math.max(top,height-105));
     labels.push({site:site,x:x,y:y});
   }
   var targetOrder=labels.map(label=>label.site);
   // Keep manual targets reachable even when camera perspective bunches their labels.
   var columns=Math.max(1,Math.min(labels.length,Math.floor(width/90)));
-  var placed=[],ceiling=bossHud.hidden?54:86,floor=Math.max(ceiling,height-98);
+  var placed=[],ceiling=top,floor=Math.max(ceiling,height-98);
   labels.sort((a,b)=>a.y-b.y).forEach(function(label){
     var {site,x,y}=label;
     var best=Infinity;
@@ -1748,21 +1813,26 @@ function tickMapTransition(now){
   if(left<=0){finishMapTransition();return;}
   mapVeil.style.opacity=motion.replace?easeOutCubic(1-left/MAP_COVER_MS):Math.pow(left/MAP_REVEAL_MS,2);
 }
-function offeringWait(){
-  return Math.max(0,Math.ceil((offerReadyAt-Date.now())/1000));
-}
+function offeringWait(){return Math.ceil(offerRemaining/1000);}
 function disposeTower(){
   if(!canPlay()||mergeInProgress||armedTool||!selected)return;
   var {r,c}=selected,tower=board[r][c];
   if(!tower?.tier){showToast('rainbowOnly');return;}
-  var amount=Math.floor(ITEMS[tower.tier-1].mergeCoins/2);
   var from=screenPoint(tower.mesh.position);
   var target=centerOf(recycleButton);
   if(!reducedMotion.matches)flyTo(from,target,0,tower.tier);
-  showFloatLabel3D('+'+(mode==='blitz'?amount*10:amount),tower.mesh.position);
-  removeFromScene(tower.mesh);board[r][c]=null;clearSelRing();selected=null;
-  showToast(mode==='blitz'?'recyclePoints':'recycleReward',mode==='blitz'?amount*10:amount);
-  awardBattleCoins(amount);playSound('coins');persistRaid();drawBattle();
+  clearSelRing();selected=null;
+  recyclePiece(r,c);
+}
+function recyclePiece(r,c){
+  var piece=board[r][c],refund=TD.recycleValue(piece.tier,piece);
+  var amount=refund.coins+refund.salvage;
+  if(amount)showFloatLabel3D('+'+amount,piece.mesh.position);
+  removeFromScene(piece.mesh);board[r][c]=null;
+  coins+=refund.coins;salvage.coins+=refund.salvage;
+  updateCoinsUI();updateSalvage();
+  showToast(amount?'recycleReward':'recycleEmpty',amount);
+  playSound(amount?'coins':'hit');persistRaid();drawBattle();
 }
 var offeringButton=document.getElementById('td-offering'),offeringDialog=document.getElementById('offering-overlay');
 var offeringMatch=document.getElementById('offering-match');
@@ -1827,7 +1897,7 @@ function deliverOffering(){
   var wait=offeringWait();
   if(wait){showToast('offerWait',wait);return;}
   var recipe=offeringRecipeFor(preparedOffering),tier=preparedOffering,previous=hero.hp;
-  preparedOffering=0;offerReadyAt=Date.now()+OFFER_COOLDOWN_MS;
+  preparedOffering=0;offerRemaining=OFFER_COOLDOWN_MS;
   hero.hp=Math.min(10,hero.hp+recipe.hp);hero.energy=Math.min(100,hero.energy+recipe.energy);
   if(!reducedMotion.matches){
     flyTo(centerOf(offeringButton),centerOf(heroButton),0,tier);
@@ -1849,7 +1919,7 @@ function pumpkinShock(){
   hero.energy=0;
   activeEnemies().forEach(function(imp){
     if(!reducedMotion.matches)spawnParticles(imp.x,.36,imp.z,0xffcc60,7,'star_04');
-    imp.progress=Math.max(0,imp.progress-1);pathPosition(imp);addSlow(imp,.5,3);damageEnemy(imp,60);
+    imp.progress=Math.max(-battleMap.leadIn,imp.progress-1);pathPosition(imp);addSlow(imp,.5,3);damageEnemy(imp,60);
   });
   if(!reducedMotion.matches)raidBurst(centerOf(heroButton),true);
   showToast('shockCast');playSound('merge');shakeRaid(true);persistRaid();drawBattle();
@@ -2079,7 +2149,7 @@ function placeTrayItem(r,c){
   if(run?.level&&run.moves===0){showToast('noBuildMoves');return;}
   ensureTray();var tier=trayQueue.shift();ensureTray();
   placeItemMesh(r,c,tier,true);updateTrayUI();flashTile(r,c);saveGame();
-  if(run?.level&&run.moves!==undefined){run.moves--;checkLevel(performance.now());}
+  if(run?.level&&run.moves!==undefined){run.moves--;checkLevel();}
 }
 function flashTile(r,c){
   var cell=plotIndex(r,c),pad=tilesByPlot.get(cell).userData.pad;
@@ -2099,7 +2169,8 @@ function doMerge(r1,c1,r2,c2){
   if(baseTier>=8){showToast('maxTier');clearSelRing();selected=null;return;}
   mergeInProgress=true;
   document.getElementById('btn-modes').disabled=true;
-  var newTier=baseTier+1,earned=ITEMS[baseTier-1].mergeCoins,started=performance.now();
+  var newTier=baseTier+1,earned=ITEMS[baseTier-1].mergeCoins,started=combatNow;
+  var funding={paid:a.paid+b.paid,local:a.local+b.local};
   clearSelRing();selected=null;
   var m1=a.mesh,m2=b.mesh,p1=m1.position.clone(),p2=m2.position.clone();
   board[r1][c1]=null;board[r2][c2]=null;
@@ -2112,7 +2183,7 @@ function doMerge(r1,c1,r2,c2){
     },
     onDone:function(){
       removeFromScene(m1);removeFromScene(m2);
-      var nm=placeItemMesh(r2,c2,newTier,false);
+      var nm=placeItemMesh(r2,c2,newTier,false,funding);
       bounceScale(nm,1.55,0.48);
       spawnParticles(p2.x,p2.y+.26,p2.z,0xffaf48,22);
       spawnParticles(p2.x,p2.y+.12,p2.z,0xeac4f1,9,'star_04');
@@ -2122,7 +2193,7 @@ function doMerge(r1,c1,r2,c2){
       showFloatLabel3D('+'+award,p2);
       showToast(a.tier===0||b.tier===0?'rainbowMerged':mode==='blitz'?'blitzMerged':'merged',baseTier,newTier,award,mode==='blitz');
       document.getElementById('btn-modes').disabled=false;
-      if(run?.level)checkLevel(started);
+      if(run?.level)checkLevel();
     }
   });
 }
@@ -2130,8 +2201,8 @@ function doMerge(r1,c1,r2,c2){
 // ═══════════════════════════════════════════════════════════
 //  IDLE ANIMATIONS
 // ═══════════════════════════════════════════════════════════
-function tickIdle(dt){
-  idleT+=dt;
+function tickIdle(dt,elapsed=dt){
+  idleT+=elapsed;
   itemGroup.children.forEach(function(mesh){
     var d=mesh.userData,cell=board[d.r][d.c];
     if(!cell||cell.mesh!==mesh)return;
@@ -2159,11 +2230,30 @@ function tickIdle(dt){
 // ═══════════════════════════════════════════════════════════
 //  RENDER LOOP
 // ═══════════════════════════════════════════════════════════
+function stepCombat(wallMs){
+  if(defeatedShopkeeper||run?.done||mapTransition||document.hidden||!combatUnpaused())return;
+  // Resolve the same simulation ticks at every speed, painting only once per frame.
+  combatRemainder+=wallMs*battleSpeed;
+  for(var steps=0;steps<24&&combatRemainder+1e-7>=COMBAT_STEP;steps++){
+    combatRemainder-=COMBAT_STEP;
+    combatNow+=COMBAT_STEP;
+    offerRemaining=Math.max(0,offerRemaining-COMBAT_STEP);
+    var dt=COMBAT_STEP/1000,active=animQueue;animQueue=[];
+    active.forEach(function(tw){if(!tw.update(dt))animQueue.push(tw);});
+    idleT+=dt;
+    tickGuests(dt);
+    if(run&&combatNow+1e-7>=run.deadline)tickChallenge(run.deadline);
+    else tickRaid(dt,combatNow,false);
+    if(defeatedShopkeeper||run?.done||mapTransition)break;
+  }
+}
+document.addEventListener('visibilitychange',function(){lastTime=performance.now();});
 function animate(now){
   requestAnimationFrame(animate);
-  var dt=Math.min((now-lastTime)/1000,0.1);lastTime=now;
+  var elapsed=Math.max(0,now-lastTime);lastTime=now;
   if(!mode)return;
-  if(mapTransition)tickMapTransition(now);
+  var revealing=!!mapTransition;
+  if(revealing)tickMapTransition(now);
 
   // Smooth orbit
   camTheta  +=(camTargetTheta  -camTheta  )*0.08;
@@ -2172,14 +2262,16 @@ function animate(now){
   camX+=(camTargetX-camX)*.13;camZ+=(camTargetZ-camZ)*.13;
   setCameraFromSpherical();
 
-  var activeTweens=animQueue;animQueue=[];
-  activeTweens.forEach(function(tw){if(!tw.update(dt))animQueue.push(tw);});
-  if(mode==='endless'){tickGhostFloat(dt);tickShelfEarnings(now);tickRaid(dt);}
-  else if(!run.done){
-    tickGhostFloat(dt);tickChallenge(now);
-    if(!run.done)tickRaid(dt,now);
+  var beforeIdle=idleT;
+  if(!revealing)stepCombat(elapsed);
+  if(mode==='endless')tickShelfEarnings(now);
+  if(!defeatedShopkeeper&&!run?.done){
+    drawGuests();
+    if(run)tickChallenge(combatNow);
+    if(!run?.done)updateRaidHud(finalRush((run?.deadline??Infinity)-combatNow));
   }
-  tickIdle(dt);
+  tickIdle(idleT-beforeIdle,0);
+  drawBattle();
   renderer.render(scene,camera);
 }
 
@@ -2265,12 +2357,12 @@ languageControl.addEventListener('click',function(){
   try{localStorage.setItem(LANGUAGE_KEY,language);}catch(e){}
   applyPageCopy();
   updateSalvage();if(mode)drawBattle();
-  renderTools();renderOffering();if(shopOverlay.classList.contains('show'))renderMetaShop();
+  renderTools();renderOffering();renderBattleSpeed();if(shopOverlay.classList.contains('show'))renderMetaShop();
   updateDecreeCopy();
   if(mode==='endless')renderShopUI();
   renderModeStatus();
   updateLevelLabels();
-  if(run)renderChallengeHud(performance.now());
+  if(run)renderChallengeHud(combatNow);
   document.querySelectorAll('img[data-piece-icon][alt]:not([alt=""])').forEach(function(img){
     img.alt=itemName(Number(img.dataset.pieceIcon));
   });
@@ -2561,6 +2653,7 @@ function resetBoard(){
   preparedOffering=0;
   structureProgress={};salvage={coins:0,tools:{}};
   armedTool=null;
+  combatNow=combatRemainder=0;setBattleSpeed(1);
   document.getElementById('btn-modes').disabled=false;
   // Let existing particle tweens finish and release their GPU resources.
   animQueue=animQueue.filter(function(tween){return tween.particles;});
@@ -2576,7 +2669,7 @@ function enterBoard(){
   raidHud.hidden=false;drawBattle();updateRaidHud();
   ghosts=Array.from({length:NUM_GHOSTS},function(_,i){return makeGhost(i);});
   renderGhosts();
-  var recycleLabel=mode==='blitz'?'recycleTowerPoints':'recycleTower';
+  var recycleLabel='recycleTower';
   recycleButton.dataset.copyLabel=recycleButton.dataset.copyTitle=recycleLabel;
   recycleButton.title=text(recycleLabel);recycleButton.setAttribute('aria-label',recycleButton.title);
   document.getElementById('btn-modes').focus({preventScroll:true});
@@ -2586,7 +2679,7 @@ function relocationValue(items){
 }
 function putItems(items,previous){
   var plan=TD.layoutPieces(items,previous,battleMap,freePlots());
-  plan.placed.forEach(function(piece){placeItemMesh(piece.r,piece.c,piece.tier,false);});
+  plan.placed.forEach(function(piece){placeItemMesh(piece.r,piece.c,piece.tier,false,piece);});
   var refund=relocationValue(plan.overflow);
   refundRelocation(refund);
 }
@@ -2663,6 +2756,7 @@ function renderMetaShop(){
   var notice=document.getElementById('shop-notice');
   notice.textContent=shopNotice?text(shopNotice[0],shopName(shopNotice[1]),...shopNotice.slice(2)):'';
   HauntedShop.catalog[shopTab].forEach(function(item){
+    if(item.id==='hammer')return;
     var offer=HauntedShop.offer(shopState,item,coins,stars),owned=shopState.owned.includes(item.id);
     var row=document.createElement('div');row.className='shop-good';row.dataset.product=item.id;
     row.dataset.rarity=offerRarity(item);
@@ -2770,14 +2864,15 @@ HauntedShop.catalog.items.forEach(function(item){
 function toolFits(id){
   return id==='time'?mode==='blitz':id==='moves'?mode==='levels'&&run?.moves!==undefined:!!mode;
 }
-function toolStock(id){return (salvage.tools[id]||0)+shopState.inventory[id];}
+function toolStock(id){return id==='hammer'?Infinity:(salvage.tools[id]||0)+shopState.inventory[id];}
 function renderTools(){
   HauntedShop.catalog.items.forEach(function(item){
     var id=item.id,count=toolStock(id),btn=toolButtons[id],armed=armedTool===id;
     btn.hidden=!toolFits(id);btn.disabled=!!run?.done;
-    var label=armed?text('toolCancel',shopName(id)):count?text('toolUse',shopName(id),count):text('toolBuy',shopName(id),item.price);
+    var free=id==='hammer';
+    var label=armed?text('toolCancel',shopName(id)):free?text('hammerFree'):count?text('toolUse',shopName(id),count):text('toolBuy',shopName(id),item.price);
     btn.setAttribute('aria-label',label);btn.title=label;
-    btn.querySelector('.tool-count').textContent=count;
+    btn.querySelector('.tool-count').textContent=free?text('toolFree'):count;
     btn.querySelector('.tool-price').hidden=!!count;
     if(id==='hammer'||id==='rainbow')btn.setAttribute('aria-pressed',armed);
     btn.classList.toggle('tool-empty',!count);
@@ -2814,7 +2909,7 @@ function useTargetTool(r,c){
     if(!cell){showToast('hammerAim');return;}
     var pos=cell.mesh.position;
     spawnParticles(pos.x,pos.y+.2,pos.z,0xffa779,15);
-    board[r][c]=null;removeFromScene(cell.mesh);
+    recyclePiece(r,c);armTool(null);return;
   }else{
     if(cell||!buildable(plotIndex(r,c))){showToast('rainbowAim');return;}
     placeItemMesh(r,c,0,true);
@@ -2845,9 +2940,8 @@ function spendTool(id){
   else shopState.inventory[id]--;
   armTool(null);
   if(mode==='endless')saveGame();else persistGame();
-  playSound(id==='hammer'?'hit':'merge');showToast(id+'Done');
-  if(run)renderChallengeHud(performance.now());
-  if(run?.level)checkLevel(performance.now());
+  playSound('merge');showToast(id+'Done');
+  if(run)renderChallengeHud(combatNow);
 }
 
 function showChallengeDialog(title,args,content,actions){
@@ -2914,15 +3008,15 @@ function startChallenge(id){
     id>=6?[[2,0,3],[2,2,3],[2,4,2]]:[];
   putItems(layoutFromTuples(START_ITEMS.concat(extra)),LEGACY_LAYOUT);
   enterBoard();
-  var now=performance.now(),reveal=id?startMapTransition(null,now):0;
-  run.deadline=run.seconds?now+reveal+run.seconds*1000:Infinity;
-  renderChallengeHud(now);
+  if(id)startMapTransition(null,performance.now());
+  run.deadline=run.seconds?run.seconds*1000:Infinity;
+  renderChallengeHud(combatNow);
   if(id)showToast('newBattleMap',battleMap.id);
 }
 
 function canPlay(){
   if(!mode||defeatedShopkeeper||run?.done||mapTransition)return false;
-  if(run&&performance.now()>=run.deadline){tickChallenge(performance.now());return false;}
+  if(run&&combatNow+1e-7>=run.deadline){tickChallenge(run.deadline);return false;}
   return true;
 }
 function recordAction(action,earned,tier,now){
@@ -2974,7 +3068,7 @@ function tickChallenge(now){
   else if(run.cleared>=timedWaveMinimum(run.level))finishLevel();
   else finishLevel('timedShort');
 }
-function checkLevel(){if(run&&!run.done)renderChallengeHud(performance.now());}
+function checkLevel(){if(run&&!run.done)renderChallengeHud(combatNow);}
 function finishLevel(reason){
   var id=run.level,level=LEVELS[id-1],hp=hero.hp;
   var stars=reason?0:levelStars(id,hp);
@@ -3034,13 +3128,16 @@ Object.assign(GAME_COPY.en,{
   heroHealth:'Shopkeeper health',heroEnergy:'Pumpkin Shock charge',heroCast:'Cast Pumpkin Shock',heroOffer:'Shopkeeper',
   calm:'Calm',nervous:'Nervous',scared:'Scared',trembling:'Trembling',
   heroHit:(kind,n)=>`${raidEnemyName(kind)} reached the shopkeeper. −${n} HP`,heroLost:'The shopkeeper ran out of health.',
-  earlyWave:'Start the next wave early for 10% more coins',recycleTower:'Sell the selected piece for half value',
+  earlyWave:'Start the next wave early for 10% more coins',recycleTower:'Recycle the selected piece (up to 50% back)',
+  battleSpeed:'Battle speed',speedOption:n=>`Battle speed: ${n}×`,
+  speedUnlockTwo:'Unlock 2× by clearing 5 levels.',speedUnlockThree:'Unlock 3× by clearing 10 levels or earning three stars on levels 1–5.',
+  hammerFree:'Hammer: recycle a piece for free (up to 50% back)',toolFree:'Free',
   roadBlocked:'Enemies travel here. Build on an open plot.',plotDisrupted:'The Hollow King blocked this plot for the wave.',
   noBuildMoves:'No placements left. You can still merge and defend.',defendWaves:n=>`Survive ${n} waves.`,
   offerReward:(coins,hp,energy)=>`Offering accepted. +${coins} coins · +${hp} HP · ${energy}% charge`,
   offerWait:n=>`Next offering in ${n}s.`,
-  recycleReward:n=>`Piece sold for ${n} coins.`,relocationRefund:n=>`No room to relocate. Refunded ${n} coins.`,
-  recycleTowerPoints:'Sell the selected piece for points',recyclePoints:n=>`Piece sold for ${n} points.`,
+  recycleReward:n=>`Piece recycled. ${n} coins returned.`,recycleEmpty:'Piece recycled. No coins to return.',
+  relocationRefund:n=>`No room to relocate. Refunded ${n} coins.`,
   relocationPoints:n=>`No room to relocate. +${n} points.`,
   targetAuto:'Resume auto',salvageBalance:n=>`${n} run coins`,salvageReward:n=>`+${n} run coins`,
   salvageTool:name=>`${name} ×1`,salvagePlot:'New build plot',structureHP:(n,max)=>`${n} / ${max} HP`,
@@ -3069,13 +3166,16 @@ Object.assign(GAME_COPY.zh,{
   heroHealth:'店主生命值',heroEnergy:'南瓜冲击能量',heroCast:'释放南瓜冲击',heroOffer:'店主',
   calm:'平静',nervous:'紧张',scared:'惊恐',trembling:'颤抖',
   heroHit:(kind,n)=>`${raidEnemyName(kind)}冲到店主身边，扣除 ${n} 点生命。`,heroLost:'店主的生命值耗尽了。',
-  earlyWave:'提前开启下一波，金币奖励增加 10%',recycleTower:'以一半价值出售选中的棋子',
+  earlyWave:'提前开启下一波，金币奖励增加 10%',recycleTower:'回收所选棋子（最多返还 50%）',
+  battleSpeed:'战斗倍速',speedOption:n=>`战斗倍速：${n} 倍`,
+  speedUnlockTwo:'通关 5 个关卡即可解锁 2 倍速。',speedUnlockThree:'通关 10 个关卡，或第 1–5 关全部三星，即可解锁 3 倍速。',
+  hammerFree:'锤子：免费回收棋子（最多返还 50%）',toolFree:'免费',
   roadBlocked:'这是怪物路线，请在空闲建造格上放置棋子。',plotDisrupted:'此格本波已被空洞之王封锁。',
   noBuildMoves:'放置步数已用完，仍可合成和防守。',defendWaves:n=>`守住 ${n} 波入侵。`,
   offerReward:(coins,hp,energy)=>`上供成功。+${coins} 金币 · +${hp} 生命 · 能量 ${energy}%`,
   offerWait:n=>`还需 ${n} 秒才能再次上供。`,
-  recycleReward:n=>`已出售棋子，获得 ${n} 金币。`,relocationRefund:n=>`没有空位搬迁，已返还 ${n} 金币。`,
-  recycleTowerPoints:'出售所选棋子换取分数',recyclePoints:n=>`已出售棋子，获得 ${n} 分。`,
+  recycleReward:n=>`已回收棋子，返还 ${n} 金币。`,recycleEmpty:'已回收棋子，无金币可返还。',
+  relocationRefund:n=>`没有空位搬迁，已返还 ${n} 金币。`,
   relocationPoints:n=>`没有空位搬迁，补偿 ${n} 分。`,
   targetAuto:'恢复自动',salvageBalance:n=>`本局金币 ${n}`,salvageReward:n=>`+${n} 本局金币`,
   salvageTool:name=>`${name} ×1`,salvagePlot:'新增建造格',structureHP:(n,max)=>`${n} / ${max} 生命`,

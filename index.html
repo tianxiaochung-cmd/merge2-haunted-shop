@@ -111,8 +111,13 @@
     </button>
     <div id="map-veil" aria-hidden="true" hidden></div>
     <div id="raid-hud" hidden>
-      <strong id="raid-wave" role="status"></strong><span id="raid-left"></span>
+      <div id="raid-status"><strong id="raid-wave" role="status"></strong><span id="raid-left"></span></div>
       <span id="battle-map-name"></span>
+      <div id="battle-speed" role="group" data-copy-label="battleSpeed" aria-label="Battle speed">
+        <button type="button" data-speed="1" aria-pressed="true">1×</button>
+        <button type="button" data-speed="2" aria-pressed="false" aria-disabled="true">2×</button>
+        <button type="button" data-speed="3" aria-pressed="false" aria-disabled="true">3×</button>
+      </div>
       <div id="boss-hud" hidden>
         <div class="boss-heading"><strong data-copy="bossName">The Hollow King</strong><span id="boss-health-text"></span></div>
         <progress id="boss-health" value="0" data-copy-label="bossHealthLabel" aria-label="Boss health"></progress>

@@ -10,6 +10,33 @@ function load(name,symbol){
 }
 const TD=load('td.js','HauntedDefense');
 
+test('battle speed unlocks count completed levels and reward the first five perfect clears',()=>{
+  assert.equal(TD.speedCap({1:3,2:3,3:3,4:3,21:3}),1);
+  assert.equal(TD.speedCap({1:3,2:3,3:3,4:3,5:2}),2);
+  assert.equal(TD.speedCap({1:3,2:3,3:3,4:3,5:3}),3);
+  assert.equal(TD.speedCap(Object.fromEntries(Array.from({length:10},(_,i)=>[i+1,1]))),3);
+});
+
+test('recycling returns only half of actual funding, capped by tier, to the original wallets',()=>{
+  for(const [tier,paid,local,expected] of [
+    [2,0,0,[0,0]],[1,10,0,[5,0]],[2,18,9,[4,5]],
+    [1,20,10,[2,3]],[8,4000,4000,[0,640]],[0,0,0,[0,0]]
+  ]){
+    const result=TD.recycleValue(tier,{paid,local});
+    assert.deepEqual([result.coins,result.salvage],expected);
+    assert.ok(result.coins<=paid-local&&result.salvage<=local);
+  }
+});
+
+test('all maps add a walkable lead-in without moving the original road or plots',()=>{
+  for(const map of TD.maps){
+    assert.equal(map.leadIn,1.5);
+    const [a,b]=map.path, entry=TD.routePoint(map,-map.leadIn), start=TD.routePoint(map,0);
+    assert.equal(Math.hypot(entry.r-start.r,entry.c-start.c),1.5);
+    assert.equal((entry.r-start.r)*(TD.row(b,map)-start.r)+(entry.c-start.c)*(TD.col(b,map)-start.c),-1.5);
+  }
+});
+
 test('new enemy families rotate through existing wave slots without changing Boss or elite timing',()=>{
   const seen=new Set();
   for(let rank=1;rank<=4;rank++){
@@ -193,20 +220,26 @@ test('eight hit cues are short and simultaneous fire cannot stack unbounded',()=
   const param=()=>({setValueAtTime(value){this.initial=value;},exponentialRampToValueAtTime(){}});
   const ctx={state:'running',currentTime:0,destination:{},
     createGain(){return {gain:param(),connect(){return this;},disconnect(){}};},
+    tones:[],
     createOscillator(){
-      return {frequency:param(),connect(){return this;},disconnect(){},start(){},
-        stop(end){sounds.push([this.type,this.frequency.initial,+(end-ctx.currentTime).toFixed(3)]);}};
+      const tone={frequency:param(),connect(){return this;},disconnect(){},start(){},
+        stop(end){this.end=end;sounds.push([this.type,this.frequency.initial,+(end-ctx.currentTime).toFixed(3)]);}};
+      this.tones.push(tone);return tone;
     }
   };
   for(let tier=1;tier<=8;tier++){
     ctx.currentTime=tier;
     assert.equal(audio.hit(ctx,tier),true);
     assert.equal(audio.hit(ctx,tier),false);
+    ctx.tones.at(-1).onended();
   }
   assert.equal(new Set(sounds.map(s=>s.join())).size,8);
   assert.ok(sounds.every(([, ,duration])=>duration>=.04&&duration<=.13));
-  assert.equal(audio.hit(ctx,1),true);
-  assert.equal(audio.hit(ctx,2),false);
-  ctx.currentTime+=.05;
-  assert.equal(audio.hit(ctx,2),true);
+  assert.equal(audio.hit(ctx,1,3),true);
+  assert.equal(audio.hit(ctx,2,3),true);
+  assert.equal(audio.hit(ctx,3,3),false);
+  assert.equal(sounds.at(-1)[2],.025);
+  ctx.currentTime+=.1;
+  ctx.tones.slice(-2).forEach(tone=>tone.onended());
+  assert.equal(audio.hit(ctx,3,3),true);
 });

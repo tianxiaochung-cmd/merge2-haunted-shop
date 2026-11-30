@@ -11,7 +11,7 @@ var HauntedShop=(function(){
       product('ghosts','crown',500,0,'crown'),product('ghosts','jack',800,20,'pumpkin')],
     pieces:[product('pieces','classic',0,0,'pumpkin'),product('pieces','neon',500,0,'pumpkin'),
       product('pieces','retro',1000,25,'pumpkin')],
-    items:[product('items','hammer',50,0,'hammer'),product('items','shuffle',80,0,'shuffle'),
+    items:[product('items','hammer',0,0,'hammer'),product('items','shuffle',80,0,'shuffle'),
       product('items','rainbow',150,0,'rainbow'),product('items','time',100,0,'time'),
       product('items','moves',100,0,'moves')]
   };
@@ -30,12 +30,14 @@ var HauntedShop=(function(){
       equipped[tab]=catalog[tab].some(function(item){return item.id===skin&&owned.includes(skin);})?skin:base;
     });
     catalog.items.forEach(function(item){
+      if(item.id==='hammer')return;
       var count=data.inventory?.[item.id];
       inventory[item.id]=Number.isSafeInteger(count)&&count>0?count:0;
     });
     return {owned:owned,equipped:equipped,inventory:inventory};
   }
   function offer(state,item,coins,stars){
+    if(item.id==='hammer')return 'toolFree';
     if(state.equipped[item.category]===item.id)return 'shopEquipped';
     if(state.owned.includes(item.id))return 'shopEquip';
     if(stars<item.stars)return 'shopStars';
