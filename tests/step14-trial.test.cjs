@@ -1,0 +1,110 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const vm = require('node:vm');
+const { test } = require('node:test');
+
+function loadTrial(globals = {}) {
+  const ctx = vm.createContext(globals);
+  for (const file of ['td.js', 'trial.js']) {
+    vm.runInContext(readFileSync(join(__dirname, '..', file), 'utf8'), ctx, { filename: file });
+  }
+  return ctx.HauntedTrial;
+}
+module.exports = { loadTrial };
+if (require.main === module) {
+  const trial = loadTrial();
+  const open = run => run.map.build.filter(cell => !run.board.has(cell));
+  test('opening is an isolated, atomic ledger and the choice locks once', () => {
+    const storage = new Proxy({}, { get() { throw Error('classic save read'); }, set() { throw Error('classic save write'); } });
+    const run = loadTrial({ localStorage: storage }).create(0);
+    assert.equal(run.coins, 12);
+    assert.equal(run.board.size, 3);
+    assert.equal(run.begin(), false);
+    assert.equal(run.place(open(run)[0], 'buy'), false);
+    assert.equal(run.choose('business'), true);
+    assert.equal(run.choose('ritual'), false);
+    assert.equal(run.place(-1, 'buy'), false);
+    assert.equal(run.coins, 12);
+    assert.equal(run.place(open(run)[0], 'buy'), true);
+    assert.equal(run.place(open(run)[0], 'buy'), false);
+    const t2 = [...run.board].find(([, p]) => p.tier === 2)[0];
+    assert.equal(run.order(1, t2), true);
+    assert.equal(run.order(1, t2), false);
+    for (let i = 0; i < 3; i++) assert.equal(run.place(open(run)[0]), true);
+    assert.equal(run.place(open(run)[0]), false);
+    assert.equal(run.coins, 18);
+    assert.equal(run.ledger.reduce((sum, e) => sum + e.delta, 0), run.coins);
+  });
+  test('preparation and pause stop the same clock and prevent paused purchases', () => {
+    const run = trial.create(2);
+    for (let i = 0; i < 100; i++) run.tick();
+    assert.equal(run.time, 0);
+    run.choose('ritual');
+    run.begin();
+    for (let i = 0; i < 50; i++) run.tick();
+    const progress = run.enemies[0].progress;
+    run.pause();
+    for (let i = 0; i < 100; i++) run.tick();
+    assert.equal(run.time, 2500);
+    assert.equal(run.enemies[0].progress, progress);
+    assert.equal(run.place(open(run)[0]), false);
+    run.pause();
+    run.tick();
+    assert.equal(run.time, 2550);
+  });
+  test('deterministic ritual consumes two actual towers and never mints currency', () => {
+    const run = trial.create(0);
+    run.choose('ritual');
+    const a = [...run.board].find(([, p]) => p.tier === 2)[0];
+    const b = open(run)[0];
+    run.place(b);
+    assert.equal(run.craft(a, a), false);
+    assert.equal(run.craft(a, b), true);
+    assert.equal(run.board.has(a) || run.board.has(b), false);
+    assert.equal(run.deliver(), true);
+    assert.equal(run.deliver(), false);
+    assert.equal(run.energy, 75);
+    assert.equal(run.coins, 12);
+    assert.equal(run.shock(), false);
+  });
+  test('a deadline resolves once without sending another stage grant; death takes priority', () => {
+    for (const doomed of [false,true]){
+      const run=trial.create(2);
+      run.choose('business'); run.begin(); run.tick();
+      run.time=119950;
+      run.cleared=5;
+      const e=run.enemies[0];
+      if (doomed) {run.hp=1;e.progress=run.map.path.length-1-.01;}
+      run.tick(); run.tick();
+      assert.equal(run.time,120000);
+      assert.equal(run.state,doomed?'lost':'won');
+      assert.equal(run.reason,doomed?'health':'cleared');
+      assert.equal(run.coins,12);
+    }
+  });
+  test('all 81 sequences replay on fixed inputs and never cross budget or ledger boundaries', () => {
+    const {matrix,replay}=require('./step14-trial-replay.cjs');
+    const runs=matrix();
+    assert.equal(runs.length,81);
+    const allowed=['base','waves','order','buy'];
+    for (const entry of runs) for (const r of Object.values(entry)){
+      let balance=0;
+      for (const e of r.ledger){
+        assert.ok(allowed.includes(e.kind));
+        balance+=e.delta;
+        assert.ok(balance>=0);
+      }
+      assert.equal(balance,r.coins);
+      assert.ok(r.ledger.filter(e=>e.kind==='waves').length<=2);
+      assert.ok(r.ledger.filter(e=>e.kind==='order').length<=6);
+      assert.ok(r.ledger.filter(e=>e.kind==='buy').length<=(r.sequence[2]==='business'?6:5));
+      assert.ok(['won','lost'].includes(r.state));
+    }
+    for(let level=0;level<3;level++) assert.ok(runs.some(({targeted:r})=>r.level===level && r.state==='won'));
+    const castle=replay(1,['business','business','business']);
+    assert.equal(castle.bossHp,0);
+    assert.deepEqual(castle.phases.map(p=>[p.first,p.last]),[[1,2],[3,5],[6,7]]);
+    assert.equal(replay(2,['defense','defense','defense']).time,120000);
+  });
+}

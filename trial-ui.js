@@ -1,0 +1,344 @@
+(function(TD, Trial){
+  const byId = id => document.getElementById(id);
+  const copy = {
+    title:['Workshop Trials','工坊试炼'], back:['Classic game','经典游戏'], controls:['Battle controls','战斗操作'],
+    cards:['Phase cards','阶段卡'], boss:['Castle Boss','古堡首领'], plot:['Tower plot','塔位'], ledger:['Workshop ledger','工坊账本'],
+    workshop:['Workshop','工坊币'], hp:['HP','生命'], wave:['Wave','波'], phase:['Phase','阶段'], choose:['Choose one card','选择一张阶段卡'],
+    mark:['Mark a highlighted plot or tower','指定高亮的塔位或塔'], start:['Start wave','开始战斗'],
+    pause:['Pause','暂停'], resume:['Resume','继续'], retry:['Retry trial','重开试炼'], shock:['Shock','冲击'],
+    won:['Trial cleared','试炼通关'], health:['The keeper fell','店主生命耗尽'], deadline:['Time expired before Wave 5 was resolved','时间耗尽，第 5 波尚未处理完'],
+    bossLoss:['The Boss reached the shop','首领闯入了店铺'], tier:['T','T'], empty:['Empty','空位'], high:['High ground','高台'],
+    sealed:['Dormant in Wave 6','第 6 波休眠'], pick:['Select a plot','选择塔位'], free:['Deploy','免费部署'],
+    buy:['Buy','采购'], second:['Buy second','采购候补'], order:['Fill order','交单'], filled:['Filled','已交'],
+    supply:['Queue','供货'], recycle:['Recycle · no refund','回收 · 不返币'], craft:['Make offering','合制供品'],
+    offer:['Deliver','上供'], confirm:['Confirm','确认'], cancel:['Cancel','取消'],
+    pair:['Select a second matching tower','选择另一座同阶塔'], blocked:['Action unavailable','此操作不可用'],
+    info:['Select a match to merge or an empty plot to move during prep.','点同阶塔合成；准备时点空位搬塔。'],
+    base:['Phase supplies','阶段配给'], waves:['Wave supplies','波次补给'],
+    webgl:['3D unavailable. Select tower plots from the list.','3D 不可用，请从列表选塔位。'],
+    cleared:['Waves resolved','已处理波次'], kills:['Defeated','击杀'], leaks:['Escaped','漏怪'],
+    chooseLanguage:['Switch to Chinese','切换到英文']
+  };
+  const names = [['Graveyard','墓道三波'],['Castle','古堡七波'],['Highway','公路限时']];
+  const threats = [
+    [['Two small packs test your first firing lanes.','两小批怪检验开局射界。'],['Fast fliers follow the first pack.','快飞怪跟随第一批入场。'],['Heavy ghosts screen a rush of fliers.','重怪掩护快飞怪突袭。']],
+    [['The second wave mixes in a flier.','第 2 波夹杂飞怪。'],['Fliers probe the line; heavies and an elite follow.','飞怪探线，随后是重怪与精英。'],['W6 seals plots 3·4 and 5·6. W7: stop the 800 HP Boss.','第 6 波封住 3·4 与 5·6 塔位。第 7 波须拦住 800 HP 首领。']],
+    [['Resolve at least five waves and survive 120 battle seconds.','存活至有效战斗 120 秒，且至少处理完 5 波。'],['Fliers pull ahead of the heavy rear guard.','飞怪在前，重怪殿后。'],['Tighter, faster packs. Resolve Wave 5 before time runs out.','批次更密、移动更快；截止前须处理完第 5 波。']]
+  ];
+  const cards = [
+    [[['Field · Raised plot','阵地 · 临时高台'],['Mark a non-high plot: its tower gains +0.5 range.','指定一个非高台塔位，驻塔射程 +0.5。']],
+     [['Trade · Opening order','营业 · 开门订单'],['Deliver one T2 for 18 instead of 12.','交一座 T2，得 18 币而非 12。']],
+     [['Rite · First gift','仪式 · 祭桌首礼'],['Your first offering grants 75 charge instead of 50.','首份供品充能 75，而非 50。']]],
+    [[['Field · Crossfire','阵地 · 转角协防'],['Marked splash tower: +0.25 blast radius. No splash tower? Mark one for +0.25 range.','标记溅射塔，半径 +0.25。没有溅射塔则指定任一塔，射程 +0.25。']],
+     [['Trade · Selective stock','营业 · 定向进货'],['The first purchase can take the second piece for 12.','本段首笔可花 12 币买候补棋。']],
+     [['Rite · Emergency gift','仪式 · 应急献礼'],['The first offering heals one extra HP, up to 10.','首份供品额外回 1 血，上限 10。']]],
+    [[['Field · Last stand','阵地 · 守门楔子'],['Marked tower: +25% direct damage in the final three tiles.','标记塔对终点前三格内的目标直伤 +25%。']],
+     [['Trade · Rush order','营业 · 加急补给'],['Buy up to three pieces this phase, still 12 each.','本段最多买三枚，每枚仍为 12 币。']],
+     [['Rite · Lingering shock','仪式 · 延长冲击'],['Shock slows for 4.5 seconds instead of 3.','冲击减速持续 4.5 秒，而非 3 秒。']]]
+  ];
+  let lang = 0, level, run, selected, pending, note, field, actionKey, last = null, carry = 0;
+  const t = key => (copy[key] || [key,key])[lang];
+  const put = (id, text) => { const el = byId(id); if (el.textContent !== text) el.textContent = text; };
+  const button = (text, fn, disabled=false) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = text; b.disabled = disabled; b.onclick = fn;
+    return b;
+  };
+  const tileName = cell => `${TD.row(cell,run.map)+1}·${TD.col(cell,run.map)+1}`;
+  const running = () => !!run.card && ['prep','battle'].includes(run.state);
+  function chooseCell(cell){
+    if (!run.available(cell)) return;
+    note = '';
+    if (pending){
+      const {type,source} = pending;
+      if (type === 'mark' && run.mark(cell)) pending = null;
+      else if (type === 'craft'){
+        if (run.canCraft(source,cell)) pending = {type:'confirmGift',source,cell};
+        else note = 'pair';
+      } else if (['free','buy','second'].includes(type)){
+        if (run.place(cell,type)) pending = null;
+        else note = 'blocked';
+      }
+    } else if (selected != null && selected !== cell && (run.merge(selected,cell) || run.move(selected,cell))) {
+      note = '';
+    }
+    selected = cell;
+    byId('plot-list').value = String(cell);
+    sync();
+  }
+  function reset(i){
+    level = i; run = Trial.create(i); selected = null; pending = null; note = '';
+    carry = 0;
+    field?.clear();
+    const list = byId('plot-list');
+    list.replaceChildren(new Option(t('pick'),''));
+    const layer = byId('plots');
+    layer.replaceChildren();
+    for (const cell of run.map.build){
+      const b = button('',() => chooseCell(cell));
+      b.className = 'plot'; b.tabIndex = -1; b.dataset.cell = cell;
+      layer.append(b);
+      list.add(new Option(tileName(cell),String(cell)));
+    }
+    if (scene) field = landscape(run.map);
+    actionKey = '';
+    sync();
+  }
+  function sync(){
+    const wave = run.state === 'prep' ? run.cleared+1 : run.wave;
+    const end = ['won','lost'].includes(run.state);
+    const time = Math.ceil(run.spec.deadline ? (run.spec.deadline-run.time)/1000 : run.time/1000);
+    put('vitals',`${t('hp')} ${run.hp}/10`);
+    put('wave',`${t('phase')} ${run.phase+1} · ${t('wave')} ${wave}/${run.spec.waves.length}`);
+    put('clock',`${Math.floor(time/60)}:${String(time%60).padStart(2,'0')}`);
+    put('money',`${t('workshop')} ${run.coins}`);
+    byId('boss').hidden = run.bossHp == null || run.bossHp === 0;
+    if (!byId('boss').hidden) {
+      byId('boss-hp').value = run.bossHp;
+      put('boss-text',`${t('boss')} · ${Math.ceil(run.bossHp)}/800`);
+    }
+    const key = JSON.stringify([level,lang,run.phase,run.state,run.card,run.hp,run.free,run.coins,run.paid,run.queue,
+      run.orders,run.energy,run.gift,run.enemies.some(e=>e.progress>=0),[...run.board].map(([c,p])=>[c,p.tier]),
+      selected,pending,note,wave,run.ledger.length]);
+    if (key === actionKey) return;
+    actionKey = key;
+    document.querySelectorAll('[data-text]').forEach(el => { el.textContent = t(el.dataset.text); });
+    document.querySelectorAll('[data-label]').forEach(el => el.setAttribute('aria-label',t(el.dataset.label)));
+    byId('language').setAttribute('aria-label',t('chooseLanguage'));
+    const tabs = byId('levels');
+    if (tabs.dataset.lang !== String(lang) || tabs.dataset.level !== String(level)){
+      tabs.dataset.lang = lang; tabs.dataset.level = level;
+      tabs.replaceChildren(...names.map((name,i)=>{
+        const b = button(name[lang],()=>{ if (i !== level) reset(i); });
+        b.setAttribute('aria-pressed', i === level);
+        return b;
+      }));
+    }
+    const valid = running();
+    const tile = run.available(selected) ? run.board.get(selected) : null;
+    const titles = byId('plot-list');
+    titles.options[0].text = t('pick');
+    run.map.build.forEach((cell,i)=>{
+      const p = run.board.get(cell), b = byId('plots').children[i];
+      const name = `${tileName(cell)} · ${p ? 'T'+p.tier : t('empty')}${!run.available(cell) ? ' · '+t('sealed') : run.map.high.includes(cell) ? ' · '+t('high') : ''}`;
+      titles.options[i+1].text = name; titles.options[i+1].disabled = !run.available(cell);
+      b.title = name; b.disabled = !run.available(cell) || end;
+      b.toggleAttribute('data-selected',cell === selected || pending?.type === 'mark' && run.canMark(cell));
+      b.toggleAttribute('data-marked',run.marked(cell));
+    });
+    const primary = byId('primary'), shock = byId('shock');
+    primary.textContent = t(end ? 'retry' : run.state === 'prep' ? 'start' : run.state === 'paused' ? 'resume' : 'pause');
+    primary.disabled = run.state === 'prep' && (!run.card || run.needsMark());
+    shock.textContent = `${t('shock')} ${run.energy}%`;
+    shock.disabled = run.state !== 'battle' || run.energy !== 100 || !run.enemies.some(e=>e.progress>=0);
+    const options = byId('cards');
+    const cardState = `${lang}.${level}.${run.phase}.${run.card}`;
+    if (options.dataset.state !== cardState){
+      options.dataset.state = cardState;
+      options.replaceChildren(...cards[run.phase].map(([label,desc],i)=>{
+        const track = Trial.tracks[i];
+        if (run.card && run.card !== track) return null;
+        const b = button('',()=>{ if (run.choose(track)){
+          pending = track === 'defense' && run.map.build.some(run.canMark) ? {type:'mark'} : null;
+          sync(); byId(pending ? 'plot-list' : 'primary').focus();
+        }});
+        const strong = document.createElement('strong'), span = document.createElement('span');
+        strong.textContent = label[lang]; span.textContent = desc[lang]; b.append(strong,span);
+        b.disabled = !!run.card;
+        return b;
+      }).filter(Boolean));
+    }
+    put('threat',end ? `${t(run.state === 'won' ? 'won' : run.reason === 'boss' ? 'bossLoss' : run.reason)} · ${t('cleared')} ${run.cleared} · ${t('kills')} ${run.kills} · ${t('leaks')} ${run.leaks}`
+      : !run.card ? `${t('choose')} · ${threats[level][run.phase][lang]}` : threats[level][run.phase][lang]);
+    const list = byId('action-list'), focused = document.activeElement?.dataset.action;
+    list.replaceChildren();
+    const add = (id,label,fn,disabled=false) => {
+      const b = button(label,()=>{ fn(); sync(); },disabled);
+      b.dataset.action = id; list.append(b);
+    };
+    const queue = run.queue.slice(0,3).map(n=>'T'+n).join(' / ') || '0';
+    if (!end && run.card){
+      const start = type => {
+        if (run.open(selected) && run.place(selected,type)) pending = null;
+        else pending = {type};
+      };
+      if (!pending || ['free','buy','second'].includes(pending.type)) {
+        const packed = !run.map.build.some(run.open);
+        add('free',`${t('free')} ${run.free}`,()=>start('free'),!valid || !run.free || !run.queue.length || packed);
+        add('buy',`${t('buy')} T${run.queue[0] || '–'} · ${Trial.price} (${run.cap-run.paid})`,()=>start('buy'),
+          !valid || !run.queue.length || run.paid >= run.cap || run.coins < Trial.price || packed);
+        if (run.swapBuy()) add('second',`${t('second')} T${run.queue[1]} · ${Trial.price}`,()=>start('second'),!valid || run.coins < Trial.price || packed);
+      }
+      if (!pending){
+        run.orders.forEach((o,i)=>add(`order${i}`,`T${o.tier} · ${o.done ? t('filled') : '+'+o.coins+' '+t('order')}`,
+          ()=>{run.order(i,selected); selected=null; titles.value='';},!valid || tile?.tier !== o.tier || o.done));
+        if (run.canRecycle(selected)) add('recycle',t('recycle'),()=>{pending={type:'recycle',source:selected};});
+        if (run.map.build.some(cell=>run.canCraft(selected,cell))) add('craft',t('craft'),()=>{pending={type:'craft',source:selected};});
+        if (run.gift){
+          const gain = run.giftYield();
+          add('offer',`${t('offer')} T${run.gift} · +${gain.hp} ${t('hp')}, +${gain.energy}%`,()=>run.deliver(),!valid || !gain.hp && !gain.energy);
+        }
+      } else if (pending.type !== 'mark'){
+        if (['confirmGift','recycle'].includes(pending.type)) add('confirm',t('confirm'),()=>{
+          if (pending.type === 'confirmGift') run.craft(pending.source,pending.cell);
+          else run.recycle(pending.source);
+          pending=null; selected=null; titles.value='';
+        });
+        add('cancel',t('cancel'),()=>{pending=null;});
+      }
+    }
+    if (focused) list.querySelector(`[data-action="${focused}"]:not(:disabled)`)?.focus({preventScroll:true});
+    const hint = {mark:'mark',craft:'pair',confirmGift:'craft',recycle:'recycle',free:'pick',buy:'pick',second:'pick'};
+    put('selection',end || !run.card ? '' : `${t('supply')}: ${queue}${tile ? ` · T${tile.tier} / ${run.range(selected).toFixed(2)}` : ''}`);
+    put('notice', note ? t(note) : pending ? t(hint[pending.type]) : selected != null && tile ? t('info') : '');
+    byId('ledger-items').replaceChildren(...run.ledger.map(e=>{
+      const li=document.createElement('li'); li.textContent=`${t('phase')} ${e.phase} · ${t(e.kind)} ${e.delta > 0 ? '+' : ''}${e.delta}`; return li;
+    }));
+  }
+  byId('primary').onclick = ()=>{
+    if (run.state === 'won' || run.state === 'lost') return reset(level);
+    if (run.state === 'prep') run.begin(); else run.pause();
+    pending = null; note = ''; carry = 0; sync();
+  };
+  byId('shock').onclick = ()=>{run.shock(); sync();};
+  byId('plot-list').onchange = e => { if (e.target.value !== '') chooseCell(Number(e.target.value)); };
+  byId('language').onclick = e=>{
+    lang ^= 1; document.documentElement.lang = lang ? 'zh-CN' : 'en';
+    e.currentTarget.textContent = lang ? 'EN' : '中文'; e.currentTarget.lang = lang ? 'en' : 'zh-CN'; sync();
+  };
+  document.addEventListener('visibilitychange',()=>{
+    last = null; carry = 0;
+    if (document.hidden && run.state === 'battle') {run.pause(); pending=null; sync();}
+  });
+
+  const bounds = byId('field');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  let renderer, scene, camera;
+  if (byId('battle').getContext('webgl2', {antialias:true,alpha:false}) ||
+      byId('battle').getContext('webgl', {antialias:true,alpha:false})){
+    renderer = new THREE.WebGLRenderer({canvas:byId('battle'),antialias:true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x263237);
+    scene.fog = new THREE.FogExp2(0x263237,.025);
+    camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,90);
+    const light = new THREE.DirectionalLight(0xffd9b3,2.05);
+    light.position.set(-5,9,6);
+    scene.add(light,new THREE.HemisphereLight(0xc7e9ff,0x7e6451,1.20));
+    BattleScenery.atlasReady.catch(()=>{});
+  } else {
+    byId('battle').hidden = true;
+    bounds.insertAdjacentText('beforeend',t('webgl'));
+  }
+  function landscape(map){
+    const group = new THREE.Group(), actors = new Map(), towers = new Map(), mats = new Map();
+    const owned = [];
+    const point = cell => new THREE.Vector3(TD.col(cell,map)-(map.width-1)/2,0,TD.row(cell,map)-(map.height-1)/2);
+    const xy = e => new THREE.Vector3(e.c-(map.width-1)/2,0,e.r-(map.height-1)/2);
+    const entry = point(map.path[0]), dir = entry.clone().sub(point(map.path[1]));
+    const house = entry.clone().addScaledVector(dir,1.12+map.leadIn), end = point(map.path.at(-1));
+    const scenery = BattleScenery.build(map,house,point);
+    group.add(scenery); scene.add(group);
+    const stone = new THREE.CylinderGeometry(.42,.5,.12,8);
+    owned.push(stone);
+    const matte = color => {
+      if (!mats.has(color)){
+        const mat = new THREE.MeshStandardMaterial({color,roughness:1}); mats.set(color,mat); owned.push(mat);
+      }
+      return mats.get(color);
+    };
+    const road = map.path.map(point);
+    const pads = new Map();
+    map.build.forEach(cell=>{
+      const pad=new THREE.Mesh(stone,matte(map.high.includes(cell)?0x87977d:0x567970));
+      pad.position.copy(point(cell)); if (map.high.includes(cell)) pad.position.y = .1;
+      group.add(pad); pads.set(cell,pad);
+    });
+    const rangeMat = new THREE.MeshBasicMaterial({color:0xffdc98,transparent:true,opacity:.72,side:THREE.DoubleSide});
+    const rangeShape = new THREE.RingGeometry(.98,1,64);
+    owned.push(rangeMat,rangeShape);
+    const ring = new THREE.Mesh(rangeShape,rangeMat); ring.rotation.x=-Math.PI/2; group.add(ring);
+    const keeper=BattleScenery.character('ghost');
+    keeper.position.copy(end); keeper.scale.setScalar(.93); group.add(keeper);
+    const v = new THREE.Vector3();
+    function resize(){
+      const w=bounds.clientWidth,h=bounds.clientHeight,aspect=w/h;
+      if (!w || !h) return;
+      renderer.setSize(w,h,false);
+      const target = house.clone().add(end).multiplyScalar(.30);
+      camera.position.set(target.x+.05,h < 420 ? 19 : 16,target.z+9.1);
+      camera.lookAt(target); camera.updateMatrixWorld();
+      const frame = [...map.build.map(point), ...road, house, end];
+      let x=0,y=0;
+      for (const p of frame) for (const height of [-.1,1.35]){
+        v.copy(p); v.y=height; v.applyMatrix4(camera.matrixWorldInverse);
+        x=Math.max(x,Math.abs(v.x)); y=Math.max(y,Math.abs(v.y));
+      }
+      const half=Math.max(y+1.05,(x+1.06)/aspect);
+      camera.left=-half*aspect; camera.right=half*aspect; camera.top=half; camera.bottom=-half; camera.updateProjectionMatrix();
+      for (const b of byId('plots').children){
+        v.copy(point(Number(b.dataset.cell))).project(camera);
+        b.style.left=`${50+v.x*50}%`; b.style.top=`${50-v.y*50}%`;
+        const size=Math.min(42,Math.max(16,h/half*.265));
+        b.style.width=`${size}px`; b.style.height=`${size}px`;
+      }
+    }
+    const observer=new ResizeObserver(resize); observer.observe(bounds); resize();
+    return {
+      clear(){ observer.disconnect(); BattleScenery.dispose(scenery); scene.remove(group); owned.forEach(asset=>asset.dispose()); },
+      draw(now){
+        const seconds=run.time/1000, motion=!reduce.matches;
+        for (const [cell,model] of towers) if (run.board.get(cell)?.id !== model.userData.id ||
+            run.board.get(cell)?.tier !== model.userData.tier) {group.remove(model); towers.delete(cell);}
+        for (const [cell,p] of run.board){
+          let model=towers.get(cell);
+          if (!model){
+            model=new THREE.Group(); model.add(ShopVisuals.item(p.tier)); group.add(model); towers.set(cell,model);
+            model.userData={id:p.id,tier:p.tier};
+            model.position.copy(point(cell)); model.position.y=map.high.includes(cell) ? .17 : .08;
+            model.scale.setScalar(.83);
+          }
+          const rig=model.children[0];
+          ShopVisuals.strike(rig,p.lastFire/1000);
+          ShopVisuals.pose(rig,p.tier,run.state === 'prep' ? now+cell*.08 : seconds+cell*.08,seconds,motion);
+          model.rotation.y = run.state === 'battle' && p.aim && p.aim.hp > 0
+            ? Math.atan2(p.aim.c-TD.col(cell,map),p.aim.r-TD.row(cell,map)) : 0;
+          model.visible=run.available(cell);
+        }
+        for (const [cell,pad] of pads) pad.material=matte(!run.available(cell)?0x533c69:run.marked(cell)?0x65a98f:map.high.includes(cell)?0x889879:0x567970);
+        const reach=run.range(selected);
+        ring.visible=reach>0;
+        if (reach>0){ring.position.copy(point(selected));ring.position.y=.065;ring.scale.setScalar(reach);}
+        const active=new Set(run.enemies.map(e=>e.id));
+        for (const [id,model] of actors) if (!active.has(id)) {group.remove(model); actors.delete(id);}
+        const skins={imp:'skeleton',heavy:'zombie',flying:'ghost',elite:'vampire',boss:'vampire'};
+        for (const e of run.enemies){
+          let model=actors.get(e.id);
+          if (!model){model=BattleScenery.character(skins[e.kind]);model.scale.setScalar(e.kind==='boss'?1.64:e.kind==='heavy'?.92:.66);group.add(model);actors.set(e.id,model);}
+          model.position.copy(xy(e));
+          const next=TD.routePoint(map,Math.min(map.path.length-1,e.progress+.12));
+          model.rotation.y=Math.atan2(next.c-e.c,next.r-e.r);
+          model.position.y=e.kind==='flying'?.37:0;
+          for (const [side,sign] of [['left',1],['right',-1]]){
+            const leg=model.getObjectByName(`leg-${side}`);
+            if (leg) leg.rotation.x=Math.sin(seconds*11+e.id)*sign*.45;
+          }
+        }
+        renderer.render(scene,camera);
+      }
+    };
+  }
+  reset(0);
+  function frame(now){
+    if (last != null && !document.hidden && run.state === 'battle'){
+      carry += Math.min(250,now-last);
+      while(carry>=Trial.step && run.state === 'battle'){carry-=Trial.step;run.tick();}
+      if(run.state!=='battle'){carry=0;pending=null;selected=null;byId('plot-list').value='';}
+    }
+    last=now;
+    if (!document.hidden) {sync(); field?.draw(now/1000);}
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})(HauntedDefense, HauntedTrial);
