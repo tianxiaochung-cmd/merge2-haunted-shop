@@ -180,7 +180,9 @@ async function displayAndTargets(p,context,touch){
   },before,{timeout:6000});
   const enemy=p.locator('[data-type=enemy]:visible').first();
   await enemy.waitFor();
-  await tap(enemy);
+  // Moving targets no longer have two consecutive frames at the same coordinates.
+  const hit=await enemy.boundingBox();
+  await mouseOrTouch(hit.x+hit.width/2,hit.y+hit.height/2);
   await p.locator('[data-type=enemy][aria-pressed=true]').waitFor();
   await mouseOrTouch(...a);
   await p.locator('.battle-target[aria-pressed=true]').first().waitFor({state:'detached'});
@@ -234,13 +236,77 @@ async function portraitFallback(browser,base,issues){
     console.log('320x568: initial portrait gate and fullscreen API fallback');
   } finally {await context.close();}
 }
+async function actorCheck(p,touch,w,h){
+  const tap=el=>touch?el.tap():el.click();
+  // Observe poses delivered to the real renderer, not a separate animation fixture.
+  await p.evaluate(()=>{
+    const pose=TrialActors.pose, frames=new Map();
+    window.actorFrames=frames;
+    TrialActors.pose=function(rig,distance,time,moving,motion){
+      pose(rig,distance,time,moving,motion);
+      const key=rig.skin;
+      const data=frames.get(key) || [];
+      if (data.length>=360) data.shift();
+      const part=rig.parts;
+      const limbs=key==='cat' ? [...part.legs.map(p=>p.position.y),part.tail.rotation.y]
+        : key==='scarecrow' ? part.arms.map(({arm})=>arm.rotation.z)
+        : [...rig.legs.map(p=>p?.rotation.x ?? 0),...rig.arms.map(p=>p.rotation.y),rig.torso.rotation.z];
+      data.push({distance,rise:rig.body.position.y,limbs,moving,motion});
+      frames.set(key,data);
+    };
+  });
+  for (const [i,kind] of ['cat','scarecrow','zombie'].entries()){
+    await tap(p.locator(`#levels button:nth-child(${i+1})`));
+    await tap(p.getByRole('button',{name:/Opening order/}));
+    await tap(p.locator('#primary'));
+    await p.waitForFunction(key=>{
+      const active=window.actorFrames.get(key)?.filter(f=>f.moving && f.motion) || [];
+      const span=values=>Math.max(...values)-Math.min(...values);
+      return key==='cat' ? active.length>10 && [0,1,2,3].every(i=>span(active.map(f=>f.limbs[i]))>.04) &&
+          active.some(f=>f.limbs.slice(0,4).filter(y=>y<.24).length>=2) && span(active.map(f=>f.limbs[4]))>.25
+        : key==='scarecrow' ? active.some(f=>f.rise<.02) && active.some(f=>f.rise>.18) && span(active.map(f=>f.limbs[0]))>.15
+        : active.some(f=>Math.abs(f.limbs[0]+f.limbs[1])>.17) && span(active.map(f=>f.limbs[2]))>.15 &&
+          span(active.map(f=>f.limbs[4]))>.13 && active.every(f=>f.rise<=0);
+    },kind);
+    const actor=p.locator(`[data-type=resident][data-kind=${kind}]`);
+    await actor.waitFor();
+    const clip=async suffix=>{
+      const b=await actor.boundingBox(), field=await p.locator('#field').boundingBox();
+      const x=Math.max(field.x,b.x+b.width/2-48), y=Math.max(field.y,b.y+b.height/2-40);
+      const region={x,y,width:Math.min(96,field.x+field.width-x),height:Math.min(80,field.y+field.height-y)};
+      return p.screenshot({clip:region,path:path.join(output,`${w}x${h}-${kind}-${suffix}.png`)});
+    };
+    const first=await clip('stride-a');
+    await p.waitForTimeout(220);
+    const second=await clip('stride-b');
+    assert.ok(!first.equals(second) && palette(second)>12,`${kind}: rendered frames must change and contain scene detail`);
+    await tap(p.locator('#primary'));
+    await p.evaluate(key=>window.actorFrames.get(key).splice(0),kind);
+    await p.waitForFunction(key=>window.actorFrames.get(key)?.length>=3,kind);
+    assert.ok(await p.evaluate(key=>{
+      const f=window.actorFrames.get(key);
+      return f.every(frame=>!frame.moving && frame.distance===f[0].distance && frame.rise===f[0].rise);
+    },kind),`${kind}: pause must stop locomotion`);
+  }
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await tap(p.locator('#levels button:nth-child(2)'));
+  await tap(p.getByRole('button',{name:/Opening order/}));
+  await p.evaluate(()=>window.actorFrames.delete('scarecrow'));
+  await tap(p.locator('#primary'));
+  await p.waitForFunction(()=>window.actorFrames.get('scarecrow')?.some(f=>f.moving && f.distance>.07));
+  assert.ok(await p.evaluate(()=>window.actorFrames.get('scarecrow').every(f=>!f.motion && f.rise===0)));
+  await p.emulateMedia({reducedMotion:'no-preference'});
+  console.log(`${w}x${h}: four paws and tail, scarecrow landings and arms, zombie asymmetry, pause and reduced motion`);
+  await p.reload();
+  await p.locator('#cards button').nth(2).waitFor();
+}
 async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
   const browser=await chromium.launch({channel:'chrome',args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const issues=[];
   try {
-    await portraitFallback(browser,base,issues);
+    if (!process.env.TRIAL_ANIMATION_ONLY) await portraitFallback(browser,base,issues);
     if (process.env.TRIAL_PORTRAIT_ONLY){assert.deepEqual(issues,[]); return;}
     const records=[];
     for (const [w,h,fixture] of [[1366,768,low],[844,390,high],[568,320,high]]){
@@ -258,6 +324,12 @@ async function main(){
       assert.equal(new URL(p.url()).pathname,'/trial.html');
       assert.equal(await p.getByRole('link',{name:'Classic game'}).getAttribute('href'),'classic.html');
       const storage=(await state(p))[0];
+      if (w!==568) await actorCheck(p,touch,w,h);
+      if (process.env.TRIAL_ANIMATION_ONLY){
+        await context.close();
+        if (w===844) break;
+        continue;
+      }
       const click=sel=>touch ? p.locator(sel).tap() : p.locator(sel).click();
       const plot=async cell=>{
         if (w!==568) await click(`[data-cell="${cell}"]`);

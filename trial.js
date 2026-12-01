@@ -22,7 +22,7 @@ var HauntedTrial = (function(TD){
     const paths = TD.residentRoutes(map).filter(p => p.neighbors.length);
     const worldTargets = [
       ...map.structures.map(site => ({...site,type:'site',r:TD.row(site.cell,map),c:TD.col(site.cell,map)})),
-      ...[['skeleton','ghost'],['vampire','skeleton'],['zombie','ghost']][level].map((kind,i) => {
+      ...[['cat','ghost'],['scarecrow','skeleton'],['zombie','ghost']][level].map((kind,i) => {
         const cell = spec.starters[i], r = TD.row(cell,map), c = TD.col(cell,map);
         const dist = p => (p.r-r)**2 + (p.c-c)**2;
         const from = paths.reduce((best,p) => dist(p) < dist(best) ? p : best);

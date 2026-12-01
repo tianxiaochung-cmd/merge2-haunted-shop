@@ -15,6 +15,19 @@ module.exports = { loadTrial };
 if (require.main === module) {
   const trial = loadTrial();
   const open = run => run.map.build.filter(cell => !run.board.has(cell));
+  test('trial maps feature a crawling cat, hopping scarecrow and shambling zombie', () => {
+    for (const [level,kind] of ['cat','scarecrow','zombie'].entries()){
+      const run = trial.create(level);
+      const resident = run.worldTargets.find(e=>e.kind===kind && e.type==='resident');
+      assert.ok(resident,`${kind} should appear on trial ${level+1}`);
+      assert.equal(run.worldTargets.filter(e=>e.type==='resident').length,2);
+      assert.equal(run.enemies.length,0);
+      const before = [resident.r,resident.c];
+      run.choose('business'); run.begin();
+      for (let i=0;i<20;i++) run.tick();
+      assert.notDeepEqual([resident.r,resident.c],before);
+    }
+  });
   test('opening is an isolated, atomic ledger and the choice locks once', () => {
     const storage = new Proxy({}, { get() { throw Error('classic save read'); }, set() { throw Error('classic save write'); } });
     const run = loadTrial({ localStorage: storage }).create(0);

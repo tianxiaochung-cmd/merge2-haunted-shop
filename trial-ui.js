@@ -25,7 +25,8 @@
     imp:['Imp','小鬼'], heavy:['Heavy ghost','胖鬼'], flying:['Flier','飞鬼'], elite:['Elite','精英'],
     lamppost:['Lamppost','路灯'], pumpkins:['Pumpkin pile','南瓜堆'], graves:['Gravestones','墓碑堆'],
     crate:['Crate','木箱'], altar:['Altar','祭坛'], cabin:['Abandoned hut','废弃小屋'],
-    skeleton:['Skeleton','骷髅'], zombie:['Zombie','僵尸'], ghost:['Ghost','幽灵'], vampire:['Vampire','吸血鬼']
+    skeleton:['Skeleton','骷髅'], zombie:['Zombie','僵尸'], ghost:['Ghost','幽灵'],
+    cat:['Black cat','黑猫'], scarecrow:['Scarecrow','稻草人']
   };
   const names = [['Graveyard','墓道三波'],['Castle','古堡七波'],['Highway','公路限时']];
   const threats = [
@@ -274,7 +275,8 @@
     const targetLayer = byId('targets'), targetButtons = new Map(), sites = new Map();
     const owned = [];
     const point = cell => new THREE.Vector3(TD.col(cell,map)-(map.width-1)/2,0,TD.row(cell,map)-(map.height-1)/2);
-    const xy = e => new THREE.Vector3(e.c-(map.width-1)/2,0,e.r-(map.height-1)/2);
+    const cx = (map.width-1)/2, cz = (map.height-1)/2;
+    const xy = e => new THREE.Vector3(e.c-cx,0,e.r-cz);
     const entry = point(map.path[0]), dir = entry.clone().sub(point(map.path[1]));
     const house = entry.clone().addScaledVector(dir,1.12+map.leadIn), end = point(map.path.at(-1));
     const scenery = BattleScenery.build(map,house,point);
@@ -343,8 +345,8 @@
         for (const model of sites.values()) BattleScenery.dispose(model);
         scene.remove(group); owned.forEach(asset=>asset.dispose());
       },
-      draw(now){
-        const seconds=run.time/1000, motion=!reduce.matches;
+      draw(now,alpha){
+        const seconds=run.time/1000, motion=!reduce.matches, battling=run.state==='battle';
         for (const [cell,model] of towers) if (run.board.get(cell)?.id !== model.userData.id ||
             run.board.get(cell)?.tier !== model.userData.tier) {group.remove(model); towers.delete(cell);}
         for (const [cell,p] of run.board){
@@ -368,19 +370,34 @@
         if (reach>0){ring.position.copy(point(selected));ring.position.y=.065;ring.scale.setScalar(reach);}
         const moving=[...run.enemies,...run.worldTargets.filter(e=>e.type==='resident' && e.hp)];
         const active=new Set(moving.map(e=>e.id));
-        for (const [id,model] of actors) if (!active.has(id)) {group.remove(model); actors.delete(id);}
-        const skins={imp:'skeleton',heavy:'zombie',flying:'ghost',elite:'vampire',boss:'vampire'};
+        for (const [id,actor] of actors) if (!active.has(id)) {group.remove(actor.rig.model); actors.delete(id);}
+        const poseTime=run.state==='prep' ? now : seconds-(battling ? (1-alpha)*Trial.step/1000 : 0);
         for (const e of moving){
-          let model=actors.get(e.id);
-          if (!model){model=BattleScenery.character(skins[e.kind] || e.kind);model.scale.setScalar(e.kind==='boss'?1.64:e.kind==='heavy'?.92:.66);group.add(model);actors.set(e.id,model);}
-          model.position.copy(xy(e));
-          const next=e.type ? Math.sin(seconds/1.5)>=0 ? e.to : e.from : TD.routePoint(map,Math.min(map.path.length-1,e.progress+.12));
-          model.rotation.y=Math.atan2(next.c-e.c,next.r-e.r);
-          model.position.y=e.kind==='flying'?.37:0;
-          for (const [side,sign] of [['left',1],['right',-1]]){
-            const leg=model.getObjectByName(`leg-${side}`);
-            if (leg) leg.rotation.x=motion ? Math.sin(seconds*11+e.id)*sign*.45 : 0;
+          let a=actors.get(e.id);
+          if (!a){
+            const rig=TrialActors.create(e.kind);
+            const next=e.type ? e.to : TD.routePoint(map,e.progress+.08);
+            const angle=Math.atan2(next.c-e.c,next.r-e.r);
+            a={rig,r:e.r,c:e.c,fromR:e.r,fromC:e.c,angle,fromAngle:angle,distance:0,stride:0,sample:run.time};
+            group.add(rig.model); actors.set(e.id,a);
           }
+          if (a.sample!==run.time){
+            a.fromR=a.r; a.fromC=a.c;
+            a.r=e.r; a.c=e.c; a.distance+=a.stride;
+            const dr=e.r-a.fromR, dc=e.c-a.fromC;
+            a.stride=Math.hypot(dr,dc); a.sample=run.time;
+            a.fromAngle=a.angle;
+            if (a.stride>.0001){
+              const next=e.type ? e : TD.routePoint(map,e.progress+.08);
+              const facing=e.type ? Math.atan2(dc,dr) : Math.atan2(next.c-e.c,next.r-e.r);
+              const turn=facing-a.angle;
+              a.angle+=Math.atan2(Math.sin(turn),Math.cos(turn));
+            }
+          }
+          const mix=battling ? alpha : 1;
+          a.rig.model.position.set(THREE.MathUtils.lerp(a.fromC,a.c,mix)-cx,0,THREE.MathUtils.lerp(a.fromR,a.r,mix)-cz);
+          a.rig.model.rotation.y=THREE.MathUtils.lerp(a.fromAngle,a.angle,mix);
+          TrialActors.pose(a.rig,a.distance+a.stride*mix,poseTime+e.id*.27,battling&&a.stride>.0002,motion);
         }
         for (const [site,model] of sites) model.visible = !!site.hp;
         const candidates = run.targets();
@@ -406,8 +423,13 @@
           }
           const pressed = String(run.targetIds.has(e.id));
           if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed',pressed);
-          const y = {boss:.9,flying:.72,cabin:.33,lamppost:.24}[e.kind] || .12;
-          v.copy(xy(e)); v.y = y; v.project(camera);
+          const rig=actors.get(e.id)?.rig;
+          if (rig){
+            v.copy(rig.model.position); v.y=rig.height+rig.body.position.y*.5;
+          } else {
+            v.set(e.c-cx,e.kind==='cabin'?.33:e.kind==='lamppost'?.24:.12,e.r-cz);
+          }
+          v.project(camera);
           b.hidden = Math.abs(v.x)>1 || Math.abs(v.y)>1;
           const size = THREE.MathUtils.clamp(pixels*(e.type==='site'?.40:.35),14,32);
           b.style.width = `${size}px`; b.style.height = `${size}px`;
@@ -425,7 +447,7 @@
       if(run.state!=='battle'){carry=0;pending=null;selected=null;byId('plot-list').value='';}
     }
     last=now;
-    if (!document.hidden && !display.blocked()) {sync(); field?.draw(now/1000);}
+    if (!document.hidden && !display.blocked()) {sync(); field?.draw(now/1000,carry/Trial.step);}
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
