@@ -246,7 +246,7 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 /* ── imps ─────────────────────────────────────────────────── */
 #imp-container{position:absolute;inset:0;pointer-events:none;z-index:5;}
 #resident-actors{position:absolute;inset:0;pointer-events:none;z-index:4;}
-.resident{position:absolute;top:0;left:0;width:34px;height:34px;}
+.resident{position:absolute;top:0;left:0;width:var(--actor-size,34px);height:var(--actor-size,34px);}
 .resident .sprite{width:100%;height:100%;object-fit:contain;filter:drop-shadow(1px 2px 0 #22212c);}
 .resident::before{content:"";position:absolute;inset:auto 6px 3px;height:6px;border-radius:50%;background:#18132370;z-index:-1;}
 .resident-in-range::before{background:#5fb9a844;outline:1px solid #a0dac4;}
@@ -277,14 +277,13 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 .imp{
   position:absolute;left:0;top:0;pointer-events:none;
   display:flex;flex-direction:column-reverse;align-items:center;gap:1px;
-  min-width:34px;
+  min-width:0;
 }
 .imp .sprite{
-  width:34px;height:34px;animation:imp-walk .42s steps(2) infinite;
+  width:var(--actor-size,34px);height:var(--actor-size,34px);
   filter:drop-shadow(1px 2px 0 #231324);
 }
-.imp[class*=" cast-"] .sprite{animation:none;}
-.imp:is(.cast-raven,.cast-specter) .sprite{filter:drop-shadow(1px 2px 1px #14202f);}
+.imp:is(.imp-raven,.imp-specter,.imp-flying) .sprite{filter:drop-shadow(1px 2px 1px #14202f);}
 .imp-hp,#hero-health,#hero-energy{
   appearance:none;height:5px;width:30px;border:1px solid #d97782;border-radius:3px;overflow:hidden;
   background:#281823;--bar:#ef6974;
@@ -292,25 +291,15 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 :is(.imp-hp,#hero-health,#hero-energy)::-webkit-progress-bar{background:#281823;}
 :is(.imp-hp,#hero-health,#hero-energy)::-webkit-progress-value{background:var(--bar);}
 :is(.imp-hp,#hero-health,#hero-energy)::-moz-progress-bar{background:var(--bar);}
-.imp-heavy .sprite{width:43px;height:43px;filter:sepia(.75) saturate(1.4) drop-shadow(1px 2px 0 #422015);}
-.imp-flying .sprite{width:30px;height:30px;filter:hue-rotate(85deg) drop-shadow(0 0 4px #7ce8e8);animation-duration:.27s;}
-.imp-flying::before{content:"";position:absolute;bottom:8px;width:42px;height:18px;background:#886abb;clip-path:polygon(0 0,45% 42%,55% 42%,100% 0,89% 80%,70% 61%,50% 100%,30% 61%,11% 80%);}
-.imp-elite .sprite{width:43px;height:43px;}
-.imp-elite::before{
-  content:"";position:absolute;z-index:1;top:-1px;width:32px;height:17px;pointer-events:none;
-  background:#ffc596;clip-path:polygon(0 0,34% 66%,28% 94%,12% 58%,88% 58%,72% 94%,66% 66%,100% 0,93% 64%,72% 100%,28% 100%,7% 64%);
-}
-.imp-boss .sprite{width:68px;height:68px;filter:drop-shadow(0 0 6px #d897ff);}
+.imp-boss .sprite{filter:drop-shadow(0 0 5px #d897ff);}
 .imp-boss::before{
   content:"";position:absolute;inset:10px -5px 11px;border:2px solid #db9aff;
   border-radius:50%;box-shadow:0 0 15px #a052e5,inset 0 0 12px #bf79ef;
   pointer-events:none;background:#9d50dc35;
 }
-.imp-boss .boss-crown{width:31px;height:18px;position:absolute;top:0;left:50%;translate:-50% -50%;pointer-events:none;}
 .imp-boss .imp-hp{width:48px;border-color:#d995fc;--bar:#d686fe;}
 .imp[data-status~="slow"] .imp-status,.imp[data-status~="poison"] .imp-status{position:absolute;bottom:0;width:76%;height:8px;border-radius:50%;background:#91d8fd6b;box-shadow:0 0 8px #91d8fd;}
 .imp[data-status~="poison"] .imp-status{background:#9edf786b;box-shadow:0 0 8px #9edf78;}
-@keyframes imp-walk{25%{transform:translate(-2px,-4px) rotate(-7deg)}75%{transform:translate(2px,-4px) rotate(7deg)}}
 .td-shot{position:absolute;left:0;top:0;width:9px;height:9px;pointer-events:none;border:1px solid #fff6cb;border-radius:100%;background:currentColor;box-shadow:0 0 8px currentColor;}
 .td-frost{border-radius:1px;rotate:45deg;}
 .td-homing{width:17px;height:9px;border:0;clip-path:polygon(0 0,40% 30%,50% 10%,60% 30%,100% 0,92% 90%,70% 56%,50% 100%,30% 56%,8% 90%);}
@@ -374,17 +363,11 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 #raid-banner[data-kind="boss"]{background:#591799;border-color:#d48df9;color:#fff0ff;font-weight:900;}
 #raid-banner[data-kind="victory"]{border-color:#dfb665;background:#483323;color:#ffe2a2;}
 #raid-bursts{z-index:987;}
-.raid-burst,.raid-burst i{position:absolute;pointer-events:none;}
-.raid-shockwave{
-  width:68px;height:68px;margin:-34px;border:2px solid #ffad74;border-radius:50%;
-  box-shadow:inset 0 0 12px #ff744e,0 0 10px #ff794b;animation:shockwave calc(.5s / var(--battle-pace,1)) ease-out both;
-}
-.boss-burst .raid-shockwave{width:156px;height:156px;margin:-78px;border-color:#eacaff;box-shadow:0 0 26px #c047ff;animation-duration:calc(1s / var(--battle-pace,1));}
-@keyframes shockwave{from{opacity:1;transform:scale(.25)}to{opacity:0;transform:scale(1.45)}}
-.raid-spark,.raid-splash-coin{width:6px;height:6px;margin:-3px;background:#ffc990;border-radius:2px;}
-.raid-splash-coin{width:9px;height:9px;margin:-4px;border:1px solid #b97d32;background:#ffdf75;border-radius:50%;box-shadow:inset 0 0 0 1px #fff0a7;}
-.boss-burst .raid-spark{width:9px;height:9px;background:#e6a1ff;}
-.boss-burst .raid-splash-coin{width:13px;height:13px;box-shadow:0 0 6px #ffca54,inset 0 0 0 2px #fff0a7;}
+.raid-burst,.raid-splash-coin,.classic-fx{position:absolute;pointer-events:none;image-rendering:pixelated;}
+.classic-fx{transform:translate(-50%,-50%);background-repeat:no-repeat;}
+.classic-fx[data-fx="collect"]{transform:translate(-50%,-65%);}
+.raid-splash-coin{width:12px;height:12px;margin:-6px;}
+.boss-burst .raid-splash-coin{width:18px;height:18px;margin:-9px;filter:drop-shadow(0 0 4px #ffca54);}
 
 /* ── shop panel ───────────────────────────────────────────── */
 #shop-panel{
@@ -669,9 +652,6 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
   .tray-slot{gap:3px;}
   #battle-controls .btn{min-height:44px;padding-inline:4px;}
   .imp{min-width:24px;min-height:0;}
-  .imp .sprite{width:25px;height:25px;}
-  .imp-heavy .sprite,.imp-elite .sprite{width:33px;height:33px;}
-  .imp-boss .sprite{width:50px;height:50px;}
 }
 
 @media(max-width:540px){

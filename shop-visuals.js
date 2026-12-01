@@ -181,7 +181,8 @@ var ShopVisuals=(function(){
   function item(tier){
     if(!pixelMaterials[tier]){
       var surface=material.clone();
-      surface.map=PixelArt.material(['','wax','rind','sugar','sugar','glass','metal','sugar','metal'][tier]);
+      surface.map=typeof ClassicArt==='undefined'?
+        PixelArt.material(['','wax','rind','sugar','sugar','glass','metal','sugar','metal'][tier]):ClassicArt.surface(tier);
       surface.roughness=tier===5?.66:.88;surface.metalness=tier===8?.12:0;surface.envMapIntensity=.12;
       pixelMaterials[tier]=surface;
     }

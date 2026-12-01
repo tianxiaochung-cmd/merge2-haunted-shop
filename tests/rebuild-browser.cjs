@@ -149,7 +149,8 @@ async function mergePair(p){
         if(localStorage.getItem('haunted-shop-save-v1')===null)localStorage.setItem('haunted-shop-save-v1',JSON.stringify(data));
       },save);
       await p.goto(`http://127.0.0.1:${server.address().port}/classic.html`);
-      await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
+      await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled||document.querySelector('.board-fallback'));
+      assert.deepEqual(errors,[]);
       return p;
     }
     async function endless(p){
@@ -159,6 +160,94 @@ async function mergePair(p){
         await waitDialogClosed(p,'#decree-overlay');
       }
       await p.locator(canvasSelector).waitFor();
+    }
+    if(process.env.CLASSIC_ART_ONLY){
+      for(const [width,height,mobile] of [[1366,768,false],[390,844,true],[844,390,true]]){
+        const p=await open({width,height},{...legacy,board:[]},mobile);
+        await endless(p);
+        await p.waitForFunction(()=>!mapTransition);
+        const proof=await p.evaluate(()=>{
+          resetRaid(Infinity);
+          const testCell=battleMap.path[Math.floor(battleMap.path.length*.53)];
+          const pos=plotPos(testCell),visuals=Array.from({length:8},(_,i)=>ShopVisuals.item(i+1));
+          const radii=[camRadius*.74,camRadius,camRadius*1.3],original=camRadius;
+          const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+          const kinds=Object.keys(ClassicArt.enemySpans);
+          const sizes={},npcClearance=[];
+          function inkSpan(image){
+            const {naturalWidth:w,naturalHeight:h}=image;
+            canvas.width=w;canvas.height=h;ctx.drawImage(image,0,0);
+            const pixels=ctx.getImageData(0,0,w,h).data;
+            let left=w,right=-1,top=h,bottom=-1,ink=new Set();
+            for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+              const i=(y*w+x)*4;
+              if(pixels[i+3]<150)continue;
+              left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+              ink.add(pixels[i]*65536+pixels[i+1]*256+pixels[i+2]);
+            }
+            if(ink.size<12)throw Error(`Flat or blank sprite: ${ink.size} colors`);
+            return Math.max((right-left+1)/w,(bottom-top+1)/h);
+          }
+          const maxPiece=()=>Math.max(...visuals.flatMap((model,i)=>[0,.8,1.6].map(angle=>{
+            model.rotation.y=angle;model.position.copy(pos);model.updateMatrixWorld(true);
+            const box=new THREE.Box3().setFromObject(model);
+            const vertices=[box.min.x,box.max.x].flatMap(x=>[box.min.y,box.max.y].flatMap(y=>
+              [box.min.z,box.max.z].map(z=>new THREE.Vector3(x,y,z).project(camera))));
+            const span=axis=>Math.max(...vertices.map(v=>v[axis]))-Math.min(...vertices.map(v=>v[axis]));
+            return Math.max(span('x')*renderer.domElement.clientWidth,span('y')*renderer.domElement.clientHeight)/2;
+          })));
+          startRaidWave();
+          raid.batches=[kinds];raid.batch=0;spawnRaidBatch({cadence:1});
+          raidImps.forEach(imp=>{imp.x=pos.x;imp.z=pos.z;imp.el.hidden=false;imp.spawnsAt=0;});
+          for(const radius of radii){
+            camRadius=radius;setCameraFromSpherical();drawBattle();
+            const max=maxPiece();
+            for(const imp of raidImps){
+              const frames=actorFrames[imp.kind];
+              if(new Set(frames.map(image=>image.src)).size<2)throw Error(`No gait frames: ${imp.kind}`);
+              const size=imp.el.firstElementChild.getBoundingClientRect().width*Math.min(...frames.map(inkSpan));
+              sizes[imp.kind]=Math.min(sizes[imp.kind]??Infinity,size/max);
+            }
+          }
+          camRadius=original;setCameraFromSpherical();
+          for(let t=0;t<300;t++){
+            tickResidents(.08,false);
+            for(const npc of residents){
+              const d=Math.min(...battleMap.path.map(cell=>{const p=plotPos(cell);return Math.hypot(npc.x-p.x,npc.z-p.z);}));
+              npcClearance.push(d);
+            }
+          }
+          const previews=pieceIcons.classic.slice(1).map((src,i)=>({
+            src,width:visuals[i].children[0].material.map.image.width
+          }));
+          if(new Set(previews.map(p=>p.src)).size!==8)throw Error('Piece thumbnails are not distinct');
+          resetRaid(Infinity);
+          const plots=freePlots().slice(0,8);
+          plots.forEach((cell,i)=>placeItemMesh(rowOf(cell),colOf(cell),i+1,false));
+          return {sizes,npcClearance:Math.min(...npcClearance),textures:previews.map(p=>p.width)};
+        });
+        assert.equal(Object.keys(proof.sizes).length,12);
+        for(const [kind,ratio] of Object.entries(proof.sizes))assert.ok(ratio>=1,`${width}x${height} ${kind}: ${ratio}`);
+        assert.ok(proof.npcClearance>=.9);
+        assert.deepEqual(proof.textures,Array(8).fill(64));
+        await p.screenshot({path:path.join(output,`classic-${width}x${height}-pieces.png`)});
+        await walkFromHouse(p);
+        await p.evaluate(()=>{
+          resetRaid(Infinity);startRaidWave();raid.batches=[['imp','flying','boss']];spawnRaidBatch({cadence:1});
+          battleTime=5;moveEnemies(0,1);
+          raidImps.forEach((imp,i)=>{imp.progress=6+i*2;pathPosition(imp);});
+          drawBattle();raidBurst(centerOf(raidImps.at(-1).el),true);
+        });
+        await p.locator('.classic-fx[data-fx="plasma"]').waitFor();
+        const battle=await p.screenshot({path:path.join(output,`classic-${width}x${height}-raid.png`)});
+        assert.ok(palette(battle)>45,'Raid screenshot renders');
+        await p.context().close();
+        console.log(`${width}x${height}: 8 materials, 12 enemies at 3 zooms, 600 NPC positions, house entry and pixelfx`,
+          Object.fromEntries(Object.entries(proof.sizes).map(([k,v])=>[k,+v.toFixed(2)])));
+      }
+      assert.deepEqual(errors,[]);
+      console.log(`Classic art: zero browser errors (${output})`);
+      return;
     }
     async function residentTargets(viewport,mobile){
       const p=await open(viewport,{...legacy,board:[],coins:211},mobile);
@@ -561,10 +650,10 @@ async function mergePair(p){
       const props=[1,2].map(tier=>ShopVisuals.item(tier).children[0].material.map.image.width);
       return [battleMap.id,road.image.width,road.magFilter===THREE.NearestFilter,props,
         document.querySelector('#game-title img').naturalWidth,actorFrames.customer[0].naturalWidth,
-        actorFrames.woodlandImp.map(image=>image.naturalWidth),particleMaps.pixelHit.image.width,
+        actorFrames.imp.map(image=>image.naturalWidth),particleMaps.pixelHit.image.width,
         new Set(['calm','nervous','scared','trembling'].map(fear=>keeperFrames[fear])).size];
     });
-    assert.deepEqual(art,[0,32,true,[32,32],48,48,[48,48],24,4]);
+    assert.deepEqual(art,[0,32,true,[64,64],48,64,Array(6).fill(64),24,4]);
     const woodland=await game.screenshot({path:path.join(output,'stage2-woodland.png')});
     assert.ok(palette(woodland)>45);
     await mergePair(game);
@@ -1045,5 +1134,6 @@ async function mergePair(p){
   }finally{
     if(browser)await browser.close();
     server.close();
+    server.closeAllConnections();
   }
 })().catch(error=>{console.error(error);process.exitCode=1;});

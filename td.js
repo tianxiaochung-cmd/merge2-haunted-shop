@@ -124,19 +124,26 @@ var HauntedDefense = (function(){
       return {kind:kind,hp:hp,coins:coins};
     });
   }
-  function residentRoutes(map){
+  function residentRoutes(map,offRoad=false){
     var nodes=new Map(),key=(r,c)=>r+','+c;
-    var start=map.path[0],end=map.path.at(-1);
-    var entryR=2*row(start,map)-row(map.path[1],map),entryC=2*col(start,map)-col(map.path[1],map);
+    var entry=routePoint(map,0),door=routePoint(map,-map.leadIn-1.12);
+    var approach=routePoint(map,-1);
+    var dr=door.r-entry.r,dc=door.c-entry.c,length=dr*dr+dc*dc;
+    function onApproach(r,c){
+      var t=Math.max(0,Math.min(1,((r-entry.r)*dr+(c-entry.c)*dc)/length));
+      return Math.hypot(r-entry.r-dr*t,c-entry.c-dc*t)<.9;
+    }
     for(var r=-1;r<=map.height;r++)for(var c=-1;c<=map.width;c++){
       var cell=index(r,c,map),inside=r>=0&&r<map.height&&c>=0&&c<map.width;
-      if(r===entryR&&c===entryC||inside&&(cell===start||cell===end||map.buildSet.has(cell)||
+      var entrance=offRoad?onApproach(r,c):r===approach.r&&c===approach.c;
+      var road=offRoad?map.pathIndex.has(cell):cell===map.path[0]||cell===map.path.at(-1);
+      if(entrance||inside&&(road||map.buildSet.has(cell)||
         map.structures.some(s=>s.cell===cell)))continue;
       nodes.set(key(r,c),{r:r,c:c,neighbors:[]});
     }
     for(var node of nodes.values())node.neighbors=[[0,1],[0,-1],[1,0],[-1,0]]
       .map(([dr,dc])=>nodes.get(key(node.r+dr,node.c+dc))).filter(Boolean);
-    var connected=new Set([nodes.get(key(-1,-1))]);
+    var connected=new Set([nodes.values().next().value]);
     for(var point of connected)for(var next of point.neighbors)connected.add(next);
     return Array.from(connected);
   }

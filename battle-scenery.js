@@ -168,7 +168,8 @@ var BattleScenery=(function(){
         else indices.push(here-count,after-count,here,after-count,after,here);
       }
     });
-    return surface('Terrain island',positions,colors,indices,color,seed===0?PixelArt.material('grass'):null);
+    return surface('Terrain island',positions,colors,indices,color,
+      seed===0||typeof ClassicArt!=='undefined'?PixelArt.material('grass'):null);
   }
   function routeSamples(map,prop,point){
     var centers=map.path.map(point),end=centers.at(-1);
@@ -203,7 +204,8 @@ var BattleScenery=(function(){
         indices.push(a,a+1,a+3,a+1,a+4,a+3);
       }
     });
-    return surface(name,positions,colors,indices,color,seed===0?PixelArt.material('dirt'):null);
+    return surface(name,positions,colors,indices,color,
+      seed===0||typeof ClassicArt!=='undefined'?PixelArt.material('dirt'):null);
   }
   function scrub(p,x,z,id,stone,woodland){
     var r=noise(id),y=-.21;

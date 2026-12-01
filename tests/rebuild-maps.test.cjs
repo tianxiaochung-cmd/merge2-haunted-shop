@@ -56,26 +56,45 @@ test('new enemy families rotate through existing wave slots without changing Bos
   for(const kind of ['cat','raven','skeleton','zombie','scarecrow','specter','vampire'])assert.ok(seen.has(kind),kind);
 });
 
-test('resident routes cover both edges and open interior without blocking plots or houses',()=>{
+test('resident routes reach all four outskirts without crossing roads, plots or the entrance',()=>{
   const seen=new Set();
+  let interiorMaps=0;
   for(const map of TD.maps){
-    const nodes=TD.residentRoutes(map);
+    const nodes=TD.residentRoutes(map,true);
     assert.ok(nodes.length>=map.path.length*1.5);
     assert.ok(nodes.some(n=>n.c===-1)&&nodes.some(n=>n.c===map.width));
     assert.ok(nodes.some(n=>n.r===-1)&&nodes.some(n=>n.r===map.height));
-    assert.ok(nodes.some(n=>n.r>0&&n.r<map.height-1&&n.c>0&&n.c<map.width-1));
+    if(nodes.some(n=>n.r>0&&n.r<map.height-1&&n.c>0&&n.c<map.width-1))interiorMaps++;
     for(const n of nodes){
       if(n.r>=0&&n.r<map.height&&n.c>=0&&n.c<map.width){
         const cell=TD.index(n.r,n.c,map);
-        assert.ok(!map.buildSet.has(cell)&&!map.structures.some(s=>s.cell===cell));
+        assert.ok(!map.pathIndex.has(cell)&&!map.buildSet.has(cell)&&!map.structures.some(s=>s.cell===cell),
+          `Map ${map.id}: NPC node ${n.r},${n.c} overlaps a road or plot`);
       }
       assert.ok(n.neighbors.length>0);
+      const door=TD.routePoint(map,-map.leadIn-1.12),entry=TD.routePoint(map,0);
+      for(const next of n.neighbors){
+        for(const t of [0,.25,.5,.75,1]){
+          const r=n.r+(next.r-n.r)*t,c=n.c+(next.c-n.c)*t;
+          let clearance=Infinity;
+          for(let i=0;i<=20;i++){
+            const s=i/20;
+            clearance=Math.min(clearance,Math.hypot(r-door.r-(entry.r-door.r)*s,c-door.c-(entry.c-door.c)*s));
+          }
+          assert.ok(clearance>=.9,`Map ${map.id}: NPC edge crosses the monster entrance`);
+          for(let i=0;i<map.path.length;i++){
+            const road=TD.routePoint(map,i);
+            assert.ok(Math.hypot(r-road.r,c-road.c)>=.9,`Map ${map.id}: NPC edge overlaps road ${i}`);
+          }
+        }
+      }
     }
     for(const spec of TD.residentPlan(map)){
       seen.add(spec.kind);assert.ok(spec.hp>=20&&spec.hp<=40&&spec.coins>=5&&spec.coins<=15);
     }
   }
   assert.equal(seen.size,7);
+  assert.ok(interiorMaps>0,'Use off-road interior where it is reachable from the outskirts');
 });
 
 test('towers track the leading in-range enemy unless manually assigned',()=>{
