@@ -10,7 +10,10 @@
   <header class="mast">
     <a href="classic.html" data-text="back">Classic game</a>
     <h1 data-text="title">Workshop Trials</h1>
-    <button id="language" type="button" lang="zh-CN">中文</button>
+    <div class="mast-actions">
+      <button id="fullscreen" type="button" data-label="fullscreen" aria-label="Fullscreen" aria-pressed="false">&#x26F6;</button>
+      <button id="language" type="button" lang="zh-CN">中文</button>
+    </div>
   </header>
   <main>
     <div id="levels" class="tabs" role="group" aria-label="Trials" data-label="title"></div>
@@ -22,6 +25,8 @@
         <div id="field">
           <canvas id="battle" aria-hidden="true"></canvas>
           <div id="plots" aria-hidden="true"></div>
+          <div id="targets"></div>
+          <div id="target-marquee" hidden></div>
           <div class="boss" id="boss" hidden><span id="boss-text"></span><progress id="boss-hp" max="800" value="800" aria-label="Boss health" data-label="boss"></progress></div>
         </div>
         <div id="view-controls" role="group" aria-label="Camera controls" data-label="camera" hidden>
@@ -29,6 +34,8 @@
           <button id="view-out" type="button" data-label="zoomOut" data-icon="minus" aria-label="Zoom out"><img alt=""></button>
           <button id="view-rotate" type="button" data-label="rotateView" data-text="rotateView" aria-pressed="false">Rotate view</button>
           <button id="view-reset" type="button" data-label="resetView" data-icon="reset" aria-label="Reset view"><img alt=""></button>
+          <button id="target-box" type="button" data-label="boxSelect" data-text="boxSelect" aria-pressed="false">Box select</button>
+          <span id="target-status" role="status"></span>
         </div>
       </div>
       <section class="console" aria-label="Battle controls" data-label="controls">
@@ -52,6 +59,13 @@
       </section>
     </div>
   </main>
+  <div id="rotate-screen" role="dialog" aria-modal="true" aria-labelledby="rotate-title" aria-describedby="rotate-copy" tabindex="-1" hidden>
+    <div>
+      <h2 id="rotate-title" data-text="rotatePhone">Rotate your phone</h2>
+      <p id="rotate-copy" data-text="rotateCopy">Turn your phone sideways to play. The battle clock is stopped.</p>
+      <button id="rotate-fullscreen" type="button" data-text="fullscreen" aria-pressed="false">Fullscreen</button>
+    </div>
+  </div>
   <script src="vendor/three.min.js"></script>
   <script src="vendor/assets/webgl-data.js"></script>
   <script src="vendor/assets/kenney-graveyard/trees.js"></script>
@@ -61,6 +75,7 @@
   <script src="td.js"></script>
   <script src="trial.js"></script>
   <script src="trial-camera.js"></script>
+  <script src="trial-display.js"></script>
   <script src="trial-ui.js"></script>
 </body>
 </html>

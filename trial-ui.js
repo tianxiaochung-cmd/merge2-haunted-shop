@@ -18,7 +18,14 @@
     webgl:['3D unavailable. Select tower plots from the list.','3D 不可用，请从列表选塔位。'],
     cleared:['Waves resolved','已处理波次'], kills:['Defeated','击杀'], leaks:['Escaped','漏怪'],
     chooseLanguage:['Switch to Chinese','切换到英文'], camera:['Camera controls','镜头控制'],
-    zoomIn:['Zoom in','放大'], zoomOut:['Zoom out','缩小'], rotateView:['Rotate view','旋转视角'], resetView:['Reset view','重置视角']
+    zoomIn:['Zoom in','放大'], zoomOut:['Zoom out','缩小'], rotateView:['Rotate view','旋转视角'], resetView:['Reset view','重置视角'],
+    fullscreen:['Fullscreen','全屏'], rotatePhone:['Rotate your phone','请旋转手机'],
+    rotateCopy:['Turn your phone sideways to play. The battle clock is stopped.','横屏后即可继续，战斗已暂停计时。'],
+    boxSelect:['Box select','框选'], targetOne:['target marked','个攻击目标'], targetCount:['targets marked','个攻击目标'],
+    imp:['Imp','小鬼'], heavy:['Heavy ghost','胖鬼'], flying:['Flier','飞鬼'], elite:['Elite','精英'],
+    lamppost:['Lamppost','路灯'], pumpkins:['Pumpkin pile','南瓜堆'], graves:['Gravestones','墓碑堆'],
+    crate:['Crate','木箱'], altar:['Altar','祭坛'], cabin:['Abandoned hut','废弃小屋'],
+    skeleton:['Skeleton','骷髅'], zombie:['Zombie','僵尸'], ghost:['Ghost','幽灵'], vampire:['Vampire','吸血鬼']
   };
   const names = [['Graveyard','墓道三波'],['Castle','古堡七波'],['Highway','公路限时']];
   const threats = [
@@ -94,6 +101,7 @@
     put('wave',`${t('phase')} ${run.phase+1} · ${t('wave')} ${wave}/${run.spec.waves.length}`);
     put('clock',`${Math.floor(time/60)}:${String(time%60).padStart(2,'0')}`);
     put('money',`${t('workshop')} ${run.coins}`);
+    put('target-status',run.targetIds.size ? `${run.targetIds.size} ${t(run.targetIds.size === 1 ? 'targetOne' : 'targetCount')}` : '');
     byId('boss').hidden = run.bossHp == null || run.bossHp === 0;
     if (!byId('boss').hidden) {
       byId('boss-hp').value = run.bossHp;
@@ -104,10 +112,11 @@
       selected,pending,note,wave,run.ledger.length]);
     if (key === actionKey) return;
     actionKey = key;
+    byId('field').toggleAttribute('data-plot-action',!!pending);
     document.querySelectorAll('[data-text]').forEach(el => { el.textContent = t(el.dataset.text); });
     document.querySelectorAll('[data-label]').forEach(el => {
       el.setAttribute('aria-label',t(el.dataset.label));
-      if (el.closest('#view-controls') && el.tagName==='BUTTON') el.title=t(el.dataset.label);
+      if (el.tagName==='BUTTON') el.title=t(el.dataset.label);
     });
     byId('language').setAttribute('aria-label',t('chooseLanguage'));
     const tabs = byId('levels');
@@ -220,6 +229,17 @@
   const bounds = byId('field');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   let renderer, scene, camera, gestures;
+  const display = TrialDisplay.create(byId('fullscreen'),byId('rotate-screen'),()=>{
+    last = null; carry = 0; gestures?.cancel();
+  });
+  byId('primary').addEventListener('click',display.activate);
+  bounds.addEventListener('click',e=>{
+    display.activate();
+    if (e.target === bounds || e.target.id === 'battle') run.selectTargets([]);
+  });
+  document.addEventListener('keydown',e=>{
+    if (e.key === 'Escape' && !display.blocked()) run.selectTargets([]);
+  });
   if (byId('battle').getContext('webgl2', {antialias:true,alpha:false}) ||
       byId('battle').getContext('webgl', {antialias:true,alpha:false})){
     renderer = new THREE.WebGLRenderer({canvas:byId('battle'),antialias:true});
@@ -240,7 +260,7 @@
       pan:(dx,dy)=>field?.view.pan(dx,dy),
       orbit:(dx,dy)=>field?.view.orbit(dx,dy),
       reset:()=>field?.view.reset()
-    });
+    },(x1,y1,x2,y2)=>field?.selectBox(x1,y1,x2,y2));
     const light = new THREE.DirectionalLight(0xffd9b3,2.05);
     light.position.set(-5,9,6);
     scene.add(light,new THREE.HemisphereLight(0xc7e9ff,0x7e6451,1.20));
@@ -251,6 +271,7 @@
   }
   function landscape(map){
     const group = new THREE.Group(), actors = new Map(), towers = new Map(), mats = new Map();
+    const targetLayer = byId('targets'), targetButtons = new Map(), sites = new Map();
     const owned = [];
     const point = cell => new THREE.Vector3(TD.col(cell,map)-(map.width-1)/2,0,TD.row(cell,map)-(map.height-1)/2);
     const xy = e => new THREE.Vector3(e.c-(map.width-1)/2,0,e.r-(map.height-1)/2);
@@ -258,6 +279,10 @@
     const house = entry.clone().addScaledVector(dir,1.12+map.leadIn), end = point(map.path.at(-1));
     const scenery = BattleScenery.build(map,house,point);
     group.add(scenery); scene.add(group);
+    for (const site of run.worldTargets.filter(e=>e.type==='site')){
+      const model = BattleScenery.destructible(map,site.kind);
+      model.position.copy(xy(site)); group.add(model); sites.set(site,model);
+    }
     const stone = new THREE.CylinderGeometry(.42,.5,.12,8);
     owned.push(stone);
     const matte = color => {
@@ -305,7 +330,19 @@
     const observer=new ResizeObserver(resize); observer.observe(bounds); resize();
     return {
       view,
-      clear(){ observer.disconnect(); BattleScenery.dispose(scenery); scene.remove(group); owned.forEach(asset=>asset.dispose()); },
+      selectBox(x1,y1,x2,y2){
+        run.selectTargets([...targetButtons].filter(([,b])=>{
+          if (b.hidden) return false;
+          const rect = b.getBoundingClientRect(), x=rect.left+rect.width/2, y=rect.top+rect.height/2;
+          return x>=Math.min(x1,x2) && x<=Math.max(x1,x2) && y>=Math.min(y1,y2) && y<=Math.max(y1,y2);
+        }).map(([id])=>id));
+      },
+      clear(){
+        observer.disconnect(); targetLayer.replaceChildren();
+        BattleScenery.dispose(scenery);
+        for (const model of sites.values()) BattleScenery.dispose(model);
+        scene.remove(group); owned.forEach(asset=>asset.dispose());
+      },
       draw(now){
         const seconds=run.time/1000, motion=!reduce.matches;
         for (const [cell,model] of towers) if (run.board.get(cell)?.id !== model.userData.id ||
@@ -329,20 +366,52 @@
         const reach=run.range(selected);
         ring.visible=reach>0;
         if (reach>0){ring.position.copy(point(selected));ring.position.y=.065;ring.scale.setScalar(reach);}
-        const active=new Set(run.enemies.map(e=>e.id));
+        const moving=[...run.enemies,...run.worldTargets.filter(e=>e.type==='resident' && e.hp)];
+        const active=new Set(moving.map(e=>e.id));
         for (const [id,model] of actors) if (!active.has(id)) {group.remove(model); actors.delete(id);}
         const skins={imp:'skeleton',heavy:'zombie',flying:'ghost',elite:'vampire',boss:'vampire'};
-        for (const e of run.enemies){
+        for (const e of moving){
           let model=actors.get(e.id);
-          if (!model){model=BattleScenery.character(skins[e.kind]);model.scale.setScalar(e.kind==='boss'?1.64:e.kind==='heavy'?.92:.66);group.add(model);actors.set(e.id,model);}
+          if (!model){model=BattleScenery.character(skins[e.kind] || e.kind);model.scale.setScalar(e.kind==='boss'?1.64:e.kind==='heavy'?.92:.66);group.add(model);actors.set(e.id,model);}
           model.position.copy(xy(e));
-          const next=TD.routePoint(map,Math.min(map.path.length-1,e.progress+.12));
+          const next=e.type ? Math.sin(seconds/1.5)>=0 ? e.to : e.from : TD.routePoint(map,Math.min(map.path.length-1,e.progress+.12));
           model.rotation.y=Math.atan2(next.c-e.c,next.r-e.r);
           model.position.y=e.kind==='flying'?.37:0;
           for (const [side,sign] of [['left',1],['right',-1]]){
             const leg=model.getObjectByName(`leg-${side}`);
-            if (leg) leg.rotation.x=Math.sin(seconds*11+e.id)*sign*.45;
+            if (leg) leg.rotation.x=motion ? Math.sin(seconds*11+e.id)*sign*.45 : 0;
           }
+        }
+        for (const [site,model] of sites) model.visible = !!site.hp;
+        const candidates = run.targets();
+        const ids = new Set(candidates.map(e=>e.id));
+        for (const [id,b] of targetButtons) if (!ids.has(id)){
+          if (b === document.activeElement) byId('target-box').focus({preventScroll:true});
+          b.remove(); targetButtons.delete(id);
+        }
+        const pixels = bounds.clientHeight*camera.zoom/camera.top;
+        for (const e of candidates){
+          let b = targetButtons.get(e.id);
+          if (!b){
+            b = button('',()=>run.selectTargets([e.id]));
+            b.className = 'battle-target';
+            b.dataset.kind = e.kind; b.dataset.type = e.type || 'enemy';
+            b.append(document.createElement('span'));
+            targetButtons.set(e.id,b); targetLayer.append(b);
+          }
+          const label = `${t(e.kind)} · ${Math.ceil(e.hp)}/${e.maxHp} ${t('hp')}`;
+          if (b.title !== label){
+            b.title = label; b.setAttribute('aria-label',label);
+            b.firstChild.style.width = `${100*e.hp/e.maxHp}%`;
+          }
+          const pressed = String(run.targetIds.has(e.id));
+          if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed',pressed);
+          const y = {boss:.9,flying:.72,cabin:.33,lamppost:.24}[e.kind] || .12;
+          v.copy(xy(e)); v.y = y; v.project(camera);
+          b.hidden = Math.abs(v.x)>1 || Math.abs(v.y)>1;
+          const size = THREE.MathUtils.clamp(pixels*(e.type==='site'?.40:.35),14,32);
+          b.style.width = `${size}px`; b.style.height = `${size}px`;
+          b.style.left = `${50+v.x*50}%`; b.style.top = `${50-v.y*50}%`;
         }
         renderer.render(scene,camera);
       }
@@ -350,13 +419,13 @@
   }
   reset(0);
   function frame(now){
-    if (last != null && !document.hidden && run.state === 'battle'){
+    if (last != null && !document.hidden && !display.blocked() && run.state === 'battle'){
       carry += Math.min(250,now-last);
       while(carry>=Trial.step && run.state === 'battle'){carry-=Trial.step;run.tick();}
       if(run.state!=='battle'){carry=0;pending=null;selected=null;byId('plot-list').value='';}
     }
     last=now;
-    if (!document.hidden) {sync(); field?.draw(now/1000);}
+    if (!document.hidden && !display.blocked()) {sync(); field?.draw(now/1000);}
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

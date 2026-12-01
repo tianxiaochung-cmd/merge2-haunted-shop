@@ -1,13 +1,16 @@
 var TrialCamera = (function(){
   const clamp = THREE.MathUtils.clamp;
-  function gestures(field,controls,view){
+  function gestures(field,controls,view,select){
     const pointers = new Map(), rotate = controls.querySelector('#view-rotate');
+    const box = controls.querySelector('#target-box'), marquee = field.querySelector('#target-marquee');
     let dragging = false, multi = false, suppressClick = false;
     const angleMode = () => rotate.getAttribute('aria-pressed') === 'true';
-    const allowed = e => e.target.closest('canvas,.plot') || e.target === field;
+    const boxMode = () => box.getAttribute('aria-pressed') === 'true';
+    const allowed = e => e.target.closest('canvas,.plot,.battle-target') || e.target === field;
     const listen = (type,fn,opts) => field.addEventListener(type,fn,opts);
     function settle(){
       dragging = multi = false;
+      marquee.hidden = true;
       field.removeAttribute('data-dragging');
     }
     function cancel(){
@@ -17,22 +20,29 @@ var TrialCamera = (function(){
       for (const [id,p] of active) if (p.target.hasPointerCapture(id)) p.target.releasePointerCapture(id);
     }
     function finish(e){
+      const p = pointers.get(e.pointerId);
+      if (p?.box && dragging && !multi) select(p.startX,p.startY,e.clientX,e.clientY);
       if (pointers.delete(e.pointerId) && !pointers.size) settle();
     }
-    function toggle(value){
-      rotate.setAttribute('aria-pressed',value);
-      field.toggleAttribute('data-rotating',value);
+    function mode(value){
+      cancel();
+      rotate.setAttribute('aria-pressed',value === 'rotate');
+      box.setAttribute('aria-pressed',value === 'box');
+      field.toggleAttribute('data-rotating',value === 'rotate');
+      field.toggleAttribute('data-box-select',value === 'box');
     }
     listen('pointerdown',e=>{
       if (!allowed(e) || ![0,2].includes(e.button) || pointers.size >= 2) return;
       const touch = e.pointerType === 'touch';
       if (pointers.size && (!touch || !pointers.values().next().value.touch)) return;
       if (!pointers.size) suppressClick = false;
-      pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,touch,target:e.target,
-        turn:e.button===2 || e.shiftKey || angleMode()});
+      const turn = e.button===2 || e.shiftKey || angleMode();
+      pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,touch,target:e.target,turn,
+        startX:e.clientX,startY:e.clientY,box:!turn && boxMode()});
       e.target.setPointerCapture(e.pointerId);
       if (pointers.size === 2){
         multi = suppressClick = true;
+        marquee.hidden = true;
         field.setAttribute('data-dragging','');
       }
     });
@@ -53,6 +63,14 @@ var TrialCamera = (function(){
         dragging = suppressClick = true;
         field.setAttribute('data-dragging','');
         if (p.turn) view.orbit(dx,dy);
+        else if (p.box){
+          const bounds = field.getBoundingClientRect();
+          marquee.style.left = `${Math.min(p.startX,e.clientX)-bounds.left}px`;
+          marquee.style.top = `${Math.min(p.startY,e.clientY)-bounds.top}px`;
+          marquee.style.width = `${Math.abs(e.clientX-p.startX)}px`;
+          marquee.style.height = `${Math.abs(e.clientY-p.startY)}px`;
+          marquee.hidden = false;
+        }
         else view.pan(dx,dy);
       }
       p.x = e.clientX; p.y = e.clientY;
@@ -74,8 +92,9 @@ var TrialCamera = (function(){
     },{passive:false});
     controls.querySelector('#view-in').onclick=()=>view.zoom(.82);
     controls.querySelector('#view-out').onclick=()=>view.zoom(1/.82);
-    controls.querySelector('#view-reset').onclick=()=>{cancel();toggle(false);view.reset();};
-    rotate.onclick=()=>toggle(!angleMode());
+    controls.querySelector('#view-reset').onclick=()=>{mode();view.reset();};
+    rotate.onclick=()=>mode(angleMode()?null:'rotate');
+    box.onclick=()=>mode(boxMode()?null:'box');
     controls.addEventListener('keydown',e=>{
       const d={ArrowLeft:[-40,0],ArrowRight:[40,0],ArrowUp:[0,-40],ArrowDown:[0,40]}[e.key];
       if(!d)return;
@@ -83,7 +102,7 @@ var TrialCamera = (function(){
       if(e.shiftKey || angleMode())view.orbit(...d);
       else view.pan(...d);
     });
-    return {cancel,reset(){cancel();toggle(false);}};
+    return {cancel,reset:()=>mode()};
   }
 
   function create(camera,center,frame,map,reproject){

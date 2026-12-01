@@ -18,6 +18,18 @@ var HauntedTrial = (function(TD){
       queue:supply.slice(),board:new Map(),ledger:[],enemies:[],shots:[],kills:0,leaks:0,phases:[]};
     let id = 0, nextWave = 0, pending = [], waveStart = 0, projectiles = [];
     let firstGift, crafted, recycled, usedShock = false, mark;
+    const targetIds = new Set();
+    const paths = TD.residentRoutes(map).filter(p => p.neighbors.length);
+    const worldTargets = [
+      ...map.structures.map(site => ({...site,type:'site',r:TD.row(site.cell,map),c:TD.col(site.cell,map)})),
+      ...[['skeleton','ghost'],['vampire','skeleton'],['zombie','ghost']][level].map((kind,i) => {
+        const cell = spec.starters[i], r = TD.row(cell,map), c = TD.col(cell,map);
+        const dist = p => (p.r-r)**2 + (p.c-c)**2;
+        const from = paths.reduce((best,p) => dist(p) < dist(best) ? p : best);
+        const to = from.neighbors[i%from.neighbors.length];
+        return {kind,hp:kind === 'zombie' ? 36 : 24,type:'resident',r:from.r,c:from.c,from,to};
+      })
+    ].map(e => ({...e,id:++id,maxHp:e.hp}));
     const tower = tier => ({tier,id:++id,ready:s.time,aim:null,lastFire:-Infinity});
     spec.starters.forEach((cell,i) => s.board.set(cell,tower(i === 2 ? 2 : 1)));
     const credit = (kind, delta) => { s.coins += delta; s.ledger.push({kind,delta,phase:s.phase+1,time:s.time}); };
@@ -25,6 +37,7 @@ var HauntedTrial = (function(TD){
       s.phase++;
       s.state = 'prep';
       s.card = null;
+      targetIds.clear();
       mark = null;
       s.free += 3;
       s.paid = 0;
@@ -69,15 +82,20 @@ var HauntedTrial = (function(TD){
     }
     const endsRun = (win,reason) => { s.state = win ? 'won' : 'lost'; s.reason = reason; };
     const inside = (a,b,r) => (a.r-b.r)**2 + (a.c-b.c)**2 <= r*r;
+    const targetable = e => e.hp > 0 && !e.escaped && (e.type || e.progress >= 0);
+    const targets = () => [...s.enemies,...worldTargets].filter(targetable);
     function hit(e,n){
       if (e.hp <= 0 || e.escaped) return;
       e.hp = Math.max(0,e.hp-n);
+      if (!e.hp) targetIds.delete(e.id);
+      if (e.type) return;
       if (e.kind === 'boss') s.bossHp = e.hp;
       if (!e.hp) s.kills++;
     }
     const slows = (e,amount,duration) => e.slow.push({amount,until:s.time+duration});
     function impact(shot){
       const {target:e,cell,tier,radius,gate} = shot, def = TD.towers[tier];
+      if (e.type) return hit(e,def.damage);
       if (e.escaped || (e.hp <= 0 && !radius)) return;
       hit(e,def.damage * (gate && e.progress >= end-3 ? 1.25 : 1));
       if (radius) for (const other of s.enemies){
@@ -94,6 +112,11 @@ var HauntedTrial = (function(TD){
       if (s.state !== 'battle') return;
       s.time += step;
       s.shots.length = 0;
+      for (const e of worldTargets) if (e.hp && e.type === 'resident'){
+        const fraction = (1-Math.cos(s.time/1500))/2;
+        e.r = e.from.r+(e.to.r-e.from.r)*fraction;
+        e.c = e.from.c+(e.to.c-e.from.c)*fraction;
+      }
       while (pending.length && waveStart+pending[0].at <= s.time){
         const {kind} = pending.shift(), e = TD.enemy(kind, s.wave, 1);
         if (kind !== 'boss') {
@@ -117,6 +140,7 @@ var HauntedTrial = (function(TD){
         Object.assign(e,TD.routePoint(map,Math.min(end,e.progress)));
         if (e.progress >= end){
           e.escaped = true;
+          targetIds.delete(e.id);
           s.leaks++;
           s.hp = Math.max(0,s.hp-e.damage);
           if (e.kind === 'boss') endsRun(false,'boss');
@@ -130,10 +154,13 @@ var HauntedTrial = (function(TD){
       projectiles = projectiles.filter(p => p.at > s.time);
       if (s.state !== 'lost' && !s.hp) endsRun(false,'health');
       s.enemies = s.enemies.filter(e => e.hp && !e.escaped).sort((a,b) => b.progress-a.progress);
+      const marked = targetIds.size ? targets().filter(e => targetIds.has(e.id)) : [];
       if (s.state !== 'lost') for (const [cell,p] of s.board){
         const origin = {r:TD.row(cell,map),c:TD.col(cell,map)};
         const reach = range(cell), def = TD.towers[p.tier];
-        const e = available(cell) && s.enemies.find(e => e.hp > 0 && e.progress >= 0 && inside(origin,e,reach));
+        const inReach = e => inside(origin,e,reach);
+        const e = available(cell) && (marked.find(e => e.hp > 0 && inReach(e)) ||
+          s.enemies.find(e => e.hp > 0 && e.progress >= 0 && inReach(e)));
         p.aim = e || null;
         if (!e || p.ready > s.time) continue;
         p.ready = s.time + Math.ceil(def.rate*1000/step)*step;
@@ -164,6 +191,14 @@ var HauntedTrial = (function(TD){
     prepare();
     const needsMark = () => s.card === 'defense' && !mark && map.build.some(canMark);
     return Object.assign(s,{tick,available,open,range,swapBuy,canMark,needsMark,
+      targetIds,worldTargets,targets,
+      selectTargets(ids){
+        if (s.state === 'won' || s.state === 'lost') return false;
+        const valid = new Set(ids);
+        targetIds.clear();
+        for (const e of targets()) if (valid.has(e.id)) targetIds.add(e.id);
+        return targetIds.size > 0;
+      },
       choose(track){
         if (s.state !== 'prep' || s.card || !tracks.includes(track)) return false;
         s.card = track;

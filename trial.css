@@ -5,7 +5,8 @@ body { margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) e
 .mast, main { max-width: 1480px; margin: auto; }
 .mast { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; padding: 4px 12px; }
 .mast a { color: #edbf86; display: flex; align-items: center; min-block-size: 44px; }
-.mast button { justify-self: end; }
+.mast-actions { display: flex; justify-content: flex-end; gap: 4px; }
+#fullscreen { font-size: 1.25rem; }
 h1 { font: bold 1.55rem Georgia, serif; text-align: center; margin: 0; color: #ffdcab; }
 main { padding: 0 12px 12px; }
 button, select, summary { font: inherit; min-height: 44px; min-width: 44px; }
@@ -23,16 +24,30 @@ button[aria-pressed=true] { color: #fff1c8; background: #4b3c31; border-color: #
 #field[data-camera] { touch-action: none; user-select: none; cursor: grab; }
 #field[data-rotating], #field[data-rotating] .plot { cursor: move; }
 #field[data-dragging], #field[data-dragging] .plot { cursor: grabbing; }
-#view-controls { display: flex; justify-content: flex-end; gap: 4px; margin-top: 4px; }
+#field[data-box-select], #field[data-box-select] :is(.plot,.battle-target) { cursor: crosshair; }
+#view-controls { position: relative; display: flex; justify-content: flex-end; gap: 4px; margin-top: 4px; }
 #view-controls button { display: grid; place-items: center; }
 #view-controls img { width: 21px; height: 21px; image-rendering: pixelated; }
-#battle, #plots { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-#plots { pointer-events: none; }
+#battle, #plots, #targets { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#plots, #targets { pointer-events: none; }
+#field[data-plot-action] #plots { z-index: 2; }
 .plot { position: absolute; transform: translate(-50%, -50%); min-width: 0; min-height: 0; width: 39px; height: 39px; padding: 0; pointer-events: auto; background: transparent; border-color: transparent; }
 .plot:hover:not(:disabled), .plot[data-selected] { background: #ffe0a722; border-color: #ffe0a7; }
 .plot[data-marked] { border-color: #7dd9b6; }
 .plot:disabled { opacity: 1; pointer-events: none; }
-.boss { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: 95%; padding: 4px 7px; background: #221626; color: #f5d4ff; font-size: .85rem; }
+.battle-target {
+  position: absolute; transform: translate(-50%, -50%); width: 26px; height: 25px;
+  min-width: 0; min-height: 0; padding: 0; pointer-events: auto; background: transparent;
+  border: 1px solid transparent; border-radius: 3px;
+}
+.battle-target:is(:hover,:focus-visible):not(:disabled) { background: #171b1f55; border-color: #efe8dc; }
+.battle-target[aria-pressed=true] { border: 2px solid #ffc56e; background: #ffae421f; z-index: 1; box-shadow: 0 0 0 1px #36200e; }
+.battle-target span { display: none; position: absolute; height: 3px; left: 0; bottom: 0; background: #ffc56e; box-shadow: 0 0 0 1px #36200e; }
+.battle-target:is(:hover,:focus-visible,[aria-pressed=true]) span { display: block; }
+#target-marquee { position: absolute; z-index: 3; pointer-events: none; border: 1px solid #ffc56e; background: #ffc56e28; }
+#target-status { position: absolute; bottom: calc(100% + 10px); left: 6px; color: #ffd391; background: #171b1f; padding: 3px 5px; font-size: .8rem; pointer-events: none; }
+#target-status:empty { display: none; }
+.boss { position: absolute; z-index: 4; pointer-events: none; top: 5px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: 95%; padding: 4px 7px; background: #221626; color: #f5d4ff; font-size: .85rem; }
 .boss progress { width: min(24vw, 180px); accent-color: #cc80ed; }
 .console { background: #202827; padding: 7px; min-width: 0; }
 .gold { background: #694027; border-color: #d4a064; color: #fff1d9; font-weight: 700; }
@@ -52,6 +67,16 @@ p:empty { display: none; }
 #selection, #notice { color: #cae2de; }
 summary { display: list-item; align-content: center; cursor: pointer; }
 ol { margin: 0; padding: 0 24px; font-variant-numeric: tabular-nums; }
+#rotate-screen {
+  position: fixed; z-index: 10; inset: 0; display: grid; place-items: center; text-align: center;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  background: #131718; color: #ffe4ba;
+}
+#rotate-screen h2 { margin: 0; }
+#rotate-screen p { margin: 10px 0 16px; }
+html:has(#rotate-screen:not([hidden])), .trial-theater { overflow: hidden; }
+.trial-theater body { position: fixed; inset: 0; overflow: auto; }
 @media (min-width: 760px) {
   .layout { grid-template-columns: minmax(0, 1fr) minmax(272px, 29%); gap: 8px; }
   #field[data-camera] { height: calc(100svh - 193px); }
@@ -68,4 +93,12 @@ ol { margin: 0; padding: 0 24px; font-variant-numeric: tabular-nums; }
   h1 { font-size: 1.22rem; }
   #field { height: clamp(200px, 43svh, 480px); min-height: 0; }
   .plot { width: 22px; height: 22px; }
+}
+@media (orientation: landscape) {
+  .trial-phone .mast, .trial-phone main { padding-inline: 5px; }
+  .trial-phone main { display: grid; grid-template-rows: 44px 32px minmax(0, 1fr); height: calc(100dvh - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding-bottom: 4px; }
+  .trial-phone .layout { grid-template-columns: minmax(0, 1fr) minmax(185px, 34%); gap: 5px; min-height: 0; }
+  .trial-phone .arena { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+  .trial-phone #field { height: 100%; min-height: 0; }
+  .trial-phone .console { height: auto; max-height: none; min-height: 0; overflow: auto; }
 }

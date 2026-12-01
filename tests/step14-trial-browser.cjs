@@ -99,8 +99,10 @@ async function cameraCheck(p,context,touch){
   if(touch){
     const viewport=p.viewportSize();
     await p.setViewportSize({width:viewport.height,height:viewport.width});
-    await field.screenshot();
+    await p.locator('#rotate-screen').waitFor();
+    assert.equal(await p.locator('main').evaluate(el=>el.inert),true);
     await p.setViewportSize(viewport);
+    await p.locator('#rotate-screen').waitFor({state:'hidden'});
     await field.screenshot();
     const restored=await points();
     assert.ok(Math.hypot(restored[0].x-rotated[0].x,restored[0].y-rotated[0].y)<1,'resizing must preserve the chosen camera angle');
@@ -120,14 +122,128 @@ async function cameraCheck(p,context,touch){
   await tap(first);
   assert.match(await p.locator('[data-action="free"]').innerText(),/2/,'tap after camera gestures must deploy only once');
 }
+async function displayAndTargets(p,context,touch){
+  const fullscreen=p.getByRole('button',{name:'Fullscreen',exact:true});
+  const mouseOrTouch=(x,y)=>touch?p.touchscreen.tap(x,y):p.mouse.click(x,y);
+  const tap=el=>touch?el.tap():el.click();
+  const field=p.locator('#field');
+  let rect=await field.boundingBox();
+  await mouseOrTouch(rect.x+5,rect.y+5);
+  await p.waitForFunction(()=>document.querySelector('#fullscreen').getAttribute('aria-pressed')==='true');
+  const native=await p.evaluate(()=>!!document.fullscreenElement);
+  assert.ok(native || await p.locator('html').evaluate(el=>el.classList.contains('trial-theater')));
+  await tap(fullscreen);
+  await p.waitForFunction(()=>document.querySelector('#fullscreen').getAttribute('aria-pressed')==='false');
+  const site=p.locator('.battle-target[data-type=site]').first();
+  const marked = (locator,yes) => locator.and(p.locator(`[aria-pressed="${yes}"]`)).waitFor();
+  await tap(site);
+  await marked(site,true);
+  assert.equal(await fullscreen.getAttribute('aria-pressed'),'false','voluntary exit persists for the page');
+  rect=await field.boundingBox();
+  await mouseOrTouch(rect.x+5,rect.y+5);
+  await marked(site,false);
+  if(!touch){
+    await site.press('Enter');
+    await marked(site,true);
+    await site.press('Escape');
+    await marked(site,false);
+  }
+  await tap(p.getByRole('button',{name:/Opening order/}));
+  await tap(p.locator('[data-action=free]'));
+  const box=p.getByRole('button',{name:'Box select'});
+  await tap(box);
+  const a=[rect.x+5,rect.y+5], b=[rect.x+rect.width-5,rect.y+rect.height-5];
+  if(touch){
+    const session=await context.newCDPSession(p);
+    const send=(type,pt)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:pt?[{x:pt[0],y:pt[1]}]:[]});
+    await send('touchStart',a); await send('touchMove',b);
+    await p.locator('#target-marquee').waitFor();
+    await send('touchEnd');
+  }else{
+    await p.mouse.move(...a); await p.mouse.down();
+    await p.mouse.move(...b);
+    await p.locator('#target-marquee').waitFor();
+    await p.mouse.up();
+  }
+  await p.waitForFunction(()=>document.querySelector('#target-status').textContent==='5 targets marked');
+  assert.equal(await p.locator('[data-type=site][aria-pressed=true]').count(),3);
+  assert.equal(await p.locator('[data-type=resident][aria-pressed=true]').count(),2);
+  assert.match(await p.locator('[data-action=free]').innerText(),/3/);
+  const resident=p.locator('[data-type=resident][data-kind=ghost]');
+  await tap(resident);
+  await p.waitForFunction(()=>document.querySelector('#target-status').textContent==='1 target marked');
+  const before=await resident.getAttribute('aria-label');
+  await tap(p.locator('#primary'));
+  await p.waitForFunction(label=>{
+    const npc=document.querySelector('[data-type=resident][data-kind=ghost]');
+    return !npc || npc.getAttribute('aria-label')!==label;
+  },before,{timeout:6000});
+  const enemy=p.locator('[data-type=enemy]:visible').first();
+  await enemy.waitFor();
+  await tap(enemy);
+  await p.locator('[data-type=enemy][aria-pressed=true]').waitFor();
+  await mouseOrTouch(...a);
+  await p.locator('.battle-target[aria-pressed=true]').first().waitFor({state:'detached'});
+  if(touch){
+    const landscape=p.viewportSize();
+    await p.setViewportSize({width:landscape.height,height:landscape.width});
+    const dialog=p.getByRole('dialog',{name:'Rotate your phone'});
+    await dialog.waitFor();
+    assert.ok(await p.locator('main').evaluate(el=>el.inert));
+    assert.equal(await dialog.evaluate(el=>el===document.activeElement),true);
+    const paused=await p.locator('#clock').textContent();
+    await p.waitForTimeout(1200);
+    assert.equal(await p.locator('#clock').textContent(),paused);
+    await p.setViewportSize(landscape);
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await p.locator('#primary').textContent(),'Pause');
+    await p.waitForFunction(old=>document.querySelector('#clock').textContent!==old,paused);
+  }
+  console.log(`${touch?'Mobile':'Desktop'}: ${native?'native':'in-page'} fullscreen, direct/multi-target selection, damage, clear${touch?', rotation gate and battle resume':''}`);
+  await p.reload();
+  await p.locator('#cards button').nth(2).waitFor();
+}
+async function portraitFallback(browser,base,issues){
+  const context=await browser.newContext({viewport:{width:320,height:568},hasTouch:true,isMobile:true});
+  try {
+    const p=await context.newPage();
+    p.on('pageerror',e=>issues.push(e.message));
+    p.on('console',msg=>{if(msg.type()==='error')issues.push(msg.text());});
+    await p.addInitScript(()=>{
+      for (const method of ['requestFullscreen','webkitRequestFullscreen']){
+        Object.defineProperty(Element.prototype,method,{value:undefined});
+      }
+    });
+    await p.goto(base+'/trial.html');
+    const prompt=p.getByRole('dialog',{name:'Rotate your phone'});
+    await prompt.waitFor();
+    assert.ok(await p.locator('main').evaluate(el=>el.inert));
+    assert.equal(await p.locator('#clock').textContent(),'0:00');
+    await prompt.screenshot({path:path.join(output,'320x568-rotate.png')});
+    await prompt.getByRole('button',{name:'Fullscreen'}).tap();
+    assert.ok(await p.locator('html.trial-theater').count());
+    assert.equal(await p.evaluate(()=>!!document.fullscreenElement),false);
+    await p.setViewportSize({width:568,height:320});
+    await prompt.waitFor({state:'hidden'});
+    await p.getByRole('button',{name:'Fullscreen'}).tap();
+    assert.equal(await p.locator('html.trial-theater').count(),0);
+    await p.getByRole('button',{name:/Opening order/}).tap();
+    await p.getByRole('button',{name:'Start wave'}).tap();
+    assert.equal(await p.getByRole('button',{name:'Pause'}).count(),1);
+    assert.equal(await p.locator('html.trial-theater').count(),0);
+    console.log('320x568: initial portrait gate and fullscreen API fallback');
+  } finally {await context.close();}
+}
 async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
   const browser=await chromium.launch({channel:'chrome',args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const issues=[];
   try {
+    await portraitFallback(browser,base,issues);
+    if (process.env.TRIAL_PORTRAIT_ONLY){assert.deepEqual(issues,[]); return;}
     const records=[];
-    for (const [w,h,fixture] of [[1366,768,low],[390,844,high],[320,568,high],[844,390,low]]){
+    for (const [w,h,fixture] of [[1366,768,low],[844,390,high],[568,320,high]]){
       const touch=w<=900;
       const context=await browser.newContext({viewport:{width:w,height:h},hasTouch:touch,isMobile:touch});
       const p=await context.newPage();
@@ -144,7 +260,7 @@ async function main(){
       const storage=(await state(p))[0];
       const click=sel=>touch ? p.locator(sel).tap() : p.locator(sel).click();
       const plot=async cell=>{
-        if (w===1366 || w===390) await click(`[data-cell="${cell}"]`);
+        if (w!==568) await click(`[data-cell="${cell}"]`);
         else await p.locator('#plot-list').selectOption(String(cell));
       };
       assert.equal(await p.locator('#cards button').count(),3);
@@ -152,7 +268,7 @@ async function main(){
         await click(`#levels button:nth-child(${i+1})`);
         const field=p.locator('#field');
         const canvas=await field.screenshot({path:path.join(output,`${w}x${h}-${tab}.png`)});
-        assert.ok(palette(canvas)>120,`${w} ${tab}: map unexpectedly blank (${palette(canvas)})`);
+        assert.ok(palette(canvas)>120,`${w} ${tab}: map unexpectedly blank (${palette(canvas)}); ${issues.join('; ')}`);
         assert.ok(await p.evaluate(()=>{
           const b=document.querySelector('#field').getBoundingClientRect();
           return document.documentElement.scrollWidth===innerWidth &&
@@ -161,7 +277,8 @@ async function main(){
             }) && document.querySelector('#primary').getBoundingClientRect().height>=44;
         }),`${w} ${tab}: layout`);
       }
-      if (w===1366 || w===390){
+      if (w!==568){
+        await displayAndTargets(p,context,touch);
         await click('#levels button:nth-child(1)');
         await cameraCheck(p,context,touch);
         console.log(`${w}x${h}: camera pan, zoom, orbit, reset and tap isolation`);
@@ -180,7 +297,7 @@ async function main(){
       }
       if(process.env.TRIAL_CAMERA_ONLY){
         await context.close();
-        if(w===390)break;
+        if(w===844)break;
         continue;
       }
       await click('#levels button:nth-child(1)');
@@ -207,20 +324,21 @@ async function main(){
       await p.waitForTimeout(1300);
       assert.equal(await p.locator('#clock').textContent(),paused);
       assert.notDeepEqual(await p.locator('#field').screenshot(),setup);
-      if (w===390) {
-        await p.setViewportSize({width:844,height:390});
+      if (w===844) {
         await click('#language');
         assert.equal(await p.locator('#primary').textContent(),'继续');
-        await click('#language');
+        await p.setViewportSize({width:h,height:w});
+        await p.getByRole('dialog',{name:'请旋转手机'}).waitFor();
         await p.setViewportSize({width:w,height:h});
+        await click('#language');
       }
-      if (w===1366 || w===390){
+      if (w!==568){
         await click('#primary');
         await p.locator('#cards button').nth(2).waitFor({timeout:30000});
         assert.match(await p.locator('#wave').textContent(),/Phase 2/);
         assert.equal(await p.locator('#money').textContent(),'Workshop 34');
       }
-      if (w===1366 || w===390){
+      if (w!==568){
         for(const [phase,plots] of [[2,[8,11,39]],[3,[1,17,47]]]){
           await click('#cards button:nth-child(2)');
           for(const cell of plots){
@@ -237,7 +355,7 @@ async function main(){
       await p.locator('#cards button').nth(2).waitFor();
       assert.deepEqual((await state(p)).slice(1),['Workshop 12','Phase 1 · Wave 1/3','HP 10/10']);
       assert.equal((await state(p))[0],storage);
-      if (w===390){
+      if (w===844){
         await click('#cards button:nth-child(3)');
         await click('[data-action="free"]'); await plot(16);
         await click('[data-action="craft"]'); await plot(25);
@@ -246,7 +364,7 @@ async function main(){
         assert.equal(await p.locator('#shock').textContent(),'Shock 75%');
         assert.equal(await p.locator('#money').textContent(),'Workshop 12');
       }
-      console.log(`${w}x${h}: 3 rendered maps, taps, order, buy, merge, pause, save parity${w===390?', rotation and Chinese':''}`);
+      console.log(`${w}x${h}: 3 rendered maps, taps, order, buy, merge, pause, save parity${w===844?', rotation and Chinese':''}`);
       await context.close();
     }
     records.forEach(record=>assert.deepEqual(record,records[0]));
