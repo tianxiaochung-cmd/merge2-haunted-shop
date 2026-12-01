@@ -8,7 +8,7 @@ const { PNG } = require(process.env.PNG_MODULE || 'pngjs');
 
 const root = path.join(__dirname,'..');
 const output = fs.mkdtempSync(path.join(os.tmpdir(),'haunted-trial-'));
-const mime = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.png':'image/png'};
+const mime = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.png':'image/png'};
 const server = http.createServer((req,res)=>{
   const pathname = new URL(req.url,'http://localhost').pathname;
   if (pathname === '/favicon.ico') return res.writeHead(204).end();
@@ -300,13 +300,130 @@ async function actorCheck(p,touch,w,h){
   await p.reload();
   await p.locator('#cards button').nth(2).waitFor();
 }
+async function combatCheck(p,touch,w,h){
+  const tap=selector=>touch?p.locator(selector).tap():p.locator(selector).click();
+  await p.evaluate(()=>{
+    const make=HauntedTrial.create, effects=TrialEffects.create, hit=TowerAudio.hit;
+    const qa=window.step16QA={};window.step16Audio=0;
+    TowerAudio.hit=(...args)=>{if(hit(...args))window.step16Audio++;};
+    HauntedTrial.create=function(i){
+      const run=make(i);
+      if(i!==0 || !qa.tier) return run;
+      run.board.clear();
+      run.board.set(24,{tier:qa.tier,id:-1,ready:0,aim:null,lastFire:-Infinity});
+      const begin=run.begin;
+      run.begin=()=>{
+        if(!begin())return false;
+        const add=(id,kind,progress)=>({id,kind,progress,hp:500,maxHp:500,slow:[],speed:0,damage:1,
+          ...HauntedDefense.routePoint(run.map,progress)});
+        run.enemies.push(add(-100,'heavy',7.4),add(-99,'imp',6.9),add(-98,'flying',6.6));
+        return true;
+      };
+      return run;
+    };
+    TrialEffects.create=(...args)=>{
+      const view=effects(...args), draw=view.draw;
+      const root=args[0].children.at(-1), seen=new Map();
+      qa.root=root;
+      view.draw=(run,selected,motion,alpha,now)=>{
+        draw(run,selected,motion,alpha,now);
+        root.traverse(node=>{
+          const tex=node.material?.map;
+          if(!node.visible || !tex?.isDataTexture || !node.material.opacity || seen.get(tex.image.width)?.has(tex))return;
+          assertTexture(tex);
+          if(!seen.has(tex.image.width))seen.set(tex.image.width,new Set());
+          seen.get(tex.image.width).add(tex);
+        });
+        qa.frames=Object.fromEntries([...seen].map(([width,set])=>[width,set.size]));
+        qa.clock=run.time;
+        qa.motion=motion;
+        qa.host=run.combat.possession?.start!=null;
+        qa.kinds=[...run.combat.effects.filter(s=>s.kind==='head'||s.kind==='ray'),...run.combat.visuals].map(s=>s.kind);
+        qa.hits=run.combat.stats.tiers[(qa.tier || 1)-1].hits;
+      };
+      return view;
+    };
+    function assertTexture(tex){
+      const {data}=tex.image;
+      let drawn=0,clear=0;
+      for(let i=3;i<data.length;i+=4){if(data[i]>8) drawn++;else if(!data[i])clear++;}
+      if(drawn<8 || !clear || tex.magFilter!==THREE.NearestFilter) throw Error('Invalid pixelfx texture');
+    }
+  });
+  const expected={2:'wind',4:'ray',5:'spray',6:'pulse',7:'head airborne',8:'wind'};
+  for (const tier of [2,4,5,6,3,7,8,1]){
+    await p.evaluate((tier)=>{
+      const qa=window.step16QA;qa.tier=tier;qa.hits=0;qa.kinds=[];qa.host=false;
+    },tier);
+    await tap('#levels button:nth-child(2)');
+    await tap('#levels button:nth-child(1)');
+    await tap('#cards button:nth-child(2)');
+    await p.locator('#plot-list').selectOption('24');
+    assert.match(await p.locator('#selection').innerText(),new RegExp(`T${tier}`));
+    const field=p.locator('#field');
+    const before=await field.screenshot();
+    if (tier===7) await p.emulateMedia({reducedMotion:'reduce'});
+    await tap('#primary');
+    // Effects can expire sooner than a screenshot (especially on software GL).
+    const kind=expected[tier]?.split(' ')[0];
+    if (tier===3){
+      const marker=p.locator('.host-marker:not([hidden])');
+      await marker.waitFor();
+      await p.waitForFunction(()=>window.step16QA.host && /\d\.\ds/.test(document.querySelector('.host-marker').textContent));
+      const host=await marker.boundingBox(), arena=await field.boundingBox();
+      assert.ok(host.x>=arena.x && host.y>=arena.y && host.x+host.width<=arena.x+arena.width &&
+        host.y+host.height<=arena.y+arena.height,'host cue must stay inside the field');
+    } else if (kind) await p.waitForFunction(kind=>window.step16QA.kinds.includes(kind),kind);
+    if(tier===7) assert.equal(await p.evaluate(()=>window.step16QA.motion),false);
+    await p.waitForFunction(()=>window.step16QA.hits>0);
+    const width={4:88,5:192,6:112,7:176}[tier];
+    if(width) await p.waitForFunction(({width,tier})=>window.step16QA.frames?.[width]>=(tier===7?1:2),{width,tier});
+    await tap('#primary');
+    const after=await field.screenshot({path:path.join(output,`${w}x${h}-step16-T${tier}.png`)});
+    assert.ok(!before.equals(after) && palette(after)>100,`${w}x${h} T${tier} rendered frames`);
+    const pausedAt=await p.evaluate(()=>window.step16QA.clock);
+    await p.waitForTimeout(100);
+    assert.equal(await p.evaluate(()=>window.step16QA.clock),pausedAt);
+    if(tier===7) await p.emulateMedia({reducedMotion:'no-preference'});
+  }
+  // Real orders and offerings, including the ledger and charge, use the existing controls.
+  await p.evaluate(()=>{window.step16QA.tier=0;});
+  await tap('#levels button:nth-child(2)');
+  await tap('#levels button:nth-child(1)');
+  await tap('#cards button:nth-child(2)');
+  await p.locator('#plot-list').selectOption('25');
+  await tap('[data-action=order1]');
+  assert.equal(await p.locator('#money').textContent(),'Workshop 30');
+  await p.waitForFunction(()=>window.step16QA.frames?.[48]>=2);
+  const field=p.locator('#field');
+  const coin=await field.screenshot({path:path.join(output,`${w}x${h}-pixelfx-coin.png`)});
+  assert.ok(palette(coin)>100);
+  await tap('#levels button:nth-child(2)');
+  await tap('#levels button:nth-child(1)');
+  await tap('#cards button:nth-child(3)');
+  await tap('[data-action=free]');
+  await p.locator('#plot-list').selectOption('16');
+  await tap('[data-action=craft]');
+  await p.locator('#plot-list').selectOption('25');
+  await tap('[data-action=confirm]');
+  await tap('[data-action=offer]');
+  assert.equal(await p.locator('#shock').textContent(),'Shock 75%');
+  assert.equal(await p.locator('#money').textContent(),'Workshop 12');
+  await p.waitForFunction(()=>window.step16QA.frames?.[88]>=2);
+  const gift=await field.screenshot({path:path.join(output,`${w}x${h}-pixelfx-offer.png`)});
+  assert.ok(palette(gift)>100 && !gift.equals(coin));
+  assert.ok(await p.evaluate(()=>window.step16Audio>0),'sound started from a user gesture');
+  console.log(`${w}x${h}: eight attack paths, six pixelfx textures, pickups, possession, reduced motion, sound and pause`);
+  await p.reload();
+  await p.locator('#cards button').nth(2).waitFor();
+}
 async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
   const browser=await chromium.launch({channel:'chrome',args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const issues=[];
   try {
-    if (!process.env.TRIAL_ANIMATION_ONLY) await portraitFallback(browser,base,issues);
+    if (!process.env.TRIAL_ANIMATION_ONLY && !process.env.TRIAL_STEP16_ONLY) await portraitFallback(browser,base,issues);
     if (process.env.TRIAL_PORTRAIT_ONLY){assert.deepEqual(issues,[]); return;}
     const records=[];
     for (const [w,h,fixture] of [[1366,768,low],[844,390,high],[568,320,high]]){
@@ -324,6 +441,12 @@ async function main(){
       assert.equal(new URL(p.url()).pathname,'/trial.html');
       assert.equal(await p.getByRole('link',{name:'Classic game'}).getAttribute('href'),'classic.html');
       const storage=(await state(p))[0];
+      if(process.env.TRIAL_STEP16_ONLY){
+        await combatCheck(p,touch,w,h);
+        assert.equal((await state(p))[0],storage);
+        await context.close();
+        continue;
+      }
       if (w!==568) await actorCheck(p,touch,w,h);
       if (process.env.TRIAL_ANIMATION_ONLY){
         await context.close();

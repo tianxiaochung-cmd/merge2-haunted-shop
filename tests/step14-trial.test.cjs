@@ -3,11 +3,14 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
+const { execFileSync } = require('node:child_process');
 
-function loadTrial(globals = {}) {
+function loadTrial(globals = {}, revision) {
   const ctx = vm.createContext(globals);
-  for (const file of ['td.js', 'trial.js']) {
-    vm.runInContext(readFileSync(join(__dirname, '..', file), 'utf8'), ctx, { filename: file });
+  for (const file of revision ? ['td.js','trial.js'] : ['td.js','trial-combat.js','trial.js']) {
+    const source = revision ? execFileSync('git',['show',`${revision}:${file}`],{cwd:join(__dirname,'..'),encoding:'utf8'}) :
+      readFileSync(join(__dirname, '..', file), 'utf8');
+    vm.runInContext(source, ctx, { filename: file });
   }
   return ctx.HauntedTrial;
 }
@@ -15,6 +18,21 @@ module.exports = { loadTrial };
 if (require.main === module) {
   const trial = loadTrial();
   const open = run => run.map.build.filter(cell => !run.board.has(cell));
+  test('T2 waits 250 ms, then hits a fixed cone rather than the old single target', () => {
+    const run = trial.create(0);
+    const cell = run.spec.starters[2];
+    const [r,c] = [Math.floor(cell/run.map.width),cell%run.map.width];
+    const enemy = (id,dr,dc) => ({id,r:r+dr,c:c+dc,kind:'imp',hp:100,progress:2,speed:0,slow:[]});
+    run.choose('business'); run.begin();
+    for (const key of run.board.keys()) if (key !== cell) run.board.delete(key);
+    const front = enemy(100,0,1), beside = enemy(101,.5,1), behind = enemy(102,0,-1);
+    run.enemies.push(front,beside,behind);
+    // Synthetic stationary targets retain their supplied world coordinates.
+    for (let i=0;i<5;i++) run.tick();
+    assert.equal(front.hp,100);
+    run.tick();
+    assert.deepEqual([front.hp,beside.hp,behind.hp],[96,96,100]);
+  });
   test('trial maps feature a crawling cat, hopping scarecrow and shambling zombie', () => {
     for (const [level,kind] of ['cat','scarecrow','zombie'].entries()){
       const run = trial.create(level);
@@ -148,8 +166,13 @@ if (require.main === module) {
       assert.ok(r.ledger.filter(e=>e.kind==='buy').length<=(r.sequence[2]==='business'?6:5));
       assert.ok(['won','lost'].includes(r.state));
     }
-    for(let level=0;level<3;level++) assert.ok(runs.some(({targeted:r})=>r.level===level && r.state==='won'));
-    const castle=replay(1,['business','business','business']);
+    const old = loadTrial({},'a59dbbe');
+    const baseline = matrix(old);
+    for (const [level,counts] of [[27,27],[0,2],[27,27]].entries()){
+      const rows = baseline.filter(({plain})=>plain.level===level);
+      assert.deepEqual(['plain','targeted'].map(key=>rows.filter(r=>r[key].state==='won').length),counts);
+    }
+    const castle=replay(1,['business','business','business'],'targeted',old);
     assert.equal(castle.bossHp,0);
     assert.deepEqual(castle.phases.map(p=>[p.first,p.last]),[[1,2],[3,5],[6,7]]);
     assert.equal(replay(2,['defense','defense','defense']).time,120000);

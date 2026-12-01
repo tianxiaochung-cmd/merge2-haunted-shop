@@ -191,6 +191,14 @@ var PixelArt=(function(){
     customer:function(frame){return source(customer(frame));},
     keeper:function(fear,image){return source(keeper(fear,image));},castSheet:castSheet,
     imp:function(frame){return source(imp(frame));},
+    effectFrame:function(w,h,rgba){
+      var tex=new THREE.DataTexture(new Uint8Array(rgba.buffer,rgba.byteOffset,rgba.byteLength),w,h,THREE.RGBAFormat);
+      tex.encoding=THREE.sRGBEncoding;
+      tex.minFilter=tex.magFilter=THREE.NearestFilter;
+      tex.flipY=true;
+      tex.needsUpdate=true;
+      return tex;
+    },
     icon:function(name){return source(symbol(name,({bolt:'#f5a78e',hat:'#b588df',hammer:'#caa7df',
       shuffle:'#d0a5ef',time:'#91dec8',moves:'#e8bd85'})[name]||'#ffd57a'));},
     cursor:function(id,image){

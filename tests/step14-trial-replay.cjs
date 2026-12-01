@@ -6,9 +6,9 @@ const preferred = [
   [25,26,22,3,18,28,38,21,31,41,2,4,5,6,7,20]
 ];
 const sequences = trial.tracks.flatMap(a=>trial.tracks.flatMap(b=>trial.tracks.map(c=>[a,b,c])));
-function replay(level,sequence,style='targeted'){
-  const run=trial.create(level), phases=[];
-  const plots=style === 'targeted' ? preferred[level] : run.map.build;
+function replay(level,sequence,style='targeted',engine=trial,profile,variant={}){
+  const run=engine.create(level,profile), phases=[];
+  const plots=style === 'targeted' ? (variant.plots || preferred[level]) : run.map.build;
   const pair=()=>{
     for (const b of plots) for (const a of plots.slice().reverse()){
       const p=run.board.get(a),q=run.board.get(b);
@@ -20,6 +20,9 @@ function replay(level,sequence,style='targeted'){
   for (const track of sequence){
     if (run.state !== 'prep') break;
     run.choose(track);
+    if (variant.move && run.phase === variant.move.phase) {
+      for (const [from,to] of variant.move.cells) run.move(from,to);
+    }
     if (style === 'targeted' && level === 1 && run.phase === 2){
       for (const cell of run.spec.seals){
         // Move before W6 so both towers can keep firing when their old plots are sealed.
@@ -55,30 +58,40 @@ function replay(level,sequence,style='targeted'){
         if (a != null && b != null) run.merge(a,b);
       }
     }
+    if (variant.chain && run.phase >= variant.chain.phase) {
+      for (let tier=1;tier<variant.chain.to;tier++){
+        const cells=plots.filter(cell=>run.available(cell) && run.board.get(cell)?.tier===tier);
+        for(let i=1;i<cells.length;i+=2) run.merge(cells[i],cells[i-1]);
+      }
+    }
     if (track === 'defense') {
       const marks = style === 'targeted' && run.phase === 2 ?
         [...plots].sort((a,b)=> (b>=mapTail()-run.map.width?1:0)-(a>=mapTail()-run.map.width?1:0)) : plots;
       run.mark(marks.find(run.canMark));
     }
+    if (variant.sell && run.phase===variant.sell.phase) run.order(variant.sell.order,variant.sell.cell);
     const phase={track,from:run.time,first:run.cleared+1,coins:run.coins,paid:run.paid,
       orders:run.orders.filter(o=>o.done).length,gift:run.gift||null,energy:run.energy,
+      offerings:run.giftsDelivered || 0,recycled:run.recycledPieces || 0,
       board:[...run.board].map(([c,p])=>[c,p.tier])};
     if (!run.begin()) throw Error('phase failed to start');
     while(run.state === 'battle'){
       run.tick();
       if (style === 'targeted' && run.phase === 2 && run.energy===100 &&
-          (level === 1 ? run.bossHp!=null && run.enemies.some(e=>e.kind==='boss' && e.progress>=0) : run.enemies.filter(e=>e.progress>=0).length>=3)
+          (level === 1 ? run.enemies.some(e=>e.kind==='boss' && e.progress>=(variant.shock ?? 0)) :
+            run.enemies.filter(e=>e.progress>=(variant.shock ?? 0)).length>=3)
           && run.shock()) shock={wave:run.wave,time:run.time};
     }
     phases.push({...phase,to:run.time,last:run.cleared,hp:run.hp});
   }
   function mapTail(){return run.map.path.at(-1);}
   const {state,reason,time,hp,leaks,kills,cleared,bossHp,ledger,coins}=run;
-  return {level,sequence,style,state,reason,time,hp,leaks,kills,cleared,bossHp,coins,ledger,phases,shock};
+  return {level,sequence,style,state,reason,time,hp,leaks,kills,cleared,bossHp,coins,ledger,phases,shock,
+    combat:run.combat?.stats,waveResults:run.waveResults,unresolved:run.unresolved?.()};
 }
-function matrix(){
+function matrix(engine=trial,profile){
   return preferred.flatMap((_,level)=>sequences.map(sequence=>({
-    plain:replay(level,sequence,'plain'), targeted:replay(level,sequence,'targeted')
+    plain:replay(level,sequence,'plain',engine,profile), targeted:replay(level,sequence,'targeted',engine,profile)
   })));
 }
 if (require.main === module){

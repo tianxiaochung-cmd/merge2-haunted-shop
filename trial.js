@@ -11,12 +11,11 @@ var HauntedTrial = (function(TD){
     {map:6, ends:[2,4,6], starters:[3,7,26], deadline:120000, minimum:5,
       waves:[['iii','ii'],['ii','iii'],['fff','ffi'],['fff','hhii'],['hhf','hffi','fff'],['ehf','hffi']]}
   ];
-  const splash = tier => tier === 2 || tier === 7;
-  function create(level){
+  function create(level,combatProfile){
     const spec = stages[level], map = TD.maps[spec.map], end = map.path.length - 1;
     const s = {spec,map,time:0,phase:-1,wave:0,cleared:0,state:'prep',hp:10,energy:0,coins:0,free:0,
       queue:supply.slice(),board:new Map(),ledger:[],enemies:[],shots:[],kills:0,leaks:0,phases:[]};
-    let id = 0, nextWave = 0, pending = [], waveStart = 0, projectiles = [];
+    let id = 0, nextWave = 0, pending = [], waveStart = 0;
     let firstGift, crafted, recycled, usedShock = false, mark;
     const targetIds = new Set();
     const paths = TD.residentRoutes(map).filter(p => p.neighbors.length);
@@ -52,6 +51,8 @@ var HauntedTrial = (function(TD){
     const sealed = cell => spec.seals?.includes(cell) && s.wave === 6;
     const available = cell => map.buildSet.has(cell) && !sealed(cell);
     const active = cell => available(cell) ? s.board.get(cell) : undefined;
+    Object.assign(s,{targetIds,worldTargets});
+    const combat = TrialCombat.create(s,active,combatProfile);
     const open = cell => available(cell) && !s.board.has(cell);
     const actions = () => s.card && (s.state === 'prep' || s.state === 'battle');
     const swapBuy = () => s.phase === 1 && s.card === 'business' && s.paid === 0 && s.queue.length > 1;
@@ -59,19 +60,26 @@ var HauntedTrial = (function(TD){
       if (s.card !== 'defense' || !available(cell)) return false;
       if (s.phase === 0) return !map.high.includes(cell);
       const p = active(cell);
-      return !!p && (s.phase === 2 || splash(p.tier) ||
-        ![...s.board].some(([c,t]) => available(c) && splash(t.tier)));
+      return !!p && (s.phase === 2 ? TrialCombat.gateTiers.includes(p.tier) :
+        p.tier === 7 || ![...s.board].some(([c,t]) => available(c) && t.tier === 7));
     }
     function boosted(cell,p){
       return !!mark && (s.phase === 0 ? cell === mark.cell : p.id === mark.id);
     }
     function range(cell){
       const p = active(cell);
-      return p ? TD.attackRange(p.tier,map,cell) +
-        (boosted(cell,p) ? s.phase === 0 ? .5 : s.phase === 1 && !mark.splash ? .25 : 0 : 0) : 0;
+      if (!p) return 0;
+      const high = map.high.includes(cell) || s.phase === 0 && boosted(cell,p);
+      return TrialCombat.rules[p.tier].reach+(high ? .5 : 0)+
+        (s.phase === 1 && boosted(cell,p) && !mark.splash ? .25 : 0);
     }
+    const perks = (cell,p) => ({
+      radius:s.phase === 1 && boosted(cell,p) && mark.splash ? .25 : 0,
+      gate:s.phase === 2 && boosted(cell,p)
+    });
     function wave(){
       s.wave = s.cleared + 1;
+      combat.clear();
       waveStart = s.time;
       nextWave = 0;
       pending = [];
@@ -80,34 +88,9 @@ var HauntedTrial = (function(TD){
       spec.waves[s.wave-1].forEach((batch,b) => [...batch].forEach((letter,i) =>
         pending.push({kind:kinds[letter],at:step+b*(tight ? 2100 : 2900)+i*(tight ? 450 : 550)})));
     }
-    const endsRun = (win,reason) => { s.state = win ? 'won' : 'lost'; s.reason = reason; };
-    const inside = (a,b,r) => (a.r-b.r)**2 + (a.c-b.c)**2 <= r*r;
-    const targetable = e => e.hp > 0 && !e.escaped && (e.type || e.progress >= 0);
-    const targets = () => [...s.enemies,...worldTargets].filter(targetable);
-    function hit(e,n){
-      if (e.hp <= 0 || e.escaped) return;
-      e.hp = Math.max(0,e.hp-n);
-      if (!e.hp) targetIds.delete(e.id);
-      if (e.type) return;
-      if (e.kind === 'boss') s.bossHp = e.hp;
-      if (!e.hp) s.kills++;
-    }
-    const slows = (e,amount,duration) => e.slow.push({amount,until:s.time+duration});
-    function impact(shot){
-      const {target:e,cell,tier,radius,gate} = shot, def = TD.towers[tier];
-      if (e.type) return hit(e,def.damage);
-      if (e.escaped || (e.hp <= 0 && !radius)) return;
-      hit(e,def.damage * (gate && e.progress >= end-3 ? 1.25 : 1));
-      if (radius) for (const other of s.enemies){
-        if (other !== e && other.progress >= 0 && inside(e,other,radius)) hit(other,def.damage*(tier === 7 ? .5 : .65));
-      }
-      if (def.type === 'frost') slows(e,e.kind === 'boss' ? .15 : .35,1500);
-      if (def.type === 'poison' && e.hp > 0) e.poison = {left:4,at:s.time+500};
-      if (def.type === 'beam') for (const other of s.enemies){
-        if (other === e || other.progress < 0 || !inside({r:TD.row(cell,map),c:TD.col(cell,map)},other,range(cell))) continue;
-        if (inside(e,other,1.15)) hit(other,def.damage*.45);
-      }
-    }
+    const waveResults = [];
+    const endsRun = (win,reason) => { s.state = win ? 'won' : 'lost'; s.reason = reason; combat.clear(); };
+    const targets = () => [...s.enemies,...worldTargets].filter(combat.targetable);
     function tick(){
       if (s.state !== 'battle') return;
       s.time += step;
@@ -132,50 +115,22 @@ var HauntedTrial = (function(TD){
         Object.assign(e,TD.routePoint(map,e.progress),{id:++id});
         s.enemies.push(e);
       }
-      for (const e of s.enemies){
-        e.slow = e.slow.filter(f => f.until > s.time);
-        const field = map.slow.includes(map.path[Math.max(0,Math.floor(e.progress))]) ? .2 : 0;
-        const drag = Math.max(field,...e.slow.map(f => f.amount));
-        e.progress += e.speed*(1-drag)*step/1000;
-        Object.assign(e,TD.routePoint(map,Math.min(end,e.progress)));
-        if (e.progress >= end){
-          e.escaped = true;
-          targetIds.delete(e.id);
-          s.leaks++;
-          s.hp = Math.max(0,s.hp-e.damage);
-          if (e.kind === 'boss') endsRun(false,'boss');
-        } else if (e.poison?.left && e.poison.at <= s.time){
-          hit(e,2.5);
-          e.poison.left--;
-          e.poison.at += 500;
-        }
-      }
-      for (const shot of projectiles) if (shot.at <= s.time) impact(shot);
-      projectiles = projectiles.filter(p => p.at > s.time);
-      if (s.state !== 'lost' && !s.hp) endsRun(false,'health');
-      s.enemies = s.enemies.filter(e => e.hp && !e.escaped).sort((a,b) => b.progress-a.progress);
-      const marked = targetIds.size ? targets().filter(e => targetIds.has(e.id)) : [];
-      if (s.state !== 'lost') for (const [cell,p] of s.board){
-        const origin = {r:TD.row(cell,map),c:TD.col(cell,map)};
-        const reach = range(cell), def = TD.towers[p.tier];
-        const inReach = e => inside(origin,e,reach);
-        const e = available(cell) && (marked.find(e => e.hp > 0 && inReach(e)) ||
-          s.enemies.find(e => e.hp > 0 && e.progress >= 0 && inReach(e)));
-        p.aim = e || null;
-        if (!e || p.ready > s.time) continue;
-        p.ready = s.time + Math.ceil(def.rate*1000/step)*step;
-        p.lastFire = s.time;
-        const shot = {cell,tier:p.tier,target:e,at:s.time+(def.type === 'beam' ? 0 : 150),
-          radius:def.radius && def.radius+(s.phase === 1 && boosted(cell,p) && mark.splash ? .25 : 0),
-          gate:s.phase === 2 && boosted(cell,p)};
-        s.shots.push(shot);
-        if (shot.at === s.time) impact(shot);
-        else projectiles.push(shot);
-      }
-      s.enemies = s.enemies.filter(e => e.hp);
-      if (s.state === 'lost') return;
+      let bossEscaped = false;
+      combat.advanceStep(e => {
+        e.escaped = true;
+        targetIds.delete(e.id);
+        s.leaks++;
+        s.hp = Math.max(0,s.hp-e.damage);
+        bossEscaped ||= e.kind === 'boss';
+      });
+      s.enemies = s.enemies.filter(e => e.hp && !e.escaped).sort((a,b) => b.progress-a.progress || a.id-b.id);
+      if (bossEscaped || !s.hp) return endsRun(false,bossEscaped ? 'boss' : 'health');
       const cleared = s.wave > s.cleared && !pending.length && !s.enemies.length;
-      if (cleared) { s.cleared = s.wave; projectiles = []; }
+      if (cleared){
+        s.cleared = s.wave;
+        waveResults.push({wave:s.wave,time:s.time,hp:s.hp,leaks:s.leaks});
+        combat.clear();
+      }
       if (spec.deadline && s.time >= spec.deadline){
         const win = s.cleared >= spec.minimum;
         return endsRun(win,win ? 'cleared' : 'deadline');
@@ -187,11 +142,13 @@ var HauntedTrial = (function(TD){
         else nextWave = s.time+1100;
       }
       if (nextWave && s.time >= nextWave) wave();
+      if (s.state === 'battle') combat.start(range,perks);
     }
     prepare();
     const needsMark = () => s.card === 'defense' && !mark && map.build.some(canMark);
     return Object.assign(s,{tick,available,open,range,swapBuy,canMark,needsMark,
-      targetIds,worldTargets,targets,
+      combat,targets,waveResults,
+      unresolved(){return pending.length+s.enemies.length;},
       selectTargets(ids){
         if (s.state === 'won' || s.state === 'lost') return false;
         const valid = new Set(ids);
@@ -210,7 +167,7 @@ var HauntedTrial = (function(TD){
       },
       mark(cell){
         if (s.state !== 'prep' || mark || !canMark(cell)) return false;
-        mark = {cell,id:active(cell)?.id,splash:splash(active(cell)?.tier)};
+        mark = {cell,id:active(cell)?.id,splash:active(cell)?.tier === 7};
         return true;
       },
       marked(cell){return s.card === 'defense' && boosted(cell,s.board.get(cell) || {});},
@@ -238,8 +195,10 @@ var HauntedTrial = (function(TD){
       merge(a,b){
         const p = active(a), q = active(b);
         if (!actions() || a === b || !p || p.tier !== q?.tier || p.tier === 8) return false;
-        s.board.set(b,{...q,tier:q.tier+1,ready:Math.max(p.ready,q.ready)});
+        s.board.set(b,{...q,tier:q.tier+1,ready:Math.max(p.ready,q.ready),aim:null,
+          skill:Math.max(p.skill || 0,q.skill || 0),retry:Math.max(p.retry || 0,q.retry || 0)});
         s.board.delete(a);
+        combat.prune();
         return true;
       },
       move(a,b){
@@ -252,6 +211,7 @@ var HauntedTrial = (function(TD){
         if (!actions() || !order || order.done || active(cell)?.tier !== order.tier) return false;
         order.done = true;
         s.board.delete(cell);
+        combat.prune();
         credit('order',order.coins);
         return true;
       },
@@ -259,7 +219,9 @@ var HauntedTrial = (function(TD){
       recycle(cell){
         if (!s.canRecycle(cell)) return false;
         recycled = true;
+        s.recycledPieces = (s.recycledPieces || 0)+1;
         s.board.delete(cell);
+        combat.prune();
         return true;
       },
       canCraft(a,b){
@@ -270,6 +232,7 @@ var HauntedTrial = (function(TD){
         if (!s.canCraft(a,b)) return false;
         s.gift = active(a).tier;
         s.board.delete(a); s.board.delete(b);
+        combat.prune();
         crafted = true;
         return true;
       },
@@ -283,21 +246,22 @@ var HauntedTrial = (function(TD){
         const gain = s.giftYield();
         s.hp += gain.hp; s.energy += gain.energy;
         s.gift = null; firstGift = true;
+        s.giftsDelivered = (s.giftsDelivered || 0)+1;
         return true;
       },
       shock(){
         if (s.state !== 'battle' || s.energy !== 100 || usedShock) return false;
-        const targets = s.enemies.filter(e => e.progress >= 0 && e.hp);
+        const targets = s.enemies.filter(combat.enemy);
         if (!targets.length) return false;
         s.energy = 0; usedShock = true;
         const duration = s.phase === 2 && s.card === 'ritual' ? 4500 : 3000;
         for (const e of targets){
-          hit(e,60);
+          combat.hit(e,60);
           if (e.hp){
             const boss = e.kind === 'boss';
             e.progress = Math.max(0,e.progress-(boss ? .5 : 1));
             Object.assign(e,TD.routePoint(map,e.progress));
-            slows(e,boss ? .25 : .5,duration);
+            combat.slows(e,boss ? .25 : .5,duration);
           }
         }
         s.enemies = s.enemies.filter(e => e.hp);

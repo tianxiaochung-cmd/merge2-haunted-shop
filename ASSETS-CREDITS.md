@@ -17,6 +17,7 @@
 | `polyhaven/moonlit_golf/moonlit_golf_2k.hdr` | [Moonlit Golf](https://polyhaven.com/a/moonlit_golf)，Greg Zaal | CC0 1.0 | Three.js HDR 环境光和反射 |
 | `spooky-bits/Spooky-Bits-16x16/` | [Spooky Bits](https://leckie1989.itch.io/spooky-bits-free-16x16-halloween-pixel-pack)，Leckie Pixel Studio（leckie1989） | CC0 1.0，见 `LICENCE.txt` | 八阶物品与动作的设计参考；`singles/1x/creatures/black_cat.png` 用于经典模式变异猫，亦为 STEP14 黑猫体素模型造型参考；旧版 2D 图对应见下表 |
 | `trial-actors.js` | 项目内制作 | MIT，见仓库 `LICENSE` | STEP14 黑猫和稻草人体素模型、活动角色步态、接地阴影 |
+| `vendor/pixelfx/` | [pixelfx](https://github.com/patch-gg/pixelfx)，Patch、Hugo Duprez；固定上游提交 `5294518` | MIT，见 [LICENSE](vendor/pixelfx/LICENSE) 和 [NOTICE.md](vendor/pixelfx/NOTICE.md) | 试炼专用：Laser bolt（T4）、Poison cloud（T5）、Sunburst（T6）、Plasma explosion（T7）、Collect burst（上供）、Coin spin（交单金币）。本项目用原生模块读取，按现有色板调色 |
 | `garebear/halloween-pack/` | [Halloween Asset & Audio SFX Pack (FREE)](https://garebearproductionz.itch.io/halloween-asset-audio-sfx-pack-free)，GareBearProductionz 发布，包内署名 TizWildin Entertainment | 包内 `LICENSE.txt` 的自定义许可：可商用、修改及随成品发行，不得作为独立素材包、素材库或训练数据集再分发，也不得冒称原创 | 原顾客帧只保留在历史素材中；`sprites/1x/bat_0..1.png` 的改色版用于部分夜袭敌人 |
 | `garebear/halloween-pack/audio/music/haunted_hollow_full_song.ogg` | 同一 itch.io 页面单独提供的《Haunted Hollow》完整版，TizWildin Entertainment / GareBearProductionz | 同页发布的素材使用条款；不是 CC0，不单独再分发 | 本地循环背景音乐 |
 | `willosuna/LICENSE.txt` | [Pixel Halloween Pack Lite](https://willosuna.itch.io/pixel-halloween-pack-lite)，Willosuna | 包内 `LICENSE.txt` 的自定义许可：个人及商用项目免版税，可修改；不得将图像本身作为素材包、素材库或合集再分发 | 本版未引用，只保留许可记录 |
