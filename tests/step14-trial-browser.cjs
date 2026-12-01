@@ -417,16 +417,113 @@ async function combatCheck(p,touch,w,h){
   await p.reload();
   await p.locator('#cards button').nth(2).waitFor();
 }
+async function castleCheck(p,touch,w,h){
+  const {replay,castleHighPlotPlan,castleSequence}=require('./step16-castle-coverage.cjs');
+  const expected=replay(castleSequence,castleHighPlotPlan);
+  assert.equal(expected.state,'won');
+  const storage=(await state(p))[0];
+  await p.evaluate(()=>{
+    const create=HauntedTrial.create;
+    HauntedTrial.create=(...args)=>{
+      const run=window.castleRun=create(...args), select=run.selectTargets;
+      run.selectTargets=ids=>{
+        const selected=select(ids);
+        const boss=run.enemies.find(e=>e.kind==='boss'&&run.targetIds.has(e.id));
+        if(boss) window.castleBossTargetAt=boss.progress;
+        return selected;
+      };
+      return run;
+    };
+  });
+  const tap=el=>touch?el.tap():el.click();
+  const click=selector=>tap(p.locator(selector));
+  const action=name=>click(`[data-action="${name}"]`);
+  const plot=cell=>tap(p.locator(`[data-cell="${cell}"]`));
+  async function pick(cell){
+    const {selected,tier,there}=await p.evaluate(cell=>{
+      const {value}=document.querySelector('#plot-list');
+      return {selected:value===''?null:Number(value),tier:castleRun.board.get(Number(value))?.tier,
+        there:castleRun.board.get(cell)?.tier};
+    },cell);
+    if(selected===cell) return;
+    if(selected!==null && tier && tier===there){
+      // Selecting a like-tier tower normally merges; a pending recycle lets us reselect without changing the board.
+      await action('recycle');
+      await plot(cell);
+      await action('cancel');
+    }else await plot(cell);
+  }
+  await click('#levels button:nth-child(2)');
+  let phase=0;
+  for(const [method,a,b] of expected.actions){
+    if(method==='choose'){
+      const label={defense:'Field',business:'Trade',ritual:'Rite'}[a];
+      await tap(p.getByRole('button',{name:new RegExp(`^${label} ·`)}));
+    } else if(method==='mark'){
+      await plot(a);
+    } else if(method==='place'){
+      const prep=await p.evaluate(()=>{
+        const {value}=document.querySelector('#plot-list');
+        return {free:value!==''&&castleRun.open(Number(value)),selected:Number(value),
+          anchor:[...castleRun.board.keys()].find(c=>castleRun.available(c)),size:castleRun.board.size};
+      });
+      if(prep.free && prep.selected!==a) await pick(prep.anchor);
+      await action(b);
+      if(!prep.free||prep.selected!==a) await plot(a);
+      assert.deepEqual(await p.evaluate(cell=>[castleRun.board.has(cell),castleRun.board.size],a),
+        [true,prep.size+1],`phase ${phase+1} deploy ${a}`);
+    } else if(method==='merge'||method==='move'){
+      await pick(a);
+      await plot(b);
+    } else if(method==='order'){
+      await pick(b);
+      await action(`order${a}`);
+    } else if(method==='begin'){
+      const snapshot=await p.evaluate(()=>({board:[...castleRun.board].map(([c,t])=>[c,t.tier]),
+        coins:castleRun.coins,energy:castleRun.energy,paid:castleRun.paid}));
+      assert.deepEqual(snapshot,expected.phases[phase],`phase ${phase+1} visible controls must reproduce the replay`);
+      await click('#primary');
+      assert.equal(await p.locator('#primary').textContent(),'Pause');
+      if(++phase<3){
+        await p.locator('#cards button').nth(2).waitFor({timeout:120000});
+        console.log(`${w}x${h}: Castle phase ${phase} finished`);
+      }
+    } else if(method==='selectBoss'){
+      const boss=p.locator('.battle-target[data-type=enemy][data-kind=boss]');
+      await boss.waitFor({timeout:120000});
+      await p.waitForFunction(progress=>castleRun.enemies.some(e=>e.kind==='boss'&&e.progress>=progress),a);
+      // Force only skips the stability check for a moving target; the pointer still hits the real button.
+      await (touch?boss.tap({force:true}):boss.click({force:true}));
+      await boss.and(p.locator('[aria-pressed=true]')).waitFor({timeout:2500});
+      const at=await p.evaluate(()=>window.castleBossTargetAt);
+      console.log(`${w}x${h}: Castle Boss selected at path ${at.toFixed(2)}`);
+      const screenshot=await p.locator('#field').screenshot({path:path.join(output,`${w}x${h}-castle-boss.png`)});
+      assert.ok(palette(screenshot)>120,'Castle Boss battlefield renders');
+    } else {
+      assert.fail(`Unhandled Castle replay action: ${method}`);
+    }
+  }
+  await p.getByRole('button',{name:'Retry trial'}).waitFor({timeout:120000});
+  assert.match(await p.locator('#threat').textContent(),/Trial cleared.*Waves resolved 7/);
+  const result=await p.evaluate(()=>({hp:castleRun.hp,boss:castleRun.bossHp,time:castleRun.time}));
+  assert.equal(result.boss,0);
+  assert.equal(result.hp,expected.hp);
+  assert.equal((await state(p))[0],storage);
+  await p.screenshot({path:path.join(output,`${w}x${h}-castle-clear.png`)});
+  console.log(`${w}x${h}: Castle won, W7, shopkeeper ${result.hp} HP, Boss ${result.boss}, ${result.time/1000}s`);
+}
 async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
   const browser=await chromium.launch({channel:'chrome',args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const issues=[];
   try {
-    if (!process.env.TRIAL_ANIMATION_ONLY && !process.env.TRIAL_STEP16_ONLY) await portraitFallback(browser,base,issues);
+    if (!process.env.TRIAL_ANIMATION_ONLY && !process.env.TRIAL_STEP16_ONLY && !process.env.TRIAL_CASTLE_ONLY)
+      await portraitFallback(browser,base,issues);
     if (process.env.TRIAL_PORTRAIT_ONLY){assert.deepEqual(issues,[]); return;}
     const records=[];
     for (const [w,h,fixture] of [[1366,768,low],[844,390,high],[568,320,high]]){
+      if(process.env.TRIAL_CASTLE_ONLY && w!==Number(process.env.TRIAL_CASTLE_WIDTH||1366)) continue;
       const touch=w<=900;
       const context=await browser.newContext({viewport:{width:w,height:h},hasTouch:touch,isMobile:touch});
       const p=await context.newPage();
@@ -441,6 +538,11 @@ async function main(){
       assert.equal(new URL(p.url()).pathname,'/trial.html');
       assert.equal(await p.getByRole('link',{name:'Classic game'}).getAttribute('href'),'classic.html');
       const storage=(await state(p))[0];
+      if(process.env.TRIAL_CASTLE_ONLY){
+        await castleCheck(p,touch,w,h);
+        await context.close();
+        continue;
+      }
       if(process.env.TRIAL_STEP16_ONLY){
         await combatCheck(p,touch,w,h);
         assert.equal((await state(p))[0],storage);
