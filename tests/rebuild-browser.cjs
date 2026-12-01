@@ -148,7 +148,7 @@ async function mergePair(p){
       if(save)await p.addInitScript(data=>{
         if(localStorage.getItem('haunted-shop-save-v1')===null)localStorage.setItem('haunted-shop-save-v1',JSON.stringify(data));
       },save);
-      await p.goto(`http://127.0.0.1:${server.address().port}/index.html`);
+      await p.goto(`http://127.0.0.1:${server.address().port}/classic.html`);
       await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
       return p;
     }

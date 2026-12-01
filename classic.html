@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Merge-2 Haunted Shop</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="app">
+
+  <!-- header -->
+  <div id="header">
+    <button type="button" id="btn-modes" class="btn btn-ghost" aria-label="Back to modes" data-copy-label="backModes" data-copy-title="backModes" hidden>
+      <img class="ui-icon pixel-icon" data-pixel-icon="back" alt="">
+    </button>
+    <div id="game-title"><img data-piece-icon="2" data-piece-skin="classic" class="sprite" alt=""><span data-copy="title">Haunted Shop</span></div>
+    <div id="header-right">
+      <span id="decree-badge" style="display:none"></span>
+      <div id="coins-display" data-copy-label="coins" aria-label="Coins"><img class="ui-icon pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_circle.png" data-pixel-icon="coin" alt=""><span id="coin-count">0</span></div>
+      <button type="button" id="open-shop" class="btn btn-ghost btn-sm" aria-haspopup="dialog">
+        <img class="shop-awning pixel-icon" data-pixel-icon="shop" alt=""><span data-copy="shopOpen">Shop</span>
+      </button>
+      <details id="game-settings">
+        <summary class="btn btn-ghost" data-copy-label="gameSettings" data-copy-title="gameSettings" aria-label="Settings" title="Settings">
+          <img class="ui-icon pixel-icon" data-pixel-icon="settings" alt="">
+        </summary>
+        <div class="settings-options">
+          <label id="mute-control" data-copy-title="mute" title="Mute">
+            <input type="checkbox" id="audio-muted"><span data-copy="mute">Mute</span>
+          </label>
+          <label id="shake-control" data-copy-title="screenShake" title="Screen shake">
+            <input type="checkbox" id="raid-shake" checked><span data-copy="screenShake">Screen shake</span>
+          </label>
+        </div>
+      </details>
+      <div id="language-home">
+        <button type="button" id="language-switch" data-copy-label="switchLanguage" data-copy-title="switchLanguage" aria-label="Switch to Chinese" title="Switch to Chinese"><span lang="zh-CN">中</span><span aria-hidden="true">/</span><span lang="en">EN</span></button>
+      </div>
+    </div>
+  </div>
+
+  <section id="mode-menu" aria-labelledby="mode-title">
+    <div class="home-stage">
+      <div id="home-scenery" aria-hidden="true"></div>
+      <div class="home-heading">
+        <span class="home-kicker" data-copy="homeKicker">THE MIDNIGHT SHIFT</span>
+        <h1 id="mode-title" data-copy="title" tabindex="-1">Haunted Shop</h1>
+        <span class="home-ornament" aria-hidden="true"></span>
+      </div>
+    </div>
+    <div class="mode-list">
+      <button type="button" class="mode-card" id="mode-endless" disabled>
+        <img class="mode-art sprite" data-piece-icon="2" data-piece-skin="classic" alt="">
+        <span class="mode-card-copy"><strong data-copy="endlessMode">Endless</strong><span data-copy="endlessDesc">Merge, fill orders, and grow your shop.</span></span>
+        <span id="endless-status" class="mode-tag"></span>
+        <img class="ui-icon mode-arrow pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" data-pixel-icon="arrow" alt="">
+      </button>
+      <button type="button" class="mode-card" id="mode-levels" disabled>
+        <img class="ui-icon mode-art pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/star.png" data-pixel-icon="star" alt="">
+        <span class="mode-card-copy"><strong data-copy="levelsMode">Levels</strong><span data-copy="levelsDesc">Clear 20 levels and earn up to 3 stars each.</span></span>
+        <span id="levels-status" class="mode-tag"></span>
+        <img class="ui-icon mode-arrow pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" data-pixel-icon="arrow" alt="">
+      </button>
+      <button type="button" class="mode-card" id="mode-blitz" disabled>
+        <img class="ui-icon mode-art pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_decorative_e_small.png" data-pixel-icon="bolt" alt="">
+        <span class="mode-card-copy"><strong data-copy="blitzMode">Blitz 90s</strong><span data-copy="blitzDesc">Chain merges and beat your high score.</span></span>
+        <span id="blitz-status" class="mode-tag"></span>
+        <img class="ui-icon mode-arrow pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" data-pixel-icon="arrow" alt="">
+      </button>
+    </div>
+    <p style="text-align:center"><a href="trial.html" style="color:#ffd5a1">Workshop Trials / 工坊试炼</a></p>
+  </section>
+
+  <section id="level-menu" aria-labelledby="level-menu-title" hidden>
+    <h1 id="level-menu-title" data-copy="levelsMode" tabindex="-1">Levels</h1>
+    <div id="level-grid"></div>
+  </section>
+
+  <main id="play-area" hidden>
+  <section id="challenge-hud" aria-labelledby="challenge-title" hidden>
+    <div class="challenge-top">
+      <h1 id="challenge-title"></h1><strong id="challenge-limit"></strong>
+    </div>
+    <div id="challenge-goals"></div>
+    <div id="challenge-stars" hidden></div>
+    <div id="blitz-stats" hidden><strong id="blitz-score"></strong><span id="blitz-combo"></span></div>
+    <progress id="challenge-time" max="90" value="90" aria-label="Time left" data-copy-label="timeLeft" hidden></progress>
+    <progress id="blitz-chain" max="3000" value="0" aria-label="Combo time left" data-copy-label="comboTime" hidden></progress>
+  </section>
+
+  <!-- ghost customers -->
+  <div id="ghost-container"></div>
+
+  <!-- 3-D canvas + overlays -->
+  <div id="canvas-wrapper">
+    <!-- Three.js canvas injected here -->
+    <div id="raid-sky" aria-hidden="true"></div>
+    <div id="imp-container"></div>
+    <div id="resident-actors" aria-hidden="true"></div>
+    <div id="build-targets"></div>
+    <div id="target-controls">
+      <output id="salvage-coins" hidden><img class="pixel-icon" data-pixel-icon="coin" alt=""><span></span></output>
+      <button type="button" id="target-auto" class="btn btn-ghost btn-sm" data-copy="targetAuto" hidden>Resume auto</button>
+    </div>
+    <button type="button" id="shopkeeper" data-fear="calm" aria-describedby="hero-vitals">
+      <span id="hero-vitals"><progress id="hero-health" max="10" value="10" data-copy-label="heroHealth"></progress><span id="hero-health-text">10 / 10</span></span>
+      <img class="hero-body sprite" alt="">
+      <progress id="hero-energy" max="100" value="0" data-copy-label="heroEnergy"></progress>
+    </button>
+    <div id="map-veil" aria-hidden="true" hidden></div>
+    <div id="raid-hud" hidden>
+      <div id="raid-status"><strong id="raid-wave" role="status"></strong><span id="raid-left"></span></div>
+      <span id="battle-map-name"></span>
+      <div id="battle-speed" role="group" data-copy-label="battleSpeed" aria-label="Battle speed">
+        <button type="button" data-speed="1" aria-pressed="true">1×</button>
+        <button type="button" data-speed="2" aria-pressed="false" aria-disabled="true">2×</button>
+        <button type="button" data-speed="3" aria-pressed="false" aria-disabled="true">3×</button>
+      </div>
+      <div id="boss-hud" hidden>
+        <div class="boss-heading"><strong data-copy="bossName">The Hollow King</strong><span id="boss-health-text"></span></div>
+        <progress id="boss-health" value="0" data-copy-label="bossHealthLabel" aria-label="Boss health"></progress>
+      </div>
+      <div id="raid-banner" role="status" hidden></div>
+    </div>
+    <div id="camera-controls" role="group" data-copy-label="cameraControls" aria-label="Camera controls">
+      <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-sm" data-copy-label="zoomIn" data-copy-title="zoomIn" aria-label="Zoom in" title="Zoom in"><img class="pixel-icon" data-pixel-icon="plus" alt=""></button>
+      <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-sm" data-copy-label="zoomOut" data-copy-title="zoomOut" aria-label="Zoom out" title="Zoom out"><img class="pixel-icon" data-pixel-icon="minus" alt=""></button>
+      <button type="button" id="btn-reset-view" class="btn btn-ghost btn-sm" data-copy-label="resetView" data-copy-title="resetView" title="Reset view" aria-label="Reset view">
+        <img class="pixel-icon" data-pixel-icon="reset" alt="">
+      </button>
+    </div>
+    <div id="rotate-hint">
+      <span data-copy="rotateHint">Turn your phone for a wider battlefield</span>
+      <button type="button" class="btn btn-ghost btn-sm" id="dismiss-rotate" data-copy-label="dismissRotate" data-copy-title="dismissRotate" aria-label="Dismiss rotation tip" title="Dismiss rotation tip"><img class="ui-icon pixel-icon" data-pixel-icon="cross" alt=""></button>
+    </div>
+  </div>
+
+  <!-- shop panel -->
+  <div id="shop-panel"></div>
+
+  <!-- tray -->
+  <div id="tray">
+    <div class="tray-slot">
+      <div class="tray-label" data-copy="trayCurrent">Up now</div>
+      <div class="tray-item current" id="tray-current"></div>
+    </div>
+    <img class="tray-arrow pixel-icon" data-pixel-icon="arrow" alt="">
+    <div class="tray-slot">
+      <div class="tray-label" data-copy="trayNext">Next</div>
+      <div class="tray-item next" id="tray-next"></div>
+    </div>
+    <div id="battle-controls">
+      <button type="button" id="td-offering" class="btn btn-ghost" aria-haspopup="dialog" data-copy-label="craftOffering" data-copy-title="craftOffering" aria-label="Craft an offering" title="Craft an offering">
+        <span class="offer-art"><img class="sprite" data-pixel-icon="gift" alt=""></span><span class="offer-count" aria-hidden="true" hidden>1</span>
+      </button>
+      <button type="button" id="td-recycle" class="btn btn-ghost" data-copy-label="recycleTower" data-copy-title="recycleTower" disabled>
+        <img class="sprite" data-pixel-icon="bin" alt="">
+      </button>
+      <button type="button" id="td-early" class="btn btn-ghost" data-copy-label="earlyWave" data-copy-title="earlyWave" hidden>
+        <img class="sprite" data-pixel-icon="bolt" alt=""><span>+10%</span>
+      </button>
+    </div>
+  </div>
+  <div id="power-tools" role="group" data-copy-label="shopItems" aria-label="Power-ups"></div>
+  </main>
+
+</div><!-- #app -->
+
+<!-- toasts -->
+<div id="toast-container" role="status"></div>
+<div id="raid-screen" aria-hidden="true"></div>
+<div id="raid-bursts" aria-hidden="true"></div>
+
+<!-- decree modal -->
+<div id="decree-overlay" role="dialog" aria-modal="true" aria-labelledby="decree-title">
+  <div id="decree-modal">
+    <h2 id="decree-title" data-copy="decreeTitle">Daily Decree</h2>
+    <p data-copy="decreeIntro">Choose a perk for this run.</p>
+    <div id="decree-cards"></div>
+  </div>
+</div>
+
+<!-- offline earnings modal -->
+<div id="offline-overlay" role="dialog" aria-modal="true" aria-labelledby="offline-title">
+  <div id="offline-modal">
+    <img class="sprite" id="offline-icon" data-piece-icon="6" alt="">
+    <h2 id="offline-title" data-copy="welcomeBack">Welcome back!</h2>
+    <p id="offline-time"></p>
+    <p id="offline-earned"></p>
+    <button class="btn btn-primary" id="offline-btn" data-copy="claim">Claim</button>
+  </div>
+</div>
+
+<!-- game-over modal -->
+<div id="overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div id="modal">
+    <h2 id="modal-title" data-copy="gameOver">Game over</h2>
+    <p id="modal-body" data-copy="noPairs">The board is full, and there are no matching pairs.</p>
+    <div style="display:flex;gap:10px;justify-content:center">
+      <button class="btn btn-primary" id="btn-restart" data-copy="playAgain">Play again</button>
+    </div>
+  </div>
+</div>
+
+<div id="challenge-overlay" role="dialog" aria-modal="true" aria-labelledby="challenge-dialog-title">
+  <div id="challenge-dialog">
+    <h2 id="challenge-dialog-title"></h2>
+    <div id="challenge-dialog-content"></div>
+    <div id="challenge-actions"></div>
+  </div>
+</div>
+
+<div id="offering-overlay" role="dialog" aria-modal="true" aria-labelledby="offering-title">
+  <section id="offering-panel">
+    <h2 id="offering-title" data-copy="craftOffering">Craft an offering</h2>
+    <div id="offering-art"></div>
+    <p id="offering-recipe"></p>
+    <label for="offering-match" data-copy="offeringMatch">Matching piece</label>
+    <select id="offering-match" aria-describedby="offering-recipe"></select>
+    <div class="offering-actions">
+      <button type="button" class="btn btn-ghost" id="offering-cancel" data-copy="offeringCancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="offering-confirm" data-copy="offeringCraft">Craft</button>
+    </div>
+  </section>
+</div>
+
+<div id="shop-overlay" role="dialog" aria-modal="true" aria-labelledby="meta-shop-title">
+  <section id="meta-shop">
+    <div class="meta-shop-top">
+      <h2 id="meta-shop-title" data-copy="shopOpen">Shop</h2>
+      <div id="shop-balances" aria-live="polite">
+        <span id="shop-stars"></span><span id="shop-coins"></span>
+      </div>
+      <button type="button" id="close-shop" class="btn btn-ghost" data-copy-label="shopClose" data-copy-title="shopClose" aria-label="Close shop" title="Close shop">
+        <img class="ui-icon pixel-icon" data-pixel-icon="cross" alt="">
+      </button>
+    </div>
+    <div id="shop-tabs" role="tablist" aria-labelledby="meta-shop-title"></div>
+    <div id="shop-goods" role="tabpanel" tabindex="0"></div>
+    <p id="shop-notice" role="status"></p>
+  </section>
+</div>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/assets/webgl-data.js"></script>
+<script src="vendor/assets/kenney-graveyard/trees.js"></script>
+<script src="pixel-art.js"></script>
+<script src="shop-visuals.js"></script>
+<script src="battle-scenery.js"></script>
+<script src="game-copy.js"></script>
+<script src="levels.js"></script>
+<script src="shop.js"></script>
+<script src="td.js"></script>
+<script src="tower-audio.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

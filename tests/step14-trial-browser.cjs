@@ -12,7 +12,7 @@ const mime = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.pn
 const server = http.createServer((req,res)=>{
   const pathname = new URL(req.url,'http://localhost').pathname;
   if (pathname === '/favicon.ico') return res.writeHead(204).end();
-  const file = path.resolve(root,'.'+pathname);
+  const file = path.resolve(root,pathname === '/' ? 'index.html' : '.'+pathname);
   if (!file.startsWith(root+path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return res.writeHead(404).end();
   res.setHeader('Content-Type',mime[path.extname(file)] || 'application/octet-stream');
   fs.createReadStream(file).pipe(res);
@@ -43,8 +43,10 @@ async function main(){
         const key='haunted-shop-save-rebuild-v2';
         if (!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify(value));
       },fixture);
-      await p.goto(base+'/trial.html');
+      await p.goto(base+'/');
       await p.locator('#cards button').first().waitFor();
+      assert.equal(new URL(p.url()).pathname,'/trial.html');
+      assert.equal(await p.getByRole('link',{name:'Classic game'}).getAttribute('href'),'classic.html');
       const storage=(await state(p))[0];
       const click=sel=>touch ? p.locator(sel).tap() : p.locator(sel).click();
       const plot=async cell=>{

@@ -51,7 +51,7 @@ python3 -m http.server 8080
 ```
 
 **Option B — double-click:**  
-Open `index.html` directly in Chrome or Safari. The engine, textures, and audio are bundled locally in `vendor/`.
+Open `index.html` in Chrome or Safari to enter the Step 14 Workshop Trials. The classic game remains available at `classic.html`. The engine, textures, and audio are bundled locally in `vendor/`.
 
 ---
 
