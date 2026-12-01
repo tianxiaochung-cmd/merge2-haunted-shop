@@ -18,10 +18,18 @@
       <b id="vitals"></b><b id="wave"></b><b id="clock"></b><b id="money"></b>
     </div>
     <div class="layout">
-      <div id="field">
-        <canvas id="battle" aria-hidden="true"></canvas>
-        <div id="plots" aria-hidden="true"></div>
-        <div class="boss" id="boss" hidden><span id="boss-text"></span><progress id="boss-hp" max="800" value="800" aria-label="Boss health" data-label="boss"></progress></div>
+      <div class="arena">
+        <div id="field">
+          <canvas id="battle" aria-hidden="true"></canvas>
+          <div id="plots" aria-hidden="true"></div>
+          <div class="boss" id="boss" hidden><span id="boss-text"></span><progress id="boss-hp" max="800" value="800" aria-label="Boss health" data-label="boss"></progress></div>
+        </div>
+        <div id="view-controls" role="group" aria-label="Camera controls" data-label="camera" hidden>
+          <button id="view-in" type="button" data-label="zoomIn" data-icon="plus" aria-label="Zoom in"><img alt=""></button>
+          <button id="view-out" type="button" data-label="zoomOut" data-icon="minus" aria-label="Zoom out"><img alt=""></button>
+          <button id="view-rotate" type="button" data-label="rotateView" data-text="rotateView" aria-pressed="false">Rotate view</button>
+          <button id="view-reset" type="button" data-label="resetView" data-icon="reset" aria-label="Reset view"><img alt=""></button>
+        </div>
       </div>
       <section class="console" aria-label="Battle controls" data-label="controls">
         <div class="commands">
@@ -52,6 +60,7 @@
   <script src="battle-scenery.js"></script>
   <script src="td.js"></script>
   <script src="trial.js"></script>
+  <script src="trial-camera.js"></script>
   <script src="trial-ui.js"></script>
 </body>
 </html>

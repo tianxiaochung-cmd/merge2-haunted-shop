@@ -26,6 +26,100 @@ function palette(image){
   for (let i=0;i<data.length;i+=68) values.add(`${data[i]>>3}.${data[i+1]>>3}.${data[i+2]>>3}`);
   return values.size;
 }
+async function cameraCheck(p,context,touch){
+  const field=p.locator('#field'), first=p.locator('.plot').nth(0), second=p.locator('.plot').nth(1);
+  const points=async()=>Promise.all([first,second].map(async plot=>{
+    const b=await plot.boundingBox();
+    return {x:b.x+b.width/2,y:b.y+b.height/2};
+  }));
+  const distance=([a,b])=>Math.hypot(a.x-b.x,a.y-b.y);
+  const b=await field.boundingBox(), [start]=await points();
+  const tap=async(locator)=>touch?locator.tap():locator.click();
+  const drag=async (at,dx,dy,button='left')=>{
+    await p.mouse.move(at.x,at.y);
+    await p.mouse.down({button});
+    await p.mouse.move(at.x+dx,at.y+dy,{steps:5});
+    await p.mouse.up({button});
+  };
+  const initial=await points();
+  let send;
+  if(touch){
+    const session=await context.newCDPSession(p);
+    send=(type,pts)=>session.send('Input.dispatchTouchEvent',{type,
+      touchPoints:pts.map(([x,y,id=1])=>({x,y,id}))});
+  }
+  await tap(p.getByRole('button',{name:/Opening order/}));
+  await tap(p.locator('[data-action="free"]'));
+  if(touch){
+    await send('touchStart',[[start.x,start.y]]);
+    await send('touchMove',[[start.x+35,start.y+22]]);
+    await send('touchEnd',[]);
+  } else await drag(start,35,22);
+  const panned=await points();
+  assert.ok(Math.hypot(panned[0].x-start.x,panned[0].y-start.y)>15,'drag must move a plot');
+  assert.ok(Math.abs(distance(panned)-distance(initial))<2,'pan must not zoom or orbit');
+  assert.match(await p.locator('[data-action="free"]').innerText(),/3/,'drag must not deploy');
+  assert.equal(await p.locator('#plot-list').inputValue(),'','drag must not select a plot');
+  const center={x:b.x+b.width*.52,y:b.y+b.height*.52};
+  const reset=()=>tap(p.getByRole('button',{name:'Reset view'}));
+  await reset();
+  if(touch){
+    const cx=center.x,cy=center.y;
+    await send('touchStart',[[cx-25,cy,1]]);
+    await send('touchStart',[[cx-25,cy,1],[cx+25,cy,2]]);
+    await send('touchMove',[[cx-44,cy,1],[cx+44,cy,2]]);
+    await send('touchEnd',[[cx-44,cy,1]]);
+    await send('touchEnd',[]);
+  } else {
+    await p.mouse.move(center.x,center.y);
+    await p.mouse.wheel(0,-160);
+    await p.waitForFunction(prev=>{
+      const [a,b]=[...document.querySelectorAll('.plot')].slice(0,2).map(el=>el.getBoundingClientRect());
+      return Math.hypot(a.x-b.x,a.y-b.y)>prev*1.1;
+    },distance(initial));
+  }
+  const zoomed=await points();
+  assert.ok(distance(zoomed)>distance(initial)*1.10,'wheel/pinch must zoom in');
+  assert.match(await p.locator('[data-action="free"]').innerText(),/3/,'pinch must not deploy');
+  await tap(p.getByRole('button',{name:'Zoom out'}));
+  assert.ok(distance(await points())<distance(zoomed),'zoom out button must work');
+  await tap(p.getByRole('button',{name:'Zoom in'}));
+  await reset();
+  const before=await field.screenshot();
+  if(touch) {
+    await tap(p.getByRole('button',{name:'Rotate view'}));
+    await send('touchStart',[[center.x,center.y]]);
+    await send('touchMove',[[center.x+66,center.y-15]]);
+    await send('touchEnd',[]);
+  } else await drag(center,66,-15,'right');
+  const rotated=await points();
+  assert.ok(Math.abs((rotated[1].y-rotated[0].y)-(initial[1].y-initial[0].y))>3,'orbit must change plot alignment');
+  const after=await field.screenshot();
+  assert.ok(palette(after)>100 && !before.equals(after),'orbit must render a different nonblank battlefield');
+  if(touch){
+    const viewport=p.viewportSize();
+    await p.setViewportSize({width:viewport.height,height:viewport.width});
+    await field.screenshot();
+    await p.setViewportSize(viewport);
+    await field.screenshot();
+    const restored=await points();
+    assert.ok(Math.hypot(restored[0].x-rotated[0].x,restored[0].y-rotated[0].y)<1,'resizing must preserve the chosen camera angle');
+  }else{
+    await p.getByRole('button',{name:'Rotate view'}).press('Shift+ArrowLeft');
+    assert.notDeepEqual(await points(),rotated,'keyboard orbit must work');
+  }
+  await reset();
+  assert.deepEqual(await points(),initial,'reset must restore framing');
+  if(touch){
+    await send('touchStart',[[start.x,start.y]]);
+    await send('touchMove',[[start.x+18,start.y+12]]);
+    await send('touchCancel',[]);
+    await reset();
+    assert.equal(await p.locator('#plot-list').inputValue(),'','gesture cancellation must not select a plot');
+  }
+  await tap(first);
+  assert.match(await p.locator('[data-action="free"]').innerText(),/2/,'tap after camera gestures must deploy only once');
+}
 async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
@@ -66,6 +160,28 @@ async function main(){
               const r=e.getBoundingClientRect();return r.left>=b.left && r.right<=b.right && r.top>=b.top && r.bottom<=b.bottom;
             }) && document.querySelector('#primary').getBoundingClientRect().height>=44;
         }),`${w} ${tab}: layout`);
+      }
+      if (w===1366 || w===390){
+        await click('#levels button:nth-child(1)');
+        await cameraCheck(p,context,touch);
+        console.log(`${w}x${h}: camera pan, zoom, orbit, reset and tap isolation`);
+        for(const [i,waves] of [[1,3],[2,7],[3,6]]){
+          if (i===1) await click('#levels button:nth-child(3)');
+          await click(`#levels button:nth-child(${i})`);
+          await click('#cards button:nth-child(2)');
+          await click('#primary');
+          assert.equal(await p.locator('#primary').textContent(),'Pause');
+          assert.equal(await p.locator('#wave').textContent(),`Phase 1 · Wave 1/${waves}`);
+          await p.waitForFunction(start=>document.querySelector('#clock').textContent!==start,i===3?'2:00':'0:00');
+          await click('#view-in');
+          assert.equal(await p.locator('#primary').textContent(),'Pause');
+          await click('#view-reset');
+        }
+      }
+      if(process.env.TRIAL_CAMERA_ONLY){
+        await context.close();
+        if(w===390)break;
+        continue;
       }
       await click('#levels button:nth-child(1)');
       await click('#cards button:nth-child(2)');

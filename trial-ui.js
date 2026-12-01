@@ -17,7 +17,8 @@
     base:['Phase supplies','阶段配给'], waves:['Wave supplies','波次补给'],
     webgl:['3D unavailable. Select tower plots from the list.','3D 不可用，请从列表选塔位。'],
     cleared:['Waves resolved','已处理波次'], kills:['Defeated','击杀'], leaks:['Escaped','漏怪'],
-    chooseLanguage:['Switch to Chinese','切换到英文']
+    chooseLanguage:['Switch to Chinese','切换到英文'], camera:['Camera controls','镜头控制'],
+    zoomIn:['Zoom in','放大'], zoomOut:['Zoom out','缩小'], rotateView:['Rotate view','旋转视角'], resetView:['Reset view','重置视角']
   };
   const names = [['Graveyard','墓道三波'],['Castle','古堡七波'],['Highway','公路限时']];
   const threats = [
@@ -69,6 +70,7 @@
   function reset(i){
     level = i; run = Trial.create(i); selected = null; pending = null; note = '';
     carry = 0;
+    gestures?.reset();
     field?.clear();
     const list = byId('plot-list');
     list.replaceChildren(new Option(t('pick'),''));
@@ -103,7 +105,10 @@
     if (key === actionKey) return;
     actionKey = key;
     document.querySelectorAll('[data-text]').forEach(el => { el.textContent = t(el.dataset.text); });
-    document.querySelectorAll('[data-label]').forEach(el => el.setAttribute('aria-label',t(el.dataset.label)));
+    document.querySelectorAll('[data-label]').forEach(el => {
+      el.setAttribute('aria-label',t(el.dataset.label));
+      if (el.closest('#view-controls') && el.tagName==='BUTTON') el.title=t(el.dataset.label);
+    });
     byId('language').setAttribute('aria-label',t('chooseLanguage'));
     const tabs = byId('levels');
     if (tabs.dataset.lang !== String(lang) || tabs.dataset.level !== String(level)){
@@ -208,12 +213,13 @@
   };
   document.addEventListener('visibilitychange',()=>{
     last = null; carry = 0;
+    if (document.hidden) gestures?.cancel();
     if (document.hidden && run.state === 'battle') {run.pause(); pending=null; sync();}
   });
 
   const bounds = byId('field');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  let renderer, scene, camera;
+  let renderer, scene, camera, gestures;
   if (byId('battle').getContext('webgl2', {antialias:true,alpha:false}) ||
       byId('battle').getContext('webgl', {antialias:true,alpha:false})){
     renderer = new THREE.WebGLRenderer({canvas:byId('battle'),antialias:true});
@@ -223,6 +229,18 @@
     scene.background = new THREE.Color(0x263237);
     scene.fog = new THREE.FogExp2(0x263237,.025);
     camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,90);
+    const controls=byId('view-controls');
+    controls.hidden=false;
+    bounds.setAttribute('data-camera','');
+    controls.querySelectorAll('[data-icon]').forEach(button=>{
+      button.firstElementChild.src=PixelArt.icon(button.dataset.icon);
+    });
+    gestures=TrialCamera.gestures(bounds,controls,{
+      zoom:factor=>field?.view.zoom(factor),
+      pan:(dx,dy)=>field?.view.pan(dx,dy),
+      orbit:(dx,dy)=>field?.view.orbit(dx,dy),
+      reset:()=>field?.view.reset()
+    });
     const light = new THREE.DirectionalLight(0xffd9b3,2.05);
     light.position.set(-5,9,6);
     scene.add(light,new THREE.HemisphereLight(0xc7e9ff,0x7e6451,1.20));
@@ -262,30 +280,31 @@
     const keeper=BattleScenery.character('ghost');
     keeper.position.copy(end); keeper.scale.setScalar(.93); group.add(keeper);
     const v = new THREE.Vector3();
-    function resize(){
-      const w=bounds.clientWidth,h=bounds.clientHeight,aspect=w/h;
-      if (!w || !h) return;
-      renderer.setSize(w,h,false);
-      const target = house.clone().add(end).multiplyScalar(.30);
-      camera.position.set(target.x+.05,h < 420 ? 19 : 16,target.z+9.1);
-      camera.lookAt(target); camera.updateMatrixWorld();
-      const frame = [...map.build.map(point), ...road, house, end];
-      let x=0,y=0;
-      for (const p of frame) for (const height of [-.1,1.35]){
-        v.copy(p); v.y=height; v.applyMatrix4(camera.matrixWorldInverse);
-        x=Math.max(x,Math.abs(v.x)); y=Math.max(y,Math.abs(v.y));
-      }
-      const half=Math.max(y+1.05,(x+1.06)/aspect);
-      camera.left=-half*aspect; camera.right=half*aspect; camera.top=half; camera.bottom=-half; camera.updateProjectionMatrix();
-      for (const b of byId('plots').children){
-        v.copy(point(Number(b.dataset.cell))).project(camera);
+    const hits = [...byId('plots').children].map(b=>{
+      const cell=Number(b.dataset.cell), pos=point(cell);
+      if (map.high.includes(cell)) pos.y=.1;
+      return [b,pos];
+    });
+    const view = TrialCamera.create(camera,house.clone().add(end).multiplyScalar(.30),
+      [...map.build.map(point),...road,house,end],map,(half,height)=>{
+      const size=Math.min(42,Math.max(16,height/half*.265));
+      for (const [b,pos] of hits){
+        v.copy(pos).project(camera);
         b.style.left=`${50+v.x*50}%`; b.style.top=`${50-v.y*50}%`;
-        const size=Math.min(42,Math.max(16,h/half*.265));
+        b.style.visibility=Math.abs(v.x)>1 || Math.abs(v.y)>1 ? 'hidden' : '';
         b.style.width=`${size}px`; b.style.height=`${size}px`;
       }
+    });
+    function resize(){
+      const w=bounds.clientWidth,h=bounds.clientHeight;
+      if(!w || !h)return;
+      gestures.cancel();
+      renderer.setSize(w,h,false);
+      view.resize(w,h);
     }
     const observer=new ResizeObserver(resize); observer.observe(bounds); resize();
     return {
+      view,
       clear(){ observer.disconnect(); BattleScenery.dispose(scenery); scene.remove(group); owned.forEach(asset=>asset.dispose()); },
       draw(now){
         const seconds=run.time/1000, motion=!reduce.matches;
