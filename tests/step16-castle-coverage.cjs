@@ -11,6 +11,26 @@ const seals = trial.stages[1].seals;
 const road = Array.from({length:layout.path.length*8-7},(_,i)=>TD.routePoint(layout,i/8));
 const family = ['spread','t4','t5','t6'];
 
+// Shared by the VM and the local browser test. The shipped trial never loads this fixture.
+function relaxedCastleSource(source){
+  for(const [from,to] of [
+    ['queue:supply.slice()', 'queue:level === 1 ? supply.concat([2,1,2]) : supply.slice()'],
+    ['s.cap = s.phase ? 2 : 1;', 's.cap = (s.phase ? 2 : 1) + (level === 1 ? 1 : 0);'],
+    ["credit('base',12);", "credit('base',level === 1 ? 18 : 12);"]
+  ]){
+    const at=source.indexOf(from);
+    assert.ok(at>=0 && source.lastIndexOf(from)===at,`Review the Castle economy fixture: ${from}`);
+    source=source.replace(from,to);
+  }
+  return source;
+}
+
+let relaxed;
+function castleEngine(arm){
+  assert.ok(['fixed','relaxed'].includes(arm),`Unknown Castle economy arm: ${arm}`);
+  return arm==='fixed'?trial:(relaxed??=loadTrial({},undefined,relaxedCastleSource));
+}
+
 function random(seed){
   return () => {
     seed = (Math.imul(seed,1664525)+1013904223)>>>0;
@@ -45,6 +65,7 @@ function coverage(cell,tier,reach,focus){
 
 function replay(sequence,policy,engine=trial){
   const run=engine.create(1), phases=[], damage=[0,0,0], actions=[];
+  const initialSupply=run.queue.length;
   let marked=false, maxTier=2;
   function act(method,...args){
     if(!run[method](...args)) return false;
@@ -102,9 +123,8 @@ function replay(sequence,policy,engine=trial){
       }
       break;
     }
-    if(phase===0 && track==='business' && (policy.style==='t6'||p.buy>.57)){
-      const cell=tierCells(2).at(-1);
-      assert.ok(act('order',1,cell));
+    if(phase===0 && track==='business' && !run.orders[1].done && (policy.style==='t6'||p.buy>.57)){
+      act('order',1,tierCells(2).at(-1));
     }
     if(phase<2 && p.ritual>(track==='ritual'?.34:.86)){
       const cells=tierCells(2);
@@ -132,9 +152,10 @@ function replay(sequence,policy,engine=trial){
       if(candidates.length) assert.ok(act('mark',candidates.sort((a,b)=>value(b)-value(a))[0]));
     }
     if(phase===2 && policy.finalMove) assert.ok(act('move',...policy.finalMove));
+    if(phase===2 && policy.highPlot && run.board.get(1)?.tier===1 && run.open(4)) assert.ok(act('move',1,4));
     const board=[...run.board].map(([c,t])=>[c,t.tier]);
     maxTier=Math.max(maxTier,...board.map(([,tier])=>tier));
-    phases.push({board,coins:run.coins,energy:run.energy,paid:run.paid});
+    phases.push({board,coins:run.coins,energy:run.energy,paid:run.paid,cap:run.cap,supply:run.queue.length});
     assert.ok(act('begin'));
     while(run.state==='battle'){
       const before=run.bossHp, boss=run.enemies.find(e=>e.kind==='boss');
@@ -152,7 +173,9 @@ function replay(sequence,policy,engine=trial){
   }
   assert.equal(run.coins,run.ledger.reduce((sum,x)=>sum+x.delta,0));
   const deployments=actions.filter(([method])=>method==='place');
-  assert.equal(deployments.length+run.queue.length,15);
+  assert.equal(deployments.length+run.queue.length,initialSupply);
+  assert.ok(run.ledger.filter(e=>e.kind==='buy').every(e=>e.delta===-12));
+  assert.ok(phases.every(p=>p.paid<=p.cap));
   assert.ok(deployments.filter(([, , method])=>method==='free').length<=9);
   return {sequence,style:policy.style,seed:policy.seed,state:run.state,cleared:run.cleared,
     boss:run.bossHp,hp:run.hp,time:run.time,damage,maxTier,phases,ledger:run.ledger,actions,
@@ -166,7 +189,17 @@ function compare(a,b){
 
 const castlePlan={...plan(26,'t4'),uiMarks:[37,37,19],aimAt:.12};
 const castleSequence=['business','ritual','defense'];
-const castleHighPlotPlan={...castlePlan,finalMove:[1,4]};
+const castleHighPlotPlan={...castlePlan,highPlot:true};
+const castleRelaxedCase=[['defense','business','defense'],{...plan(1,'t4'),uiMarks:castlePlan.uiMarks}];
+
+function armMatrix(policies,arm){
+  const engine=castleEngine(arm);
+  return sequences.map(sequence=>policies.map(policy=>replay(sequence,policy,engine)).sort(compare)[0]).sort(compare);
+}
+
+function searchPolicies(seeds,styles){
+  return styles.flatMap(style=>Array.from({length:seeds},(_,i)=>plan(i+1,style)));
+}
 
 function verifyCastle(){
   const rows=sequences.map(sequence=>replay(sequence,castlePlan));
@@ -206,6 +239,20 @@ function verifyCastle(){
 }
 
 if(require.main===module && process.argv.includes('--verify')) verifyCastle();
+else if(require.main===module && process.argv.includes('--economy')){
+  const seeds=Number(process.argv[3]||16);
+  assert.ok(Number.isInteger(seeds) && seeds>0,'Expected a positive seed count');
+  const policies=[castleHighPlotPlan,...searchPolicies(seeds,family).map(p=>({...p,uiMarks:castlePlan.uiMarks}))];
+  for(const arm of ['fixed','relaxed']){
+    const shared=armMatrix([castleHighPlotPlan],arm);
+    const rows=armMatrix(policies,arm);
+    const {sequence,state,cleared,boss,hp,time,style,seed}=rows[0];
+    console.log(JSON.stringify({arm,sharedWins:shared.filter(r=>r.state==='won').length,
+      sharedBest:{boss:shared[0].boss,hp:shared[0].hp,time:shared[0].time},
+      attempts:sequences.length*policies.length,searchWins:rows.filter(r=>r.state==='won').length,
+      best:{sequence,state,cleared,boss,hp,time,style,seed}}));
+  }
+}
 else if(require.main===module){
   const seeds=Number(process.argv[2]||8);
   for (const style of (process.argv[3]?[process.argv[3]]:family)){
@@ -220,4 +267,5 @@ else if(require.main===module){
       best:best.slice(0,6).map(summarize),reachedTier:matching.length,bestAtTier:matching[0]&&summarize(matching[0])}));
   }
 }
-module.exports={plan,replay,sequences,compare,castlePlan,castleHighPlotPlan,castleSequence};
+module.exports={plan,replay,sequences,compare,castlePlan,castleHighPlotPlan,castleSequence,
+  castleRelaxedCase,castleEngine,relaxedCastleSource};

@@ -46,6 +46,21 @@
 
 **评审：** 不建议降低 Boss 血量、速度或增加供货。固定可执行打法从 `6/27` 到 `21/27` 只差一座 T1 的位置，后者超过目标上限；古堡仍未达到「约 3–6 种牌序、且牌有意义」的完整平衡闸门。若要严格把胜率收回目标区间，另案评审末阶段牌的实际收益或 W7 护卫和射界设计，先做真人触屏复测，避免靠更窄的点名窗口压通关数。墓道、公路仍是 `27/27`，三关整体闸门未完成。
 
+## 古堡经济对照
+
+固定臂保留每阶段 `12` 工坊币、`15` 件货、采购上限 `1/2/2`（末阶段营业牌为 `3`）。对照臂每阶段发 `18` 币，保留前 `15` 件的货序、在末尾重复开头三件 `T2 / T1 / T2`，采购上限 `2/3/3`（末阶段营业牌为 `4`）。两臂共用 `9` 张牌、最多 `9` 次免费部署、`12` 币采购价、`4` 币阶段清波奖励、原订单、波表、地图和攻击参数。只在本地测试加载对照参数，试玩版默认经济不变。
+
+两臂各跑同一套 `27` 个牌序：先比高台布局的单策略，再以相同的低阶密铺、T4、T5、T6 各 `16` 个固定种子加入探索，每臂共 `1755` 局（`27 × 65`）。同一牌序只计一次，最好成绩先比剩余血量、再比用时。
+
+| 经济臂 | 原高台策略 | 同一策略池的通关牌序 | 最好胜局 |
+| --- | ---: | ---: | --- |
+| 固定 | 21/27 | **21/27** | 营业 → 仪式 → 阵地；`201.30s`，店主 `8 HP`，Boss `0/800` |
+| 放宽 | 0/27，最好失败时 Boss 余 `157.75` | **8/27** | 阵地 → 营业 → 阵地；`177.50s`，店主 `6 HP`，Boss `0/800` |
+
+对照臂**能通关**。最好的四 T4 策略在 `19/24/37/48` 守路，采购 `2/3/3`、交 `3` 单，余 `2` 工坊币；同牌序、同策略在固定经济下只能采购 `1/2/2`，到 W7 时 Boss 漏过、余 `11.5 HP`。原高台策略会尽量消耗可用预算，放宽后购买改变了塔位与合成顺序，故照搬反而失败；`8/27` 是所测策略的结果，并非放宽经济后可过牌序的上限。平衡闸门只按固定臂判断，仍为 `21/27`，不改正式参数。
+
+桌面 Chromium（`1366×768`）和模拟手机触屏 Chromium（`844×390`）各通过两臂的最好胜局。每场都用页面控件打完七波，逐阶段核对棋盘、余额、采购上限与库存，结算核对账本并确认经典存档未变。四场均零控制台错误；Node 回归 `39/39` 通过。
+
 ## 复现
 
 ```sh
@@ -57,8 +72,11 @@ node tests/step16-castle-coverage.cjs 96 t4
 node tests/step16-castle-coverage.cjs 16 spread
 node tests/step16-castle-coverage.cjs 16 t5
 node tests/step16-castle-coverage.cjs 16 t6
+node tests/step16-castle-coverage.cjs --economy 16
 TRIAL_CASTLE_ONLY=1 TRIAL_CASTLE_WIDTH=1366 node tests/step14-trial-browser.cjs
 TRIAL_CASTLE_ONLY=1 TRIAL_CASTLE_WIDTH=844 node tests/step14-trial-browser.cjs
+TRIAL_CASTLE_ONLY=1 TRIAL_CASTLE_ECONOMY=relaxed TRIAL_CASTLE_WIDTH=1366 node tests/step14-trial-browser.cjs
+TRIAL_CASTLE_ONLY=1 TRIAL_CASTLE_ECONOMY=relaxed TRIAL_CASTLE_WIDTH=844 node tests/step14-trial-browser.cjs
 node tests/step14-trial-browser.cjs
 TRIAL_STEP16_ONLY=1 node tests/step14-trial-browser.cjs
 ```

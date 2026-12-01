@@ -417,11 +417,18 @@ async function combatCheck(p,touch,w,h){
   await p.reload();
   await p.locator('#cards button').nth(2).waitFor();
 }
-async function castleCheck(p,touch,w,h){
-  const {replay,castleHighPlotPlan,castleSequence}=require('./step16-castle-coverage.cjs');
-  const expected=replay(castleSequence,castleHighPlotPlan);
+async function castleCheck(p,touch,w,h,arm){
+  const {castleEngine,relaxedCastleSource,replay,castleHighPlotPlan,castleSequence,
+    castleRelaxedCase}=require('./step16-castle-coverage.cjs');
+  const [sequence,policy]=arm==='relaxed'?castleRelaxedCase:[castleSequence,castleHighPlotPlan];
+  const expected=replay(sequence,policy,castleEngine(arm));
   assert.equal(expected.state,'won');
   const storage=(await state(p))[0];
+  if(arm==='relaxed'){
+    const source=relaxedCastleSource(fs.readFileSync(path.join(root,'trial.js'),'utf8'));
+    await p.route('**/trial.js',route=>route.fulfill({contentType:'text/javascript',body:source}));
+    await p.reload();
+  }
   await p.evaluate(()=>{
     const create=HauntedTrial.create;
     HauntedTrial.create=(...args)=>{
@@ -454,6 +461,7 @@ async function castleCheck(p,touch,w,h){
     }else await plot(cell);
   }
   await click('#levels button:nth-child(2)');
+  assert.equal(await p.locator('#money').textContent(),arm==='relaxed'?'Workshop 18':'Workshop 12');
   let phase=0;
   for(const [method,a,b] of expected.actions){
     if(method==='choose'){
@@ -480,13 +488,13 @@ async function castleCheck(p,touch,w,h){
       await action(`order${a}`);
     } else if(method==='begin'){
       const snapshot=await p.evaluate(()=>({board:[...castleRun.board].map(([c,t])=>[c,t.tier]),
-        coins:castleRun.coins,energy:castleRun.energy,paid:castleRun.paid}));
+        coins:castleRun.coins,energy:castleRun.energy,paid:castleRun.paid,cap:castleRun.cap,supply:castleRun.queue.length}));
       assert.deepEqual(snapshot,expected.phases[phase],`phase ${phase+1} visible controls must reproduce the replay`);
       await click('#primary');
       assert.equal(await p.locator('#primary').textContent(),'Pause');
       if(++phase<3){
         await p.locator('#cards button').nth(2).waitFor({timeout:120000});
-        console.log(`${w}x${h}: Castle phase ${phase} finished`);
+        console.log(`${w}x${h} ${arm}: Castle phase ${phase} finished`);
       }
     } else if(method==='selectBoss'){
       const boss=p.locator('.battle-target[data-type=enemy][data-kind=boss]');
@@ -496,8 +504,8 @@ async function castleCheck(p,touch,w,h){
       await (touch?boss.tap({force:true}):boss.click({force:true}));
       await boss.and(p.locator('[aria-pressed=true]')).waitFor({timeout:2500});
       const at=await p.evaluate(()=>window.castleBossTargetAt);
-      console.log(`${w}x${h}: Castle Boss selected at path ${at.toFixed(2)}`);
-      const screenshot=await p.locator('#field').screenshot({path:path.join(output,`${w}x${h}-castle-boss.png`)});
+      console.log(`${w}x${h} ${arm}: Castle Boss selected at path ${at.toFixed(2)}`);
+      const screenshot=await p.locator('#field').screenshot({path:path.join(output,`${w}x${h}-${arm}-castle-boss.png`)});
       assert.ok(palette(screenshot)>120,'Castle Boss battlefield renders');
     } else {
       assert.fail(`Unhandled Castle replay action: ${method}`);
@@ -508,9 +516,11 @@ async function castleCheck(p,touch,w,h){
   const result=await p.evaluate(()=>({hp:castleRun.hp,boss:castleRun.bossHp,time:castleRun.time}));
   assert.equal(result.boss,0);
   assert.equal(result.hp,expected.hp);
+  assert.deepEqual(await p.evaluate(()=>castleRun.ledger.map(({kind,delta,phase})=>[kind,delta,phase])),
+    Array.from(expected.ledger,({kind,delta,phase})=>[kind,delta,phase]));
   assert.equal((await state(p))[0],storage);
-  await p.screenshot({path:path.join(output,`${w}x${h}-castle-clear.png`)});
-  console.log(`${w}x${h}: Castle won, W7, shopkeeper ${result.hp} HP, Boss ${result.boss}, ${result.time/1000}s`);
+  await p.screenshot({path:path.join(output,`${w}x${h}-${arm}-castle-clear.png`)});
+  console.log(`${w}x${h} ${arm}: Castle won, W7, shopkeeper ${result.hp} HP, Boss ${result.boss}, ${result.time/1000}s`);
 }
 async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -539,7 +549,7 @@ async function main(){
       assert.equal(await p.getByRole('link',{name:'Classic game'}).getAttribute('href'),'classic.html');
       const storage=(await state(p))[0];
       if(process.env.TRIAL_CASTLE_ONLY){
-        await castleCheck(p,touch,w,h);
+        await castleCheck(p,touch,w,h,process.env.TRIAL_CASTLE_ECONOMY||'fixed');
         await context.close();
         continue;
       }
@@ -671,4 +681,7 @@ async function main(){
     await browser.close();
   }
 }
-main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());
+main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{
+  server.close();
+  server.closeAllConnections();
+});

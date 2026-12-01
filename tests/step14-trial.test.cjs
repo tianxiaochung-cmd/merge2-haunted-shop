@@ -5,12 +5,12 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const { execFileSync } = require('node:child_process');
 
-function loadTrial(globals = {}, revision) {
+function loadTrial(globals = {}, revision, transformTrial = source => source) {
   const ctx = vm.createContext(globals);
   for (const file of revision ? ['td.js','trial.js'] : ['td.js','trial-combat.js','trial.js']) {
     const source = revision ? execFileSync('git',['show',`${revision}:${file}`],{cwd:join(__dirname,'..'),encoding:'utf8'}) :
       readFileSync(join(__dirname, '..', file), 'utf8');
-    vm.runInContext(source, ctx, { filename: file });
+    vm.runInContext(file === 'trial.js' ? transformTrial(source) : source, ctx, { filename: file });
   }
   return ctx.HauntedTrial;
 }
@@ -18,6 +18,25 @@ module.exports = { loadTrial };
 if (require.main === module) {
   const trial = loadTrial();
   const open = run => run.map.build.filter(cell => !run.board.has(cell));
+  test('Castle economy comparison changes only its base grants, supply and purchase limits', () => {
+    const {castleEngine,replay,castlePlan,castleSequence}=require('./step16-castle-coverage.cjs');
+    const fixed = trial.create(1), relaxed = castleEngine('relaxed').create(1);
+    assert.deepEqual([...relaxed.queue],[...fixed.queue,2,1,2]);
+    assert.deepEqual([relaxed.coins,relaxed.cap,relaxed.free],[18,2,3]);
+    assert.deepEqual([fixed.coins,fixed.cap,fixed.free],[12,1,3]);
+    relaxed.choose('business');
+    assert.equal(relaxed.orders[1].coins,18);
+    assert.ok(relaxed.place(open(relaxed)[0],'buy'));
+    assert.equal(relaxed.coins,6);
+    assert.equal(relaxed.place(open(relaxed)[0],'buy'),false,'higher cap does not bypass the ledger');
+    assert.deepEqual([0,2].map(level=>castleEngine('relaxed').create(level).coins),[12,12]);
+    for (const [arm,base,caps] of [['fixed',12,[1,2,3]],['relaxed',18,[2,3,4]]]){
+      const run=replay([...castleSequence.slice(0,2),'business'],castlePlan,castleEngine(arm));
+      assert.deepEqual([...run.ledger].filter(e=>e.kind==='base').map(e=>e.delta),[base,base,base]);
+      assert.deepEqual([...run.ledger].filter(e=>e.kind==='waves').map(e=>e.delta),[4,4]);
+      assert.deepEqual(run.phases.map(p=>p.cap),caps);
+    }
+  });
   test('T2 waits 250 ms, then hits a fixed cone rather than the old single target', () => {
     const run = trial.create(0);
     const cell = run.spec.starters[2];
