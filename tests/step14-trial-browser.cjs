@@ -543,7 +543,7 @@ async function main(){
         const key='haunted-shop-save-rebuild-v2';
         if (!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify(value));
       },fixture);
-      await p.goto(base+'/');
+      await p.goto(base+'/trial.html');
       await p.locator('#cards button').first().waitFor();
       assert.equal(new URL(p.url()).pathname,'/trial.html');
       assert.equal(await p.getByRole('link',{name:'Classic game'}).getAttribute('href'),'classic.html');

@@ -51,7 +51,7 @@ python3 -m http.server 8080
 ```
 
 **Option B — double-click:**  
-Open `index.html` in Chrome or Safari to enter the Workshop Trials. The classic game remains available at `classic.html`. Engine, textures and audio are bundled locally in `vendor/`. Use Option A for the full trial visuals: browser restrictions prevent the local pixelfx ES modules from loading from `file://`, so the direct-file view keeps the basic battle cues.
+Open `index.html` in Chrome or Safari to enter the classic game. Engine, textures and audio are bundled locally in `vendor/`. Workshop Trials remain in the branch for development only: open `trial.html` directly via Option A to include the browser's ES module effects.
 
 ---
 

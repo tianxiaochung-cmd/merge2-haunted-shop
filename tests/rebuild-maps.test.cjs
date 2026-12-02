@@ -103,7 +103,8 @@ test('towers track the leading in-range enemy unless manually assigned',()=>{
   assert.equal(TD.towerTarget([first,far,last],null,0,0,1.5),last);
   assert.equal(TD.towerTarget([],null,0,0,2),null);
   assert.equal(TD.towerTarget([last],structure,0,0,1.5),structure);
-  assert.equal(TD.towerTarget([last],structure,0,0,1),null);
+  assert.equal(TD.towerTarget([last],structure,0,0,1),last);
+  assert.equal(TD.towerTarget([first,last],first,0,0,1.5),first);
   structure.hp=0;
   assert.equal(TD.towerTarget([last],structure,0,0,1),last);
 });

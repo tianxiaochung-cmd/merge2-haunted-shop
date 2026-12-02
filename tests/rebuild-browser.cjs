@@ -68,27 +68,18 @@ async function walkFromHouse(p){
     raid.batches[0]=['imp','flying','boss'];
     spawnRaidBatch({cadence:1});
     const prop=entranceProp(),entry=TD.routePoint(battleMap,-battleMap.leadIn),start=cellPos(entry.r,entry.c);
-    const at=(t,y)=>{
-      const point=prop.clone().lerp(start,t);point.y=y;point.project(camera);
-      return [(point.x+1)*renderer.domElement.clientWidth/2,(1-point.y)*renderer.domElement.clientHeight/2];
-    };
     const sample=(imp,t)=>{
       battleTime=imp.arrivesAt+t*.9;moveEnemies(0,1);drawBattle();
-      const transform=imp.el.style.transform.split(')')[0];
-      const xy=transform?new DOMMatrix(transform+')'):null;
-      return {xy:xy&&[xy.m41,xy.m42],visible:!imp.el.hidden&&Number(getComputedStyle(imp.el).opacity)>0,
+      return {pos:imp.actor.position.clone(),visible:!imp.el.hidden&&imp.actor.visible,
         active:activeEnemies().includes(imp),hasBar:getComputedStyle(imp.bar).visibility==='visible'};
     };
-    const close=(point,want)=>point?.every((v,i)=>Math.abs(v-want[i])<.2);
+    const close=(sample,t)=>sample.pos.distanceTo(prop.clone().lerp(start,t))<.002;
     const reduced=reducedMotion.matches;
     const cases=raidImps.map(imp=>{
       const door=sample(imp,0),first=sample(imp,.29),near=sample(imp,.90),arrived=sample(imp,1.001);
-      const height=imp.kind==='flying'?.72:.18;
       return {kind:imp.kind,visible:[door.visible,first.visible,near.visible,arrived.visible],
         active:[door.active,first.active,near.active,arrived.active],bar:[first.hasBar,arrived.hasBar],
-        projected:(reduced||close(door.xy,at(-.23,.18))&&close(first.xy,at(-.23+1.23*.29,.18))&&
-          close(near.xy,at(-.23+1.23*.90,THREE.MathUtils.lerp(.18,height,(.90-.32)/.68))))&&
-          close(arrived.xy,at(1,height)),
+        grounded:(reduced||close(door,-.23)&&close(first,-.23+1.23*.29)&&close(near,-.23+1.23*.90))&&close(arrived,1),
         timing:Math.abs(imp.spawnsAt-imp.arrivesAt-.9)<.0001};
     });
     updateRaidHud();
@@ -103,7 +94,7 @@ async function walkFromHouse(p){
     assert.deepEqual(item.visible,[false,!proof.reduced,!proof.reduced,true]);
     assert.deepEqual(item.active,[false,false,false,true]);
     assert.deepEqual(item.bar,[false,true]);
-    assert.ok(item.timing&&item.projected,JSON.stringify(item));
+    assert.ok(item.timing&&item.grounded,JSON.stringify(item));
   }
 }
 async function seeded(p,fn){
@@ -139,8 +130,8 @@ async function mergePair(p){
   try{
     browser=await chromium.launch({channel:'chrome',headless:true});
     const errors=[];
-    async function open(viewport,save=legacy,isMobile=false){
-      const context=await browser.newContext({viewport,isMobile,hasTouch:isMobile,deviceScaleFactor:1});
+    async function open(viewport,save=legacy,isMobile=false,deviceScaleFactor=1){
+      const context=await browser.newContext({viewport,isMobile,hasTouch:isMobile,deviceScaleFactor});
       const p=await context.newPage();
       p.on('pageerror',e=>errors.push(e.message));
       p.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
@@ -161,73 +152,96 @@ async function mergePair(p){
       }
       await p.locator(canvasSelector).waitFor();
     }
+    async function classicActorProof(p){
+      return p.evaluate(()=>{
+        resetRaid(Infinity);
+        const kinds=Object.keys(ClassicArt.enemySpans),sizes={},gaits={},npcClearance=[];
+        const pos=plotPos(battleMap.path[6]);
+        const axes=[0,.55,1.34,Math.PI/2],q=new THREE.Vector3();
+        function span(root){
+          const box=new THREE.Box3();
+          root.traverseVisible(mesh=>{
+            if(!mesh.isMesh)return;
+            if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();
+            const {min,max}=mesh.geometry.boundingBox;
+            for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z])
+              box.expandByPoint(q.set(x,y,z).applyMatrix4(mesh.matrixWorld));
+          });
+          const dim=box.getSize(q);return [dim.x,dim.y,dim.z];
+        }
+        const towers=Array.from({length:8},(_,i)=>createItemMesh(i+1).userData);
+        const towerSpans=towers.map(({heading})=>Math.max(...axes.flatMap(yaw=>{
+          heading.rotation.y=yaw;heading.updateWorldMatrix(true,true);return span(heading);
+        })));
+        startRaidWave();raid.batches=[kinds];spawnRaidBatch({cadence:1});battleTime=12;
+        for(const imp of raidImps){
+          imp.x=pos.x;imp.z=pos.z;imp.el.hidden=false;imp.spawnsAt=0;
+          drawActor(imp,imp.x,imp.z);
+          const first=imp.rig.body.position.y;
+          drawActor(imp,imp.x+.2,imp.z);
+          const east=imp.rig.model.rotation.y;
+          drawActor(imp,imp.x+.2,imp.z-.15);
+          const north=imp.rig.model.rotation.y;
+          const rig=imp.rig,frames=new Set(),bounds=[];
+          for(let i=0;i<32;i++){
+            ClassicArt.poseActor(rig,i*.043,i/22,true,true);
+            const part=rig.frames?rig.frames.findIndex(m=>m.visible):
+              rig.parts?.legs?.[0]??rig.parts?.arms?.[0].arm??rig.legs?.[0]??rig.torso??rig.body;
+            frames.add(typeof part==='number'?part:JSON.stringify([part.rotation.toArray(),part.position.toArray(),rig.body.position.y]));
+            bounds.push(...axes.flatMap(yaw=>{
+              rig.model.rotation.y=yaw;rig.model.updateWorldMatrix(true,true);return span(rig.body);
+            }));
+          }
+          gaits[imp.kind]={east,north,first,frames:frames.size};
+          sizes[imp.kind]=Math.max(...bounds);
+        }
+        for(let i=0;i<300;i++){
+          tickResidents(.08,false);
+          for(const npc of residents){
+            drawActor(npc,npc.x,npc.z);
+            npcClearance.push(Math.min(...battleMap.path.map(cell=>{
+              const p=plotPos(cell);return Math.hypot(npc.x-p.x,npc.z-p.z);
+            })));
+          }
+        }
+        const halos=scenery.getObjectByName('Lamp halos'),pool=scenery.getObjectByName('Lamp ground pools');
+        const lights=[];
+        scene.traverse(obj=>{if(obj.isPointLight)lights.push(obj.id);});
+        const placement=new THREE.Matrix4(),headings=new Set();
+        for(let i=0;i<pool.count;i++){pool.getMatrixAt(i,placement);headings.add(placement.elements[2].toFixed(2));}
+        const textures=towers.map(({visual})=>visual.children[0].material.map.image.width);
+        resetRaid(Infinity);
+        freePlots().slice(0,8).forEach((cell,i)=>placeItemMesh(rowOf(cell),colOf(cell),i+1,false));
+        return {sizes,gaits,towerSpans,textures,npcClearance:Math.min(...npcClearance),
+          lamps:{copies:pool.count,halos:halos.count,headings:headings.size,lights:lights.length}};
+      });
+    }
+    async function pressScene(p,kind,mobile){
+      const point=await p.evaluate(kind=>{
+        const site=sceneTargets().find(s=>s.kind===kind&&targetAvailable(s));
+        const pos=screenPoint(site.hit.getWorldPosition(new THREE.Vector3()));
+        if(document.elementFromPoint(pos.x,pos.y)!==renderer.domElement)throw Error(`Obstructed ${kind} at ${JSON.stringify(pos)}`);
+        return pos;
+      },kind);
+      if(mobile)await p.touchscreen.tap(point.x,point.y);
+      else await p.mouse.click(point.x,point.y);
+      await p.waitForFunction(kind=>focusTarget?.kind===kind,kind,{timeout:5000});
+    }
     if(process.env.CLASSIC_ART_ONLY){
       for(const [width,height,mobile] of [[1366,768,false],[390,844,true],[844,390,true]]){
         const p=await open({width,height},{...legacy,board:[]},mobile);
         await endless(p);
         await p.waitForFunction(()=>!mapTransition);
-        const proof=await p.evaluate(()=>{
-          resetRaid(Infinity);
-          const testCell=battleMap.path[Math.floor(battleMap.path.length*.53)];
-          const pos=plotPos(testCell),visuals=Array.from({length:8},(_,i)=>ShopVisuals.item(i+1));
-          const radii=[camRadius*.74,camRadius,camRadius*1.3],original=camRadius;
-          const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
-          const kinds=Object.keys(ClassicArt.enemySpans);
-          const sizes={},npcClearance=[];
-          function inkSpan(image){
-            const {naturalWidth:w,naturalHeight:h}=image;
-            canvas.width=w;canvas.height=h;ctx.drawImage(image,0,0);
-            const pixels=ctx.getImageData(0,0,w,h).data;
-            let left=w,right=-1,top=h,bottom=-1,ink=new Set();
-            for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-              const i=(y*w+x)*4;
-              if(pixels[i+3]<150)continue;
-              left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
-              ink.add(pixels[i]*65536+pixels[i+1]*256+pixels[i+2]);
-            }
-            if(ink.size<12)throw Error(`Flat or blank sprite: ${ink.size} colors`);
-            return Math.max((right-left+1)/w,(bottom-top+1)/h);
-          }
-          const maxPiece=()=>Math.max(...visuals.flatMap((model,i)=>[0,.8,1.6].map(angle=>{
-            model.rotation.y=angle;model.position.copy(pos);model.updateMatrixWorld(true);
-            const box=new THREE.Box3().setFromObject(model);
-            const vertices=[box.min.x,box.max.x].flatMap(x=>[box.min.y,box.max.y].flatMap(y=>
-              [box.min.z,box.max.z].map(z=>new THREE.Vector3(x,y,z).project(camera))));
-            const span=axis=>Math.max(...vertices.map(v=>v[axis]))-Math.min(...vertices.map(v=>v[axis]));
-            return Math.max(span('x')*renderer.domElement.clientWidth,span('y')*renderer.domElement.clientHeight)/2;
-          })));
-          startRaidWave();
-          raid.batches=[kinds];raid.batch=0;spawnRaidBatch({cadence:1});
-          raidImps.forEach(imp=>{imp.x=pos.x;imp.z=pos.z;imp.el.hidden=false;imp.spawnsAt=0;});
-          for(const radius of radii){
-            camRadius=radius;setCameraFromSpherical();drawBattle();
-            const max=maxPiece();
-            for(const imp of raidImps){
-              const frames=actorFrames[imp.kind];
-              if(new Set(frames.map(image=>image.src)).size<2)throw Error(`No gait frames: ${imp.kind}`);
-              const size=imp.el.firstElementChild.getBoundingClientRect().width*Math.min(...frames.map(inkSpan));
-              sizes[imp.kind]=Math.min(sizes[imp.kind]??Infinity,size/max);
-            }
-          }
-          camRadius=original;setCameraFromSpherical();
-          for(let t=0;t<300;t++){
-            tickResidents(.08,false);
-            for(const npc of residents){
-              const d=Math.min(...battleMap.path.map(cell=>{const p=plotPos(cell);return Math.hypot(npc.x-p.x,npc.z-p.z);}));
-              npcClearance.push(d);
-            }
-          }
-          const previews=pieceIcons.classic.slice(1).map((src,i)=>({
-            src,width:visuals[i].children[0].material.map.image.width
-          }));
-          if(new Set(previews.map(p=>p.src)).size!==8)throw Error('Piece thumbnails are not distinct');
-          resetRaid(Infinity);
-          const plots=freePlots().slice(0,8);
-          plots.forEach((cell,i)=>placeItemMesh(rowOf(cell),colOf(cell),i+1,false));
-          return {sizes,npcClearance:Math.min(...npcClearance),textures:previews.map(p=>p.width)};
-        });
+        const proof=await classicActorProof(p);
         assert.equal(Object.keys(proof.sizes).length,12);
-        for(const [kind,ratio] of Object.entries(proof.sizes))assert.ok(ratio>=1,`${width}x${height} ${kind}: ${ratio}`);
+        for(const [kind,span] of Object.entries(proof.sizes)){
+          assert.ok(span<=(kind==='boss'?1.18:1)&&span>=Math.max(...proof.towerSpans),
+            `${kind}: ${span}; towers ${proof.towerSpans}`);
+          const {east,north,frames}=proof.gaits[kind];
+          assert.ok(Math.abs(east-Math.PI/2)<.001&&Math.abs(Math.abs(north)-Math.PI)<.001&&frames>=2,JSON.stringify(proof.gaits));
+        }
+        assert.ok(proof.gaits.cat.first===0&&proof.gaits.skeleton.first<0&&proof.gaits.zombie.first<0);
+        assert.ok(proof.lamps.copies>3&&proof.lamps.halos===2*proof.lamps.copies&&proof.lamps.headings>1&&proof.lamps.lights===1);
         assert.ok(proof.npcClearance>=.9);
         assert.deepEqual(proof.textures,Array(8).fill(64));
         await p.screenshot({path:path.join(output,`classic-${width}x${height}-pieces.png`)});
@@ -242,9 +256,19 @@ async function mergePair(p){
         const battle=await p.screenshot({path:path.join(output,`classic-${width}x${height}-raid.png`)});
         assert.ok(palette(battle)>45,'Raid screenshot renders');
         await p.context().close();
-        console.log(`${width}x${height}: 8 materials, 12 enemies at 3 zooms, 600 NPC positions, house entry and pixelfx`,
+        console.log(`${width}x${height}: 8 materials, 12 moving models, 600 NPC positions, lamp batches, house entry and pixelfx`,
           Object.fromEntries(Object.entries(proof.sizes).map(([k,v])=>[k,+v.toFixed(2)])));
       }
+      for(const [viewport,mobile] of [[{width:1440,height:900},false],[{width:390,height:844},true]]){
+        await residentTargets(viewport,mobile);
+        await buildingTargets(viewport,mobile);
+      }
+      const entry=await browser.newPage();
+      entry.on('pageerror',e=>errors.push(e.message));
+      await entry.goto(`http://127.0.0.1:${server.address().port}/index.html`);
+      await entry.waitForURL('**/classic.html');
+      assert.equal(await entry.locator('a[href*="trial.html"]').count(),0);
+      await entry.context().close();
       assert.deepEqual(errors,[]);
       console.log(`Classic art: zero browser errors (${output})`);
       return;
@@ -263,37 +287,31 @@ async function mergePair(p){
         if(npc.hp!==npc.maxHp||board[r][c].nextShot!==undefined)throw Error('Automatic tower targeted a resident');
         return {r,c};
       });
-      const v=await boardPoint(p,spot.r,spot.c,true);
-      if(mobile)await p.touchscreen.tap(v.x,v.y);else await p.mouse.click(v.x,v.y);
-      const cat=p.getByRole('button',{name:/Mutant cat \(resident\).*5 run coins/});
+      const cat=p.getByRole('button',{name:/Mutant cat.*5 run coins/});
       await cat.waitFor();
+      await pressScene(p,'cat',mobile);
       await p.screenshot({path:path.join(output,`residents-${mobile?'mobile':'desktop'}.png`)});
-      const center=await p.evaluate(()=>{
-        const npc=residents[0],{x,y,width,height}=npc.button.getBoundingClientRect();
-        const at={x:x+width/2,y:y+height/2};
-        if(!npc.button.contains(document.elementFromPoint(at.x,at.y)))throw Error('Resident target is occluded');
-        return at;
-      });
-      if(mobile)await p.touchscreen.tap(center.x,center.y);else await p.mouse.click(center.x,center.y);
       await p.waitForFunction(()=>residents[0].hp===residents[0].maxHp-TD.towers[6].damage);
-      const data=await p.evaluate(()=>{
-        const npc=residents[0],tower=selectedTower(),sameArt=actorFrames.cat.some(im=>im.src===npc.el.firstElementChild.src);
-        const running=npc.fleeUntil>battleTime&&tower.manualTarget===npc,before=[npc.x,npc.z];
-        tickResidents(.18,false);
-        const distance=Math.hypot(npc.x-before[0],npc.z-before[1]);
+      const data=await p.evaluate(({r,c})=>{
+        const npc=residents[0],tower=board[r][c],sameArt=npc.rig.skin==='cat'&&npc.rig.parts.legs.length===4;
+        const running=npc.fleeUntil>battleTime&&focusTarget===npc;
+        let distance=0;
+        for(let i=0;i<9;i++){
+          const x=npc.x,z=npc.z;tickResidents(.02,false);distance+=Math.hypot(npc.x-x,npc.z-z);
+        }
         const wallet=coins,wave=battleWave;
         tower.nextShot=0;fireTowers();
-        const defeated=npc.hp===0&&npc.el.hidden&&!tower.manualTarget,loot=salvage.coins;
+        const defeated=npc.hp===0&&!npc.actor.visible&&!focusTarget,loot=salvage.coins;
         const intact=coins===wallet&&battleWave===wave&&!raid;
         battleTime=npc.respawnAt-.1;tickResidents(0,false);
         const waiting=!npc.hp;
         battleTime+=.11;tickResidents(0,false);
-        const timed=npc.hp===npc.maxHp&&!npc.el.hidden;
+        const timed=npc.hp===npc.maxHp;
         damageResident(npc,npc.hp,tower.mesh.position.x,tower.mesh.position.z);
         startRaidWave();
-        const next=npc.hp===npc.maxHp&&!npc.el.hidden&&raid.defeated===0&&raid.earned===0;
+        const next=npc.hp===npc.maxHp&&raid.defeated===0&&raid.earned===0;
         return {running,defeated,loot,intact,waiting,timed,next,sameArt,distance};
-      });
+      },spot);
       const {distance,...proof}=data;
       assert.deepEqual(proof,{running:true,defeated:true,loot:5,intact:true,waiting:true,timed:true,next:true,sameArt:true});
       assert.ok(distance>.125,'Fleeing resident did not move faster');
@@ -305,7 +323,7 @@ async function mergePair(p){
             resetRaid(Infinity);raidWave=wave-1;startRaidWave();
             for(let i=0;i<raid.batches.length;i++)spawnRaidBatch({cadence:1});
             for(const imp of raidImps){
-              if(wanted.includes(imp.kind)&&imp.el.firstElementChild.src===actorFrames[imp.kind][0].src)
+              if(wanted.includes(imp.kind)&&imp.rig.body.parent===imp.rig.model)
                 seen.add(imp.kind);
             }
           }
@@ -316,7 +334,7 @@ async function mergePair(p){
         await p.reload();
         await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
         await endless(p);
-        assert.deepEqual(await p.evaluate(()=>[residents[0].hp,residents[0].el.hidden,salvage.coins]),[0,true,cast.loot]);
+        assert.deepEqual(await p.evaluate(()=>[residents[0].hp,residents[0].actor.visible,salvage.coins]),[0,false,cast.loot]);
         await p.evaluate(()=>startEndless(true));
         assert.ok(await p.evaluate(()=>residents.every(n=>n.hp===n.maxHp)&&!salvage.coins));
       }
@@ -347,71 +365,89 @@ async function mergePair(p){
         resetRaid(Infinity);return {r,c};
         function assertQA(result){if(!result)throw Error('Unexpected automatic tower orientation or building damage');}
       });
-      assert.equal(await p.locator('.build-target:visible').count(),0);
       const point=await boardPoint(p,position.r,position.c,true);
       const selectTower=async()=>mobile?p.touchscreen.tap(point.x,point.y):p.mouse.click(point.x,point.y);
       await selectTower();
       const pumpkins=p.getByRole('button',{name:/Pumpkin pile.*42.*20 run coins/});
-      const graves=p.getByRole('button',{name:/Gravestones.*64.*Shuffle/});
       const cabin=p.getByRole('button',{name:/Abandoned cabin.*110.*New build plot/});
-      const press=async button=>mobile?button.tap():button.click();
-      const checkHitTargets=async()=>{
-        await cabin.waitFor();
-        const blocked=await p.evaluate(()=>[...document.querySelectorAll('.build-target:not([hidden])')].flatMap(button=>{
-          const {x,y,width,height}=button.getBoundingClientRect();
-          const hit=document.elementFromPoint(x+width/2,y+height/2);
-          return width>=44&&height>=44&&button.contains(hit)?[]:[[button.title,x,y,hit?.outerHTML.slice(0,120)]];
-        }));
-        assert.deepEqual(blocked,[]);
-      };
-      await checkHitTargets();
+      await cabin.waitFor();
+      await p.waitForFunction(({r,c})=>selected?.r===r&&selected?.c===c&&!selectionInfo.hidden,position,{timeout:5000});
+      assert.match(await p.locator('#selection-detail').innerText(),/^Range: .+ tiles$/);
+      assert.ok(await p.locator('#td-recycle').isEnabled());
+      assert.ok(await p.evaluate(()=>!!rangeRing&&!!selRing));
+      if(mobile)await p.locator('#td-recycle').tap();else await p.locator('#td-recycle').click();
+      assert.ok(await p.evaluate(({r,c})=>!board[r][c]&&!selected&&!selRing,position));
+      await p.evaluate(({r,c})=>{
+        placeItemMesh(r,c,8,false);board[r][c].nextShot=Infinity;
+      },position);
+      await selectTower();
+      await p.waitForFunction(()=>!!selected);
+      const empty=await p.evaluate(()=>{
+        const pad=freePlots().find(cell=>rowOf(cell)===0);
+        return screenPoint(plotPos(pad));
+      });
+      const count=await p.evaluate(()=>boardPieces().length);
+      if(mobile)await p.touchscreen.tap(empty.x,empty.y);else await p.mouse.click(empty.x,empty.y);
+      await p.waitForFunction(()=>!selected&&!focusTarget);
+      assert.equal(await p.evaluate(()=>boardPieces().length),count);
       const area=p.locator('#canvas-wrapper');
       const before=await area.screenshot({path:path.join(output,`targets-${mobile?'mobile':'desktop'}.png`)});
       assert.ok(palette(before)>110,'battlefield failed to render with target controls');
-      await press(pumpkins);
-      await p.waitForFunction(()=>selectedTower()?.mesh.userData.manualMark?.visible===true);
+      if(mobile)await pressScene(p,'pumpkins',true);
+      else {await pumpkins.focus();await p.keyboard.press('Enter');}
       assert.equal(await pumpkins.getAttribute('aria-pressed'),'true');
-      const resume=p.getByRole('button',{name:'Resume auto'});
-      if(mobile)await resume.tap();else {await resume.focus();await p.keyboard.press('Enter');}
+      assert.equal(await p.locator('#selection-name').innerText(),'Pumpkin pile');
+      assert.ok(await p.evaluate(()=>focusRing.visible&&!selected&&!rangeRing));
+      const clear=p.getByRole('button',{name:'Clear selection'});
+      if(mobile)await clear.tap();else await p.keyboard.press('Escape');
       assert.equal(await pumpkins.getAttribute('aria-pressed'),'false');
       await p.evaluate(()=>{
         raidWave=4;startRaidWave();spawnRaidBatch({cadence:1});raid.nextBatch=Infinity;
         raidImps.forEach(e=>{e.arrivesAt=e.spawnsAt=Infinity;});
         raidHud.hidden=false;updateRaidHud();
       });
-      await selectTower();
-      await checkHitTargets();
       assert.ok(await p.locator('#boss-hud').isVisible());
       if(mobile)await p.screenshot({path:path.join(output,'targets-mobile-boss.png')});
-      await press(pumpkins);
-      const damage=await p.evaluate(()=>{
+      await pressScene(p,'pumpkins',mobile);
+      const damage=await p.evaluate(({r,c})=>{
         // Real Boss movement and firing loop; force the wave number but not the damage.
-        const boss=raidImps.find(e=>e.kind==='boss'),tower=selectedTower(),site=tower.manualTarget;
-        const index=battleMap.path.findIndex(c=>{const v=plotPos(c);return canAimAt(tower,v);});
+        const boss=raidImps.find(e=>e.kind==='boss'),tower=board[r][c],site=focusTarget;
+        const index=battleMap.path.findIndex(cell=>{
+          const {x,z}=tower.mesh.position;return TD.inRange(x,z,plotPos(cell),TD.attackRange(tower.tier,battleMap,plotIndex(r,c)));
+        });
         boss.arrivesAt=boss.spawnsAt=battleTime;boss.progress=index;
         raid.nextBatch=Infinity;moveEnemies(0,1);
         const hp=boss.hp,progress=boss.progress,wave=battleWave,coinsBefore=coins;
         tower.nextShot=0;tickRaid(.1);
-        const first=site.hp;const kept=tower.manualTarget===site;
+        const first=site.hp;const kept=focusTarget===site;
         tower.nextShot=0;tickRaid(.1);
         const noCredit=raid.defeated===0&&raid.earned===0&&battleWave===wave&&coins===coinsBefore;
-        return {first,kept,zero:site.hp===0,auto:!tower.manualTarget,gold:salvage.coins,noCredit,
+        return {first,kept,zero:site.hp===0,auto:!focusTarget,gold:salvage.coins,noCredit,
           boss:boss.hp===hp&&boss.progress>progress&&!bossHud.hidden};
-      });
+      },position);
       assert.deepEqual(damage,{first:6,kept:true,zero:true,auto:true,gold:20,noCredit:true,boss:true});
-      await press(graves);
-      await p.evaluate(()=>{for(let i=0;i<2;i++){selectedTower().nextShot=0;fireTowers();}});
+      await p.evaluate(()=>{raidImps.find(e=>e.kind==='boss').speed=0;drawBattle();});
+      await pressScene(p,'boss',mobile);
+      assert.equal(await p.locator('#selection-name').innerText(),'The Hollow King');
+      assert.match(await p.locator('#selection-detail').innerText(),/^800 \/ 800 HP$/);
+      const bossHealth=await p.evaluate(({r,c})=>{
+        board[r][c].nextShot=0;fireTowers();return focusTarget.hp;
+      },position);
+      assert.equal(bossHealth,800-36);
+      await pressScene(p,'graves',mobile);
+      await p.evaluate(({r,c})=>{for(let i=0;i<2;i++){board[r][c].nextShot=0;fireTowers();}},position);
       assert.deepEqual(await p.evaluate(()=>[toolStock('shuffle'),shopState.inventory.shuffle]),[1,0]);
       if(!mobile){
-        await press(cabin);
-        await p.evaluate(()=>{selectedTower().nextShot=0;fireTowers();selectedTower().nextShot=Infinity;saveGame();});
+        await pressScene(p,'cabin',false);
+        await p.evaluate(({r,c})=>{board[r][c].nextShot=0;fireTowers();board[r][c].nextShot=Infinity;saveGame();},position);
         await p.reload();
         await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
         await endless(p);
-        assert.deepEqual(await p.evaluate(({r,c})=>[structures[0].hp,structures[1].hp,
-          structures[2].hp,board[r][c].manualTarget?.kind,salvage.coins,toolStock('shuffle')],position),[0,0,74,'cabin',20,1]);
+        assert.deepEqual(await p.evaluate(()=>[structures[0].hp,structures[1].hp,
+          structures[2].hp,focusTarget,salvage.coins,toolStock('shuffle')]),[0,0,74,null,20,1]);
+        await pressScene(p,'cabin',false);
         const plot=await p.evaluate(({r,c})=>{
-          const tower=board[r][c],site=tower.manualTarget;resetRaid(Infinity);
+          const tower=board[r][c],site=focusTarget;
           for(let i=0;i<3;i++){tower.nextShot=0;fireTowers();}
           return {r:rowOf(site.cell),c:colOf(site.cell),open:buildable(site.cell)&&freePlots().includes(site.cell)};
         },position);
@@ -455,7 +491,7 @@ async function mergePair(p){
         await p.screenshot({path:path.join(output,'targets-mobile-zh-boss.png')});
       }
       await p.context().close();
-      console.log(`Tower targeting ${mobile?'touch':'desktop'}: preview, manual lock, auto aim, Boss isolation and run loot`);
+      console.log(`Targeting ${mobile?'touch':'desktop'}: piece range, blank cancel, prop focus, Boss isolation and run loot`);
     }
     async function sharedArtwork(viewport,mobile){
       const p=await open(viewport,{...legacy,coins:1500,owned:['neon','retro','pumpkin','pointed','bat','hat','crown','jack']},mobile);
@@ -547,10 +583,13 @@ async function mergePair(p){
       console.log(`Shared art ${device}: 8 tiers, rainbow, 3 skins, 5 shop tabs, 4 cursors, flight and offline icon`);
     }
     async function towerMotion(viewport,isMobile=false){
-      const p=await open(viewport,{...legacy,board:[]},isMobile);
+      const p=await open(viewport,{...legacy,board:[]},isMobile,isMobile?2:1);
       await endless(p);
       await p.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.04);
       const result=await p.evaluate(()=>{
+        if(devicePixelRatio>1){
+          camRadius=camTargetRadius*=.78;setCameraFromSpherical();camera.updateMatrixWorld();
+        }
         const cells=freePlots();
         const spreads=cells.filter(c=>(rowOf(c)+colOf(c))%2===0);
         const plots=[...spreads,...cells.filter(c=>!spreads.includes(c))].slice(0,8).sort((a,b)=>a-b);
@@ -571,9 +610,10 @@ async function mergePair(p){
         const rigOf=tower=>tower.mesh.userData.visual;
         const anchors=towers.map(t=>[...t.mesh.position.toArray(),...t.mesh.userData.hit.position.toArray()].join(','));
         const drawLimit=draws();
+        idleT=0;
         tickIdle(.16);
         const idle=snapshot(),rest=towers.map(t=>poseState(rigOf(t)));
-        tickIdle(.31);
+        tickIdle(.47);
         const follow=snapshot(),moving=towers.map((t,i)=>poseState(rigOf(t))!==rest[i]);
         const poseAt=(t,now)=>{
           const {r,c}=t.mesh.userData;
@@ -630,7 +670,7 @@ async function mergePair(p){
       const attackBaseline=PNG.sync.read(Buffer.from(result.attackBaseline,'base64'));
       for(const [i,[x,y]] of result.points.entries()){
         assert.ok(x>0&&y>0&&x<pixels.idle.width&&y<pixels.idle.height,`${name} T${i+1} offscreen`);
-        const radius=isMobile?12:22;
+        const radius=isMobile?25:22;
         assert.ok(changedPixels(pixels.idle,pixels.follow,x,y,radius)>6,`${name} T${i+1} idle pixels`);
         assert.ok(changedPixels(attackBaseline,pixels.attack,x,y,radius)>8,`${name} T${i+1} attack pixels`);
       }
@@ -650,10 +690,10 @@ async function mergePair(p){
       const props=[1,2].map(tier=>ShopVisuals.item(tier).children[0].material.map.image.width);
       return [battleMap.id,road.image.width,road.magFilter===THREE.NearestFilter,props,
         document.querySelector('#game-title img').naturalWidth,actorFrames.customer[0].naturalWidth,
-        actorFrames.imp.map(image=>image.naturalWidth),particleMaps.pixelHit.image.width,
+        ClassicArt.actor('imp').skin,particleMaps.pixelHit.image.width,
         new Set(['calm','nervous','scared','trembling'].map(fear=>keeperFrames[fear])).size];
     });
-    assert.deepEqual(art,[0,32,true,[64,64],48,64,Array(6).fill(64),24,4]);
+    assert.deepEqual(art,[0,32,true,[64,64],48,64,'skeleton',24,4]);
     const woodland=await game.screenshot({path:path.join(output,'stage2-woodland.png')});
     assert.ok(palette(woodland)>45);
     await mergePair(game);

@@ -1,9 +1,12 @@
 /* Classic-only asset preparation. All source art is bundled locally. */
 var ClassicArt=(function(){
-  var batFrames=[],guestFrames=[],ravenFrames=[],surfaces=[];
+  var guestFrames=[],surfaces=[],wingMeshes={},actorScales={},lampTexture;
   var names=['candle','pumpkin','bat-candy','ghost-cookie','witch-potion','haunted-lantern','skull-cake','golden-pumpkin'];
-  var enemySpans={imp:1.47,heavy:1.71,flying:1.53,elite:1.76,boss:2.46,
-    cat:1.48,raven:1.49,skeleton:1.48,zombie:1.67,scarecrow:1.54,specter:1.51,vampire:1.57};
+  var enemySpans={imp:.92,heavy:1,flying:.99,elite:1,boss:1.18,
+    cat:.9,raven:.94,skeleton:.92,zombie:.98,scarecrow:.96,specter:.94,vampire:.98};
+  var towerScale=.72;
+  var shades={imp:0xf6a486,heavy:0xc5b7a0,elite:0xc3a4ef,boss:0xe8b4f9},tints={};
+  var crownGeometry=new THREE.BoxGeometry(.31,.068,.22),crowns={};
   // Columns, frame count and size from the local pixelfx sprite-sheet exports.
   var effects={collect:[5,17,112,108],plasma:[5,21,224,200]};
   var sheets={collect:'vendor/assets/classic-collect-burst.png',plasma:'vendor/assets/classic-plasma-explosion.png'};
@@ -64,52 +67,78 @@ var ClassicArt=(function(){
   }
   async function prepare(){
     var assets=window.SHOP_ASSETS;
-    var [items,bats,guests,raven]=await Promise.all([
+    var [items,bats,guests,raven,flare]=await Promise.all([
       Promise.all(names.map(name=>decode(assets.sprites[name]))),
       Promise.all(assets.actors.imp.map(decode)),
       Promise.all(assets.actors.customer.map(decode)),
       decode('data:image/png;base64,'+HAUNTED_SCENERY.sheets.raven),
+      decode(assets.particles.flare_01),
       ...Object.values(sheets).map(decode)
     ]);
     surfaces=items.map(surface);
-    batFrames=bats;guestFrames=guests;ravenFrames=[1,2,3,4,5,6].map(i=>[raven,[i%3*32+4,Math.floor(i/3)*32+7,24,16]]);
+    guestFrames=guests;
+    wingMeshes.flying=bats.map(image=>relief(image,[],[0x231f39,0x674769,0xb870a0,0xf7c797]));
+    wingMeshes.raven=[1,2,3,4,5,6].map(i=>relief(raven,[i%3*32+4,Math.floor(i/3)*32+7,24,16],
+      [0x202235,0x4d5373,0x8796b2,0xe9cf99]));
+    lampTexture=new THREE.Texture(flare);lampTexture.needsUpdate=true;
+    lampTexture.encoding=THREE.sRGBEncoding;lampTexture.magFilter=THREE.NearestFilter;
   }
   function cast(capture){
-    var frames={},stride=[0,.18,.37,.55,.74,.92];
-    var shades={imp:0xf6a486,heavy:0xc5b7a0,elite:0xc3a4ef,boss:0xe8b4f9};
-    function bakeRelief(image,rect,palette){
-      var model=relief(image,rect,palette),result=capture(model,[.52,.45,3],.63,64,true);
+    return {customer:guestFrames.map(function(image){
+      var model=relief(image,[],[0x373049,0x85809e,0xc5c0db,0xffeed6]);
+      var result=capture(model,[.52,.45,3],.63,64,true);
       model.geometry.dispose();model.material.dispose();return result;
-    }
-    for(var kind of ['imp','heavy','elite','boss','cat','skeleton','zombie','scarecrow','specter','vampire']){
-      var rig=TrialActors.create(kind==='specter'?'ghost':kind);
-      var tint=null,crown=null;
-      if(shades[kind])rig.body.traverse(function(mesh){
-        if(!mesh.isMesh)return;
-        if(!tint){tint=mesh.material.clone();tint.color.setHex(shades[kind]);}
-        mesh.material=tint;
-      });
-      if(kind==='elite'||kind==='boss'){
-        crown=new THREE.Mesh(new THREE.BoxGeometry(.31,.068,.22),new THREE.MeshStandardMaterial({
-          color:kind==='boss'?0xffd77d:0xca9df7,roughness:.49,metalness:.15
-        }));
-        crown.position.set(0,.114,0);rig.head.add(crown);
-        for(var x of [-.12,0,.12]){
-          var gem=new THREE.Mesh(crown.geometry,crown.material);
-          gem.position.set(x,.048,.086);gem.scale.set(.22,1.35,.29);crown.add(gem);
-        }
+    })};
+  }
+  function actor(kind){
+    var frames=wingMeshes[kind],rig=TrialActors.create(frames?'ghost':kind==='specter'?'ghost':kind);
+    if(frames){
+      rig.body.clear();rig.frames=frames.map(mesh=>mesh.clone());
+      rig.body.add(...rig.frames);
+    }else if(shades[kind])rig.body.traverse(function(mesh){
+      if(!mesh.isMesh)return;
+      if(!tints[kind]){tints[kind]=mesh.material.clone();tints[kind].color.setHex(shades[kind]);}
+      mesh.material=tints[kind];
+    });
+    if(kind==='elite'||kind==='boss'){
+      var crown=new THREE.Mesh(crownGeometry,crowns[kind]??=new THREE.MeshStandardMaterial({
+        color:kind==='boss'?0xffd77d:0xca9df7,roughness:.49,metalness:.15
+      }));
+      crown.position.set(0,.114,0);rig.head.add(crown);
+      for(var x of [-.12,0,.12]){
+        var gem=new THREE.Mesh(crown.geometry,crown.material);
+        gem.position.set(x,.048,.086);gem.scale.set(.22,1.35,.29);crown.add(gem);
       }
-      frames[kind]=stride.map(function(distance,i){
-        TrialActors.pose(rig,distance,i/7,true,true);
-        return capture(rig.body,[-.72,.5,3],.63,64,true);
-      });
-      if(crown){crown.geometry.dispose();crown.material.dispose();}
-      tint?.dispose();
     }
-    frames.flying=batFrames.map(image=>bakeRelief(image,[],[0x231f39,0x674769,0xb870a0,0xf7c797]));
-    frames.customer=guestFrames.map(image=>bakeRelief(image,[],[0x373049,0x85809e,0xc5c0db,0xffeed6]));
-    frames.raven=ravenFrames.map(([image,rect])=>bakeRelief(image,rect,[0x202235,0x4d5373,0x8796b2,0xe9cf99]));
-    return frames;
+    if(!actorScales[kind]){
+      // Measure a complete gait before applying world heading or camera projection.
+      var radius=0,low=Infinity,high=-Infinity,box=new THREE.Box3(),point=new THREE.Vector3();
+      for(var i=0;i<48;i++){
+        poseActor(rig,i*.034,i/24,true,true);
+        rig.model.updateMatrixWorld(true);
+        rig.body.traverse(function(mesh){
+          if(!mesh.isMesh||!mesh.visible)return;
+          if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();
+          box.copy(mesh.geometry.boundingBox);
+          for(var x of [box.min.x,box.max.x])for(var y of [box.min.y,box.max.y])for(var z of [box.min.z,box.max.z]){
+            point.set(x,y,z).applyMatrix4(mesh.matrixWorld);
+            radius=Math.max(radius,Math.hypot(point.x,point.z));low=Math.min(low,point.y);high=Math.max(high,point.y);
+          }
+        });
+      }
+      var scale=enemySpans[kind]/Math.max(radius*2,high-low);
+      actorScales[kind]={scale:scale,bottom:low*scale,top:high*scale,footprint:2*radius*scale};
+    }
+    rig.size=actorScales[kind];rig.model.scale.setScalar(rig.size.scale);
+    poseActor(rig,0,0,false,false);
+    return rig;
+  }
+  function poseActor(rig,distance,time,moving,motion){
+    if(!rig.frames){TrialActors.pose(rig,distance,time,moving,motion);return;}
+    var index=motion?Math.floor(time*9)%rig.frames.length:0;
+    rig.body.position.y=.29+(motion?Math.sin(time*7)*.034:0);
+    rig.body.rotation.x=moving&&motion?-.14:0;
+    rig.frames.forEach((mesh,i)=>{mesh.visible=i===index;});
   }
   function effect(kind,parent,at,size,duration,animate){
     var [cols,count,w,h]=effects[kind],rows=Math.ceil(count/cols);
@@ -123,5 +152,6 @@ var ClassicArt=(function(){
     var motion=animate(el,frames,{duration:duration});
     motion.finished.then(()=>el.remove(),()=>el.remove());
   }
-  return {prepare:prepare,cast:cast,surface:tier=>surfaces[tier-1],enemySpans:enemySpans,effect:effect};
+  return {prepare:prepare,cast:cast,surface:tier=>surfaces[tier-1],lampTexture:()=>lampTexture,
+    actor:actor,poseActor:poseActor,enemySpans:enemySpans,towerScale:towerScale,effect:effect};
 })();

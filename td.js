@@ -190,7 +190,7 @@ var HauntedDefense = (function(){
   function attackRange(tier,map,cell){return towers[tier].range+(map.high.includes(cell)?.5:0);}
   function inRange(x,z,target,range){return (target.x-x)**2+(target.z-z)**2<=range**2;}
   function towerTarget(enemies,manual,x,z,range){
-    if(manual?.hp>0)return inRange(x,z,manual,range)?manual:null;
+    if(manual?.hp>0&&inRange(x,z,manual,range))return manual;
     var target=null;
     for(var enemy of enemies){
       if(enemy.hp>0&&(!target||enemy.progress>target.progress)&&inRange(x,z,enemy,range))target=enemy;

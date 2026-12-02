@@ -71,7 +71,6 @@
         <img class="ui-icon mode-arrow pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/arrow_basic_e.png" data-pixel-icon="arrow" alt="">
       </button>
     </div>
-    <p style="text-align:center"><a href="trial.html" style="color:#ffd5a1">Workshop Trials / 工坊试炼</a></p>
   </section>
 
   <section id="level-menu" aria-labelledby="level-menu-title" hidden>
@@ -99,11 +98,18 @@
     <!-- Three.js canvas injected here -->
     <div id="raid-sky" aria-hidden="true"></div>
     <div id="imp-container"></div>
-    <div id="resident-actors" aria-hidden="true"></div>
     <div id="build-targets"></div>
     <div id="target-controls">
       <output id="salvage-coins" hidden><img class="pixel-icon" data-pixel-icon="coin" alt=""><span></span></output>
-      <button type="button" id="target-auto" class="btn btn-ghost btn-sm" data-copy="targetAuto" hidden>Resume auto</button>
+      <section id="selection-info" aria-label="Selection" data-copy-label="selectionLabel" hidden>
+        <div><strong id="selection-name" aria-live="polite"></strong><span id="selection-detail"></span></div>
+        <button type="button" id="td-recycle" class="btn btn-ghost btn-sm" data-copy-label="recycleTower" data-copy-title="recycleTower" hidden>
+          <img class="sprite" data-pixel-icon="bin" alt="">
+        </button>
+        <button type="button" id="target-auto" class="btn btn-ghost btn-sm" data-copy-label="clearSelection" data-copy-title="clearSelection">
+          <img class="sprite" data-pixel-icon="cross" alt="">
+        </button>
+      </section>
     </div>
     <button type="button" id="shopkeeper" data-fear="calm" aria-describedby="hero-vitals">
       <span id="hero-vitals"><progress id="hero-health" max="10" value="10" data-copy-label="heroHealth"></progress><span id="hero-health-text">10 / 10</span></span>
@@ -155,9 +161,6 @@
     <div id="battle-controls">
       <button type="button" id="td-offering" class="btn btn-ghost" aria-haspopup="dialog" data-copy-label="craftOffering" data-copy-title="craftOffering" aria-label="Craft an offering" title="Craft an offering">
         <span class="offer-art"><img class="sprite" data-pixel-icon="gift" alt=""></span><span class="offer-count" aria-hidden="true" hidden>1</span>
-      </button>
-      <button type="button" id="td-recycle" class="btn btn-ghost" data-copy-label="recycleTower" data-copy-title="recycleTower" disabled>
-        <img class="sprite" data-pixel-icon="bin" alt="">
       </button>
       <button type="button" id="td-early" class="btn btn-ghost" data-copy-label="earlyWave" data-copy-title="earlyWave" hidden>
         <img class="sprite" data-pixel-icon="bolt" alt=""><span>+10%</span>
