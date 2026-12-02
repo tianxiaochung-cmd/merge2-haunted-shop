@@ -275,19 +275,23 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
   min-width:0;
 }
 .imp-hp,#hero-health,#hero-energy{
-  appearance:none;height:5px;width:30px;border:1px solid #d97782;border-radius:3px;overflow:hidden;
+  appearance:none;height:4px;width:26px;border:1px solid #d97782;border-radius:3px;overflow:hidden;
   background:#281823;--bar:#ef6974;
 }
 :is(.imp-hp,#hero-health,#hero-energy)::-webkit-progress-bar{background:#281823;}
 :is(.imp-hp,#hero-health,#hero-energy)::-webkit-progress-value{background:var(--bar);}
 :is(.imp-hp,#hero-health,#hero-energy)::-moz-progress-bar{background:var(--bar);}
-.imp-boss .imp-hp{width:48px;border-color:#d995fc;--bar:#d686fe;}
 .resident-vitals .imp-hp{border-color:#a6c38d;--bar:#98c785;}
-.unit-selected .imp-hp{outline:2px solid #ffc56e;outline-offset:1px;}
+.unit-selected .imp-hp{outline:1px solid #ffc56e;outline-offset:1px;}
 .unit-hp-value{
-  position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);
-  padding:1px 3px;background:#231b24;color:#fff0ce;border:1px solid #b8874e;
-  white-space:nowrap;font-size:10px;font-variant-numeric:tabular-nums;
+  position:absolute;bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);
+  color:#fff0ce;text-shadow:0 1px 2px #170f1b,0 0 3px #170f1b;
+  white-space:nowrap;font-size:9px;font-variant-numeric:tabular-nums;
+}
+.unit-name{
+  position:absolute;top:7px;left:50%;transform:translateX(-50%);
+  padding:1px 4px;border:1px solid #a87b4e;border-radius:3px;background:#231b24ed;
+  color:#fff0ce;white-space:nowrap;font-size:10px;line-height:1.2;
 }
 .imp.unit-selected,.resident-vitals.unit-selected{z-index:2;}
 .imp[data-status~="slow"] .imp-status,.imp[data-status~="poison"] .imp-status{position:absolute;bottom:0;width:76%;height:8px;border-radius:50%;background:#91d8fd6b;box-shadow:0 0 8px #91d8fd;}
@@ -337,13 +341,15 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 }
 #battle-map-name{grid-column:1/-1;width:max-content;max-width:100%;font-weight:700;text-shadow:0 1px 4px #181022;}
 #boss-hud{
-  width:min(72%,286px);justify-self:center;grid-column:1/-1;padding:4px 7px;
-  background:#271433;border:1px solid #c481ee;border-radius:5px;color:#f6d9ff;
-  box-shadow:0 0 12px #7033a966;
+  position:absolute;z-index:7;top:6px;left:50%;transform:translateX(-50%);
+  width:min(66%,286px);padding:3px 8px;pointer-events:none;
+  background:#261a2a;border:1px solid #bc8e65;border-radius:5px;color:#ffe4ce;
+  box-shadow:0 2px 0 #170f20;font-size:11px;line-height:1.2;
 }
+#boss-hud:not([hidden])~#raid-hud{top:39px;}
 .boss-heading{display:flex;justify-content:space-between;align-items:baseline;gap:6px;}
 #boss-health-text{white-space:nowrap;font-variant-numeric:tabular-nums;}
-#boss-health{display:block;width:100%;height:6px;margin-top:3px;border:0;accent-color:#d686fe;background:#4e2e5b;}
+#boss-health{display:block;width:100%;height:5px;margin-top:3px;border:0;accent-color:#d686fe;background:#4e2e5b;}
 #boss-health::-webkit-progress-bar{background:#4e2e5b;}
 #boss-health::-webkit-progress-value{background:#d686fe;}
 #boss-health::-moz-progress-bar{background:#d686fe;}
@@ -795,11 +801,14 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 #camera-controls .btn:focus-visible{outline-offset:-2px;}
 #raid-hud{right:9px;}
 #raid-status{grid-area:1/1;display:flex;gap:3px 5px;flex-wrap:wrap;align-items:center;min-width:0;}
+#raid-status{max-width:calc(100% - 104px);}
+#boss-hud:not([hidden])~#raid-hud #raid-status{max-width:none;}
 #battle-map-name{grid-area:2/1;min-width:0;width:auto;line-height:1.2;}
 #battle-speed{
-  grid-area:1/2/3/3;display:grid;grid-auto-flow:column;justify-self:end;gap:2px;pointer-events:auto;
+  position:absolute;z-index:6;top:8px;right:9px;display:grid;grid-auto-flow:column;gap:2px;
   padding:2px;background:#201c24f2;border:1px solid #9f6b5d;border-radius:5px;
 }
+#boss-hud:not([hidden])~#battle-speed{inset:auto 7px 45px auto;}
 #battle-speed button{
   width:32px;height:27px;padding:0;border:1px solid transparent;border-radius:3px;
   font-family:inherit;font-weight:700;font-size:12px;
@@ -811,6 +820,8 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 #battle-speed button:focus-visible{outline:2px solid #fff1ce;outline-offset:-3px;}
 @media (pointer:coarse){
   #battle-speed button{width:44px;height:44px;}
+  #raid-status{max-width:calc(100% - 140px);}
+  #boss-hud:not([hidden])~#battle-speed{bottom:55px;}
 }
 #raid-screen.raid-warning{animation-duration:calc(1.25s / var(--battle-pace,1));}
 #raid-screen.raid-boss-flash{animation-duration:calc(.82s / var(--battle-pace,1));}

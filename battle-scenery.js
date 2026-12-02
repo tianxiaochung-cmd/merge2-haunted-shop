@@ -153,6 +153,22 @@ var BattleScenery=(function(){
       p('brick',0x7c728e,0,-.02,0,.52,.34,.54);
       p('box',stone,0,.17,0,.62,.11,.61);
       p('roof',light,0,.33,0,.24,.30,.24,0,Math.PI/4,0,true);
+    }else if(kind==='tree'){
+      tree(p,0,0,1.3,true,0xb2a183);
+    }else if(kind==='rocks'){
+      p('fieldstone',stone,-.08,-.08,.04,.57,.40,.52,0,.34);
+      p('fieldstone',0x858d77,.22,-.13,-.14,.28,.22,.29,0,-.33);
+    }else if(kind==='bush'){
+      for(var i=0;i<5;i++){
+        var a=i*Math.PI*.4;
+        p('fieldstone',i%2?0x476854:0x728a53,Math.cos(a)*.19,-.095,Math.sin(a)*.19,.35,.36,.33,0,a);
+      }
+    }else if(kind==='scarecrow'){
+      p('plank',0x76604a,0,.25,0,.09,.91,.09);
+      p('plank',0xa18b55,0,.43,0,.76,.09,.12,0,0,.15);
+      p('box',0x723e46,0,.33,0,.32,.32,.18);
+      pumpkin(p,0,.52,0,.34);
+      p('box',0x594362,0,.67,0,.40,.06,.36,0,0,-.11);
     }else{
       p('crypt-small',0xb9a69a,0,-.22,0,.66,.87,.66);
       p('roof',0x79535d,0,.68,0,.72,.35,.72,0,Math.PI/4);

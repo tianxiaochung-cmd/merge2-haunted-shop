@@ -45,24 +45,25 @@ button[aria-pressed=true] { color: #fff1c8; background: #4b3c31; border-color: #
 .battle-target:disabled { opacity: 1; pointer-events: none; }
 .target-vitals {
   position: absolute; left: 50%; bottom: calc(100% + 2px); transform: translateX(-50%);
-  width: 30px; pointer-events: none;
+  width: 26px; pointer-events: none;
 }
 .target-vitals progress {
-  display: block; appearance: none; width: 100%; height: 5px; border: 1px solid #d97782;
+  display: block; appearance: none; width: 100%; height: 4px; border: 1px solid #d97782;
   border-radius: 3px; overflow: hidden; background: #281823; --bar: #ef6974;
 }
 .target-vitals progress::-webkit-progress-bar { background: #281823; }
 .target-vitals progress::-webkit-progress-value { background: var(--bar); }
 .target-vitals progress::-moz-progress-bar { background: var(--bar); }
-.battle-target[data-kind="boss"] .target-vitals { width: 48px; }
-.battle-target[data-kind="boss"] progress { border-color: #d995fc; --bar: #d686fe; }
 .battle-target:not([data-type="enemy"]) progress { border-color: #a6c38d; --bar: #98c785; }
 .battle-target[aria-pressed="true"] progress { outline: 2px solid #ffc56e; outline-offset: 1px; }
 .target-hp-value {
-  display: block; width: max-content; margin: 0 auto 3px; padding: 1px 3px;
-  background: #231b24; color: #fff0ce; border: 1px solid #b8874e;
-  font-size: 10px; font-variant-numeric: tabular-nums;
+  display: block; width: max-content; margin: 0 auto 2px;
+  color: #fff0ce; text-shadow: 0 1px 2px #170f1b, 0 0 3px #170f1b;
+  font-size: 9px; font-variant-numeric: tabular-nums;
 }
+.target-name { position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); pointer-events: none;
+  padding: 1px 4px; border: 1px solid #a87b4e; border-radius: 3px; background: #231b24ed; color: #fff0ce;
+  white-space: nowrap; font-size: 10px; line-height: 1.2; }
 .battle-target[data-status="crossed"]::after, .battle-target[data-status="wasHost"]::after {
   position: absolute; left: 100%; top: -3px; padding: 1px 3px; border-radius: 2px;
   color: #fff0cf; background: #282031; font-size: 10px; line-height: 1; pointer-events: none;
@@ -82,8 +83,9 @@ button[aria-pressed=true] { color: #fff1c8; background: #4b3c31; border-color: #
 #target-marquee { position: absolute; z-index: 3; pointer-events: none; border: 1px solid #ffc56e; background: #ffc56e28; }
 #target-status { position: absolute; bottom: calc(100% + 10px); left: 6px; color: #ffd391; background: #171b1f; padding: 3px 5px; font-size: .8rem; pointer-events: none; }
 #target-status:empty { display: none; }
-.boss { position: absolute; z-index: 4; pointer-events: none; top: 5px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: 95%; padding: 4px 7px; background: #221626; color: #f5d4ff; font-size: .85rem; }
-.boss progress { width: min(24vw, 180px); accent-color: #cc80ed; }
+.arena { position: relative; }
+.boss { position: absolute; z-index: 4; pointer-events: none; top: 6px; left: 50%; transform: translateX(-50%); display: grid; gap: 2px; width: min(66%, 286px); padding: 3px 8px; background: #261a2a; color: #ffe4ce; border: 1px solid #bc8e65; border-radius: 5px; box-shadow: 0 2px 0 #170f20; font-size: 11px; text-align: center; }
+.boss progress { width: 100%; height: 5px; accent-color: #cc80ed; }
 .console { background: #202827; padding: 7px; min-width: 0; }
 .gold { background: #694027; border-color: #d4a064; color: #fff1d9; font-weight: 700; }
 .commands { position: sticky; top: 0; z-index: 1; background: #202827; }

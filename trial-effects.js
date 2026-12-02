@@ -92,6 +92,7 @@ var TrialEffects = (function(){
       entry.sprite?.material.dispose();
     }
     const aim = flat(plotRing,materials.head), line = new THREE.Mesh(trail,materials.ray);
+    aim.name='Tower range guide';line.name='Tower line guide';
     const blockade = [new THREE.Mesh(dot,materials.ward),new THREE.Mesh(dot,materials.ward)];
     root.add(aim,line,...blockade);
     const pickups=[];
@@ -105,8 +106,9 @@ var TrialEffects = (function(){
     function draw(run,selected,motion,alpha,time){
       const p=run.available(selected) && run.board.get(selected), range=run.range(selected);
       const {map} = run, now=run.time+(run.state==='battle'?alpha*50:0);
-      aim.visible=!!p && (!run.coverageRing || !!wedges[p.tier]);line.visible=!!p && p.tier===4;
-      if (p){
+      const inspecting=!!p && !(run.state==='battle' && p.aim?.hp>0);
+      aim.visible=inspecting && (!run.coverageRing || !!wedges[p.tier]);line.visible=inspecting && p.tier===4;
+      if (inspecting){
         const origin={r:HauntedDefense.row(selected,map),c:HauntedDefense.col(selected,map)};
         const a=p.aim ? Math.atan2(p.aim.r-origin.r,p.aim.c-origin.c) : Math.PI/2;
         const coneShape=wedges[p.tier];

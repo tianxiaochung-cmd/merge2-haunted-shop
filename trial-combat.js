@@ -51,8 +51,10 @@ var TrialCombat = (function(TD){
       if (!(allowHost ? spawned(e) : targetable(e))) return false;
       const taken = Math.min(e.hp,n);
       if (profile.damage) profile.damage(e,taken,tier,shot);
-      else e.hp -= taken;
-      if (e.type === 'resident' && taken > 0) e.lastHit = s.time;
+      else {
+        e.hp -= taken;
+        if (e.type && taken > 0) e.lastHit = s.time;
+      }
       if (tier && !e.type){
         stats.tiers[tier-1].damage += taken;
         stats.tiers[tier-1].hits++;

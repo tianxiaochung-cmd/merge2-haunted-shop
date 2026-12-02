@@ -117,19 +117,19 @@
       <progress id="hero-energy" max="100" value="0" data-copy-label="heroEnergy"></progress>
     </button>
     <div id="map-veil" aria-hidden="true" hidden></div>
+    <div id="boss-hud" hidden>
+      <div class="boss-heading"><strong data-copy="bossName">The Hollow King</strong><span id="boss-health-text"></span></div>
+      <progress id="boss-health" value="0" data-copy-label="bossHealthLabel" aria-label="Boss health"></progress>
+    </div>
     <div id="raid-hud" hidden>
       <div id="raid-status"><strong id="raid-wave" role="status"></strong><span id="raid-left"></span></div>
       <span id="battle-map-name"></span>
-      <div id="battle-speed" role="group" data-copy-label="battleSpeed" aria-label="Battle speed">
-        <button type="button" data-speed="1" aria-pressed="true">1×</button>
-        <button type="button" data-speed="2" aria-pressed="false" aria-disabled="true">2×</button>
-        <button type="button" data-speed="3" aria-pressed="false" aria-disabled="true">3×</button>
-      </div>
-      <div id="boss-hud" hidden>
-        <div class="boss-heading"><strong data-copy="bossName">The Hollow King</strong><span id="boss-health-text"></span></div>
-        <progress id="boss-health" value="0" data-copy-label="bossHealthLabel" aria-label="Boss health"></progress>
-      </div>
       <div id="raid-banner" role="status" hidden></div>
+    </div>
+    <div id="battle-speed" role="group" data-copy-label="battleSpeed" aria-label="Battle speed" hidden>
+      <button type="button" data-speed="1" aria-pressed="true">1×</button>
+      <button type="button" data-speed="2" aria-pressed="false" aria-disabled="true">2×</button>
+      <button type="button" data-speed="3" aria-pressed="false" aria-disabled="true">3×</button>
     </div>
     <div id="camera-controls" role="group" data-copy-label="cameraControls" aria-label="Camera controls">
       <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-sm" data-copy-label="zoomIn" data-copy-title="zoomIn" aria-label="Zoom in" title="Zoom in"><img class="pixel-icon" data-pixel-icon="plus" alt=""></button>

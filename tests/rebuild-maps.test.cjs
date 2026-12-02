@@ -10,6 +10,31 @@ function load(name,symbol){
 }
 const TD=load('td.js','HauntedDefense');
 
+test('classic roads add winding, walkable legs and reserve every off-road cell for building',()=>{
+  const directions=new Set(), kinds=new Set();
+  for(const map of TD.classicMaps){
+    const original=TD.maps[map.id];
+    assert.ok(map.path.length>=original.path.length+4);
+    assert.equal(map.path[0],original.path[0]);
+    assert.equal(new Set(map.path).size,map.path.length);
+    assert.ok(map.path.every((cell,i)=>!i||TD.distance(cell,map.path[i-1],map)===1));
+    for(let i=original.path.length;i<map.path.length;i++)directions.add(map.path[i]-map.path[i-1]>0?
+      (map.path[i]-map.path[i-1]===1?'east':'south'):(map.path[i]-map.path[i-1]===-1?'west':'north'));
+    assert.equal(map.build.length+map.path.length,map.width*map.height);
+    assert.ok(map.build.every(cell=>!map.pathIndex.has(cell)));
+    assert.ok(map.structures.length>=8);
+    assert.equal(new Set(map.structures.map(s=>s.cell)).size,map.structures.length);
+    for(const site of map.structures){
+      kinds.add(site.kind);
+      assert.ok(map.buildSet.has(site.cell));
+      assert.ok(!map.locks.includes(site.cell)&&!map.expansion.includes(site.cell));
+    }
+    assert.ok(map.expansion.every(cell=>!original.buildSet.has(cell)));
+  }
+  assert.equal(directions.size,4);
+  for(const kind of ['tree','rocks','graves','cabin','lamppost','pumpkins','scarecrow','bush'])assert.ok(kinds.has(kind),kind);
+});
+
 test('battle speed unlocks count completed levels and reward the first five perfect clears',()=>{
   assert.equal(TD.speedCap({1:3,2:3,3:3,4:3,21:3}),1);
   assert.equal(TD.speedCap({1:3,2:3,3:3,4:3,5:2}),2);

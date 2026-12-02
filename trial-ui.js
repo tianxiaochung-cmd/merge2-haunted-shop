@@ -449,7 +449,7 @@
             b = button('',()=>run.selectTargets([e.id]));
             b.className = 'battle-target';
             b.dataset.kind = e.kind; b.dataset.type = e.type || 'enemy';
-            b.innerHTML='<span class="target-vitals" aria-hidden="true"><span class="target-hp-value" hidden></span><progress></progress></span>';
+            b.innerHTML='<span class="target-vitals" aria-hidden="true"><span class="target-hp-value" hidden></span><progress></progress></span><span class="target-name" aria-hidden="true" hidden></span>';
             targetButtons.set(e.id,b); targetLayer.append(b);
           }
           const canSelect=targetableIds.has(e.id);
@@ -464,12 +464,14 @@
           }
           const selected=run.targetIds.has(e.id), pressed=String(selected);
           if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed',pressed);
-          const vitals=b.firstElementChild, value=vitals.firstElementChild, bar=vitals.lastElementChild;
-          vitals.hidden=!!e.type&&!selected&&!(e.type==='resident'&&run.time-e.lastHit<1800);
+          const vitals=b.firstElementChild, value=vitals.firstElementChild, bar=vitals.lastElementChild, name=b.lastElementChild;
+          vitals.hidden=e.kind==='boss'||!!e.type&&!selected&&!(run.time-e.lastHit<1800);
           value.hidden=!selected;
+          name.hidden=!selected;
           if(selected){
             const hp=`${Math.ceil(e.hp)} / ${e.maxHp}`;
             if(value.textContent!==hp)value.textContent=hp;
+            if(name.textContent!==t(e.kind))name.textContent=t(e.kind);
           }
           if(bar.max!==e.maxHp)bar.max=e.maxHp;
           if(bar.value!==e.hp)bar.value=e.hp;

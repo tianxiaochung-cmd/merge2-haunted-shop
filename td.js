@@ -84,11 +84,39 @@ var HauntedDefense = (function(){
     return Object.assign(map,{path:path,pathIndex:pathIndex,build:build,buildSet:new Set(build),cells:cells,
       high:high,slow:slow,decor:decor,locks:locks,structures:structures});
   });
+  // Classic fields extend the back half of each road. Trial replays keep the original layouts.
+  var roadTails=['18 08 07 06','65 64 63 62 61 60','57 47 37 27','64 65 66 56',
+    '49 39 29 28','52 51 41 31 32 33 43','49 39 29 19 09','27 17 16 06',
+    '72 71 61 60','55 45 35 34','27 26 16 17 07','35 45 44 43'];
+  var extraSites=[['tree',55],['rocks',42],['scarecrow',38],['bush',30],
+    ['lamppost',36],['graves',54],['pumpkins',42]];
+  var classicMaps=maps.map(function(base){
+    var path=base.path.concat(roadTails[base.id].split(' ').map(s=>index(+s[0],+s[1],base)));
+    var pathIndex=new Map(path.map((cell,i)=>[cell,i]));
+    var cells=Array.from({length:base.width*base.height},(_,i)=>i);
+    var build=cells.filter(cell=>!pathIndex.has(cell)),buildSet=new Set(build);
+    var structures=base.structures.slice(),reserved=new Set(structures.map(s=>s.cell));
+    var roadGap=cell=>Math.min(...path.map(step=>distance(cell,step,base)));
+    var closeToKeeper=cell=>distance(cell,path.at(-1),base)<2;
+    var sites=build.filter(cell=>!base.buildSet.has(cell)&&!reserved.has(cell)).sort((a,b)=>
+      closeToKeeper(a)-closeToKeeper(b)||Math.abs(roadGap(a)-1)-Math.abs(roadGap(b)-1)||
+      (a*17+base.id*7)%29-(b*17+base.id*7)%29);
+    var placements=sites.slice(0,5).concat(base.locks.filter(cell=>buildSet.has(cell)&&!reserved.has(cell))).slice(0,5);
+    for(var i=0;i<placements.length;i++){
+      var cell=placements[i],[kind,hp]=extraSites[(base.id+i)%extraSites.length];
+      structures.push({cell:cell,kind:kind,hp:hp+4*Math.floor(base.id/3),reward:{type:'plot'}});
+      reserved.add(cell);
+    }
+    return {...base,path,pathIndex,build,buildSet,cells,structures,
+      high:base.high.filter(cell=>buildSet.has(cell)&&!reserved.has(cell)),
+      locks:base.locks.filter(cell=>buildSet.has(cell)&&!reserved.has(cell)),
+      expansion:sites.filter(cell=>!reserved.has(cell)).sort((a,b)=>a-b)};
+  });
   var routeScores=maps.map(function(map){return routeScore(map.path);});
   var weights=[[55,33,12],[40,30,15,10,5],[32,24,16,12,8,5,3],[25,22,16,13,10,7,5,2]];
   function band(level){return Math.floor((level-1)/5);}
-  function chooseMap(level,last,random){
-    var candidates=maps.slice(band(level)*3,band(level)*3+3).filter(function(map){return map.id!==last;});
+  function chooseMap(level,last,random,variants=maps){
+    var candidates=variants.slice(band(level)*3,band(level)*3+3).filter(function(map){return map.id!==last;});
     return candidates[Math.floor(random()*candidates.length)];
   }
   function pool(level,map){
@@ -266,7 +294,7 @@ var HauntedDefense = (function(){
     var blocks=sample(open,Math.min(count,Math.max(0,usable-10)+closed.length));
     return {blocks:blocks,opens:sample(closed,blocks.length)};
   }
-  return {maps:maps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
+  return {maps:maps,classicMaps:classicMaps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
     routePoint:routePoint,speedCap:speedCap,funding:funding,recycleValue:recycleValue,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
     enemy:enemy,wavePlan:wavePlan,residentPlan:residentPlan,residentRoutes:residentRoutes,
