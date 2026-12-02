@@ -18,9 +18,20 @@ module.exports = { loadTrial };
 if (require.main === module) {
   const trial = loadTrial();
   const open = run => run.map.build.filter(cell => !run.board.has(cell));
+  test('fixed Castle replay gains a limited set of wins without changing the other maps', () => {
+    const {matrix}=require('./step14-trial-replay.cjs');
+    const rows=matrix(trial);
+    const wins=(level,style)=>rows.filter(r=>r[style].level===level&&r[style].state==='won');
+    const castle=wins(1,'targeted');
+    assert.ok(castle.length>=3&&castle.length<=6,`Castle targeted wins: ${castle.length}/27`);
+    assert.equal(wins(1,'plain').length,0);
+    assert.ok(trial.tracks.every(track=>castle.some(r=>r.targeted.sequence.at(-1)===track)));
+    assert.deepEqual([0,2].flatMap(level=>['plain','targeted'].map(style=>wins(level,style).length)),[27,27,27,27]);
+  });
   test('Castle economy comparison changes only its base grants, supply and purchase limits', () => {
-    const {castleEngine,replay,castlePlan,castleSequence}=require('./step16-castle-coverage.cjs');
-    const fixed = trial.create(1), relaxed = castleEngine('relaxed').create(1);
+    const {historicalCastleEngine,replay,castlePlan,castleSequence}=require('./step16-castle-coverage.cjs');
+    const engines={fixed:historicalCastleEngine(),relaxed:historicalCastleEngine('relaxed')};
+    const fixed = engines.fixed.create(1), relaxed = engines.relaxed.create(1);
     assert.deepEqual([...relaxed.queue],[...fixed.queue,2,1,2]);
     assert.deepEqual([relaxed.coins,relaxed.cap,relaxed.free],[18,2,3]);
     assert.deepEqual([fixed.coins,fixed.cap,fixed.free],[12,1,3]);
@@ -29,9 +40,9 @@ if (require.main === module) {
     assert.ok(relaxed.place(open(relaxed)[0],'buy'));
     assert.equal(relaxed.coins,6);
     assert.equal(relaxed.place(open(relaxed)[0],'buy'),false,'higher cap does not bypass the ledger');
-    assert.deepEqual([0,2].map(level=>castleEngine('relaxed').create(level).coins),[12,12]);
+    assert.deepEqual([0,2].map(level=>engines.relaxed.create(level).coins),[12,12]);
     for (const [arm,base,caps] of [['fixed',12,[1,2,3]],['relaxed',18,[2,3,4]]]){
-      const run=replay([...castleSequence.slice(0,2),'business'],castlePlan,castleEngine(arm));
+      const run=replay([...castleSequence.slice(0,2),'business'],castlePlan,engines[arm]);
       assert.deepEqual([...run.ledger].filter(e=>e.kind==='base').map(e=>e.delta),[base,base,base]);
       assert.deepEqual([...run.ledger].filter(e=>e.kind==='waves').map(e=>e.delta),[4,4]);
       assert.deepEqual(run.phases.map(p=>p.cap),caps);

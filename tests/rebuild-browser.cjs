@@ -8,7 +8,7 @@ const {PNG}=require(process.env.PNG_MODULE||'pngjs');
 
 const root=path.join(__dirname,'..');
 const output=fs.mkdtempSync(path.join(os.tmpdir(),'haunted-rebuild-'));
-const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.png':'image/png',
+const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.png':'image/png',
   '.svg':'image/svg+xml','.wav':'audio/wav','.ogg':'audio/ogg','.ttf':'font/ttf'};
 const server=http.createServer((req,res)=>{
   const location=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
@@ -69,7 +69,7 @@ async function walkFromHouse(p){
     spawnRaidBatch({cadence:1});
     const prop=entranceProp(),entry=TD.routePoint(battleMap,-battleMap.leadIn),start=cellPos(entry.r,entry.c);
     const sample=(imp,t)=>{
-      battleTime=imp.arrivesAt+t*.9;moveEnemies(0,1);drawBattle();
+      battleTime=imp.arrivesAt+t*.9;showArrivals();drawBattle();
       return {pos:imp.actor.position.clone(),visible:!imp.el.hidden&&imp.actor.visible,
         active:activeEnemies().includes(imp),hasBar:getComputedStyle(imp.bar).visibility==='visible'};
     };
@@ -151,6 +151,151 @@ async function mergePair(p){
         await waitDialogClosed(p,'#decree-overlay');
       }
       await p.locator(canvasSelector).waitFor();
+    }
+    if(process.env.CLASSIC_CASTLE_ONLY){
+      for(const [viewport,mobile] of [[{width:1366,height:768},false],[{width:844,height:390},true]]){
+        const p=await open(viewport,{...legacy,levelMapIds:[]},mobile);
+        const tap=el=>mobile?el.tap():el.click();
+        await p.evaluate(()=>{Math.random=()=>.01;});
+        await tap(p.locator('#mode-levels'));
+        await tap(p.locator('[data-level="16"]'));
+        await tap(p.locator('#challenge-actions .btn-primary'));
+        await p.locator('#map-veil').waitFor({state:'hidden'});
+        const setup=await p.evaluate(()=>{
+          for(let i=0;i<25;i++){
+            const empty=freePlots();
+            if(empty.length){
+              const cell=empty.reduce((a,b)=>TD.distance(a,battleMap.path[4],battleMap)<
+                TD.distance(b,battleMap.path[4],battleMap)?a:b);
+              placeTrayItem(rowOf(cell),colOf(cell));
+            }
+            const groups=[1,2,3].map(tier=>boardPieces().filter(p=>p.tier===tier));
+            const pair=groups.find(g=>g.length>=3)||(!empty.length&&groups.find(g=>g.length>=2));
+            if(!pair)continue;
+            doMerge(pair[0].r,pair[0].c,pair[1].r,pair[1].c);
+            for(let tick=0;mergeInProgress&&tick<20;tick++)stepCombat(50);
+            if(mergeInProgress)throw new Error('Castle setup merge did not settle');
+          }
+          for(let i=0;i<15000&&!run.done;i++){
+            stepCombat(50);
+            if(raidImps.find(e=>e.kind==='boss'&&activeEnemy(e)))break;
+          }
+          updateRaidHud();drawBattle();renderer.render(scene,camera);
+          const boss=raidImps.find(e=>e.kind==='boss'),bar=document.getElementById('boss-health');
+          return {map:battleMap.id,wave:battleWave,hp:hero.hp,bossHp:boss?.maxHp,bar:bar.max,started:!!boss};
+        });
+        assert.deepEqual({...setup,hp:setup.hp>0},{map:9,wave:5,hp:true,bossHp:334,bar:334,started:true});
+        const field=await p.locator(canvasSelector).screenshot({path:path.join(output,`classic-castle-${mobile?'mobile':'desktop'}.png`)});
+        assert.ok(palette(field)>60,'Castle battlefield rendered');
+        const result=await p.evaluate(()=>{
+          const boss=raidImps.find(e=>e.kind==='boss');
+          for(let i=0;i<15000&&!run.done;i++)stepCombat(50);
+          return {hp:hero.hp,waves:run.cleared,boss:boss?.hp,done:run.done,level:run.level};
+        });
+        assert.deepEqual({...result,hp:result.hp>0},{hp:true,waves:8,boss:0,done:true,level:16});
+        await p.getByText('Level cleared!',{exact:true}).waitFor();
+        console.log(`${viewport.width}x${viewport.height}: classic Castle level 16, ${result.waves} waves, Boss 0/${setup.bossHp}, keeper ${result.hp} HP`);
+        await p.context().close();
+      }
+      assert.deepEqual(errors,[]);
+      console.log(`Classic Castle: zero browser errors, screenshots ${output}`);
+      return;
+    }
+    if(process.env.CLASSIC_STEP16_ONLY){
+      for(const [viewport,mobile] of [[{width:1440,height:900},false],[{width:844,height:390},true]]){
+        const p=await open(viewport,legacy,mobile);
+        await endless(p);
+        const pulses=await p.evaluate(()=>{
+          resetRaid(Infinity);
+          itemGroup.clear();board=newBoard();
+          const road=battleMap.path.findIndex((road,i)=>i>0&&freePlots().some(cell=>TD.distance(cell,road,battleMap)===1));
+          const cell=freePlots().find(cell=>TD.distance(cell,battleMap.path[road],battleMap)===1);
+          placeItemMesh(rowOf(cell),colOf(cell),6,false);
+          startRaidWave();raid.batches=[['heavy']];spawnRaidBatch({cadence:1});
+          const [enemy]=raidImps;
+          Object.assign(enemy,{spawnsAt:0,arrivesAt:0,progress:road,hp:1000,speed:0});
+          pathPosition(enemy);
+          const times=[0,250,300,900,1500,3250,3300],samples=[];
+          fireTowers();
+          for(let t=0;t<=times.at(-1);t+=50){
+            if(tickIfDue(t))samples.push(enemy.hp);
+          }
+          function tickIfDue(t){if(t)tickRaid(.05,t,false);return times.includes(t);}
+          return samples;
+        });
+        assert.deepEqual(pulses,[1000,1000,988,976,964,964,952],'Classic T6 pulse timing and repeat');
+        const possession=await p.evaluate(()=>{
+          resetRaid(Infinity);
+          itemGroup.clear();board=newBoard();
+          const road=battleMap.path.findIndex((road,i)=>i>1&&i<battleMap.path.length-2&&
+            freePlots().some(cell=>TD.distance(cell,road,battleMap)===1));
+          const cell=freePlots().find(cell=>TD.distance(cell,battleMap.path[road],battleMap)===1);
+          placeItemMesh(rowOf(cell),colOf(cell),3,false);
+          startRaidWave();raid.batches=[['heavy','cat','raven']];spawnRaidBatch({cadence:1});
+          const [host,follower,flier]=raidImps;
+          for(const [enemy,offset] of [[host,0],[follower,.5],[flier,.4]]){
+            Object.assign(enemy,{spawnsAt:0,arrivesAt:0,progress:road-offset,hp:1000,speed:0});
+            pathPosition(enemy);
+          }
+          raidNextAt=Infinity;
+          focusTarget=host;fireTowers();
+          const advance=n=>{for(let i=0;i<n;i++)tickRaid(.05,combatNow,false);};
+          advance(5);drawBattle();
+          const {combat}=classicCombat;
+          const active=[combat.possession?.start,!host.possessionBadge.hidden,focusTarget===null,
+            !host.button.hidden,combat.hit(host,60),host.hp];
+          board[rowOf(cell)][colOf(cell)].ready=Infinity;
+          advance(99);
+          const before=[combat.stats.bites,combat.stats.counters,host.hp,follower.hp,flier.hp];
+          advance(1);drawBattle();
+          return {active,before,after:[!!combat.possession,combat.gapUntil,host.possessionBadge.hidden,host.hp]};
+        });
+        assert.deepEqual(possession,{active:[250,true,true,false,false,1000],
+          before:[12,9,955,928,1000],after:[false,7750,true,955]});
+        const skull=await p.evaluate(()=>{
+          resetRaid(Infinity);
+          itemGroup.clear();board=newBoard();
+          const road=battleMap.path.findIndex((road,i)=>i>1&&freePlots().some(cell=>TD.distance(cell,road,battleMap)===1));
+          const cell=freePlots().find(cell=>TD.distance(cell,battleMap.path[road],battleMap)===1);
+          placeItemMesh(rowOf(cell),colOf(cell),7,false);
+          startRaidWave();raid.batches=[['heavy','imp']];spawnRaidBatch({cadence:1});
+          const [main,splash]=raidImps;
+          for(const [enemy,offset] of [[main,0],[splash,.3]]){
+            Object.assign(enemy,{spawnsAt:0,arrivesAt:0,progress:road-offset,hp:1000,speed:0});
+            pathPosition(enemy);
+          }
+          fireTowers();
+          const {combat}=classicCombat,shot=combat.effects[0],ready=board[rowOf(cell)][colOf(cell)].ready;
+          removeFromScene(board[rowOf(cell)][colOf(cell)].mesh);board[rowOf(cell)][colOf(cell)]=null;
+          for(let elapsed=50;elapsed<=shot.at;elapsed+=50)tickRaid(.05,combatNow,false);
+          drawBattle();
+          return [shot.kind,shot.at,shot.radius,ready,main.hp,splash.hp,combat.visuals.some(s=>s.kind==='blast')];
+        });
+        assert.deepEqual(skull,['head',200,1.15,2500,973,985,true]);
+        await p.screenshot({path:path.join(output,`classic-step16-${mobile?'mobile':'desktop'}.png`)});
+        const blitz=await p.evaluate(()=>{
+          startChallenge(0);finishMapTransition();
+          resetRaid(Infinity);
+          itemGroup.clear();board=newBoard();
+          const road=battleMap.path.findIndex((road,i)=>i>0&&freePlots().some(cell=>TD.distance(cell,road,battleMap)===1));
+          const cell=freePlots().find(cell=>TD.distance(cell,battleMap.path[road],battleMap)===1);
+          placeItemMesh(rowOf(cell),colOf(cell),1,false);
+          startRaidWave();raid.batches=[['heavy','imp']];spawnRaidBatch({cadence:1});
+          const [enemy,spare]=raidImps;
+          for(const [target,hp] of [[enemy,4.5],[spare,100]]){
+            Object.assign(target,{spawnsAt:0,arrivesAt:0,progress:road,hp,speed:0});pathPosition(target);
+          }
+          const tower=board[rowOf(cell)][colOf(cell)],deadline=run.deadline;
+          combatNow=deadline-150;battleTime=combatNow/1000;combatRemainder=0;
+          fireTowers();stepCombat(100);tower.ready=0;stepCombat(50);
+          return [enemy.hp,spare.hp,run.done,combatNow===deadline,run.score>0,tower.ready];
+        });
+        assert.deepEqual(blitz,[0,100,true,true,true,0]);
+        await p.context().close();
+      }
+      assert.deepEqual(errors,[]);
+      console.log(`Classic STEP16 desktop/mobile: ${output}`);
+      return;
     }
     async function classicActorProof(p){
       return p.evaluate(()=>{
@@ -248,7 +393,7 @@ async function mergePair(p){
         await walkFromHouse(p);
         await p.evaluate(()=>{
           resetRaid(Infinity);startRaidWave();raid.batches=[['imp','flying','boss']];spawnRaidBatch({cadence:1});
-          battleTime=5;moveEnemies(0,1);
+          battleTime=5;showArrivals();
           raidImps.forEach((imp,i)=>{imp.progress=6+i*2;pathPosition(imp);});
           drawBattle();raidBurst(centerOf(raidImps.at(-1).el),true);
         });
@@ -280,11 +425,11 @@ async function mergePair(p){
         resetRaid(Infinity);
         const npc=residents[0];
         const plot=freePlots().find(cell=>{
-          const {x,z}=plotPos(cell);return Math.hypot(npc.x-x,npc.z-z)<3;
+          const {x,z}=plotPos(cell);return Math.hypot(npc.x-x,npc.z-z)<TrialCombat.rules[6].reach-.3;
         });
         const r=rowOf(plot),c=colOf(plot);placeItemMesh(r,c,6,false);
         fireTowers();
-        if(npc.hp!==npc.maxHp||board[r][c].nextShot!==undefined)throw Error('Automatic tower targeted a resident');
+        if(npc.hp!==npc.maxHp||board[r][c].ready!==0)throw Error('Automatic tower targeted a resident');
         return {r,c};
       });
       const cat=p.getByRole('button',{name:/Mutant cat.*5 run coins/});
@@ -300,7 +445,7 @@ async function mergePair(p){
           const x=npc.x,z=npc.z;tickResidents(.02,false);distance+=Math.hypot(npc.x-x,npc.z-z);
         }
         const wallet=coins,wave=battleWave;
-        tower.nextShot=0;fireTowers();
+        tower.ready=0;fireTowers();
         const defeated=npc.hp===0&&!npc.actor.visible&&!focusTarget,loot=salvage.coins;
         const intact=coins===wallet&&battleWave===wave&&!raid;
         battleTime=npc.respawnAt-.1;tickResidents(0,false);
@@ -346,20 +491,21 @@ async function mergePair(p){
       await endless(p);
       const position=await p.evaluate(()=>{
         resetRaid(Infinity);
-        const cell=battleMap.high.find(cell=>structures.every(s=>{
-          const v=plotPos(cell);return TD.inRange(v.x,v.z,s,TD.attackRange(8,battleMap,cell));
+        const cell=freePlots().find(cell=>structures.every(s=>{
+          const v=plotPos(cell);return TD.inRange(v.x,v.z,s,TrialCombat.rules[8].reach+(battleMap.high.includes(cell)?.5:0));
         }));
         const r=rowOf(cell),c=colOf(cell);placeItemMesh(r,c,8,false);
         const tower=board[r][c];
         // Track a moving enemy while the tower is still on cooldown.
-        startRaidWave();spawnRaidBatch({cadence:1});
-        const boss=raidImps.find(e=>e.kind==='boss'),{x,z}=tower.mesh.position;
-        boss.spawnsAt=battleTime;boss.x=x+1;boss.z=z;boss.progress=5;
-        tower.nextShot=Infinity;fireTowers();tickIdle(.1);
-        assertQA(tower.mesh.userData.heading.rotation.y===Math.PI/2);
-        boss.x=x;boss.z=z-1;fireTowers();tickIdle(.1);
-        assertQA(tower.mesh.userData.heading.rotation.y===Math.PI);
-        boss.x=x+6;fireTowers();tickIdle(.1);
+        startRaidWave();
+        mergeInProgress=true;spawnRaidBatch({cadence:1});mergeInProgress=false;raid.pendingShift=[];
+        const boss=raidImps.find(e=>e.kind==='boss');
+        boss.spawnsAt=battleTime;boss.r=r;boss.c=c+1;boss.progress=5;
+        tower.ready=Infinity;fireTowers();tickIdle(.1);
+        assertQA(Math.abs(tower.mesh.userData.heading.rotation.y-Math.PI/2)<.0001);
+        boss.r=r-1;boss.c=c;fireTowers();tickIdle(.1);
+        assertQA(Math.abs(Math.abs(tower.mesh.userData.heading.rotation.y)-Math.PI)<.0001);
+        boss.c=c+6;fireTowers();tickIdle(.1);
         assertQA(Math.abs(tower.mesh.userData.heading.rotation.y)<.0001);
         assertQA(structures.every(s=>s.hp===s.maxHp)&&raid.defeated===0);
         resetRaid(Infinity);return {r,c};
@@ -372,13 +518,13 @@ async function mergePair(p){
       const cabin=p.getByRole('button',{name:/Abandoned cabin.*110.*New build plot/});
       await cabin.waitFor();
       await p.waitForFunction(({r,c})=>selected?.r===r&&selected?.c===c&&!selectionInfo.hidden,position,{timeout:5000});
-      assert.match(await p.locator('#selection-detail').innerText(),/^Range: .+ tiles$/);
+      assert.match(await p.locator('#selection-detail').innerText(),/^Range: .+ tiles · 5.5s cooldown$/);
       assert.ok(await p.locator('#td-recycle').isEnabled());
       assert.ok(await p.evaluate(()=>!!rangeRing&&!!selRing));
       if(mobile)await p.locator('#td-recycle').tap();else await p.locator('#td-recycle').click();
       assert.ok(await p.evaluate(({r,c})=>!board[r][c]&&!selected&&!selRing,position));
       await p.evaluate(({r,c})=>{
-        placeItemMesh(r,c,8,false);board[r][c].nextShot=Infinity;
+        placeItemMesh(r,c,8,false);board[r][c].ready=Infinity;
       },position);
       await selectTower();
       await p.waitForFunction(()=>!!selected);
@@ -402,7 +548,9 @@ async function mergePair(p){
       if(mobile)await clear.tap();else await p.keyboard.press('Escape');
       assert.equal(await pumpkins.getAttribute('aria-pressed'),'false');
       await p.evaluate(()=>{
-        raidWave=4;startRaidWave();spawnRaidBatch({cadence:1});raid.nextBatch=Infinity;
+        // Isolate point targeting; the separate Boss suite exercises plot relocation.
+        raidWave=4;startRaidWave();mergeInProgress=true;spawnRaidBatch({cadence:1});
+        mergeInProgress=false;raid.pendingShift=[];raid.nextBatch=Infinity;
         raidImps.forEach(e=>{e.arrivesAt=e.spawnsAt=Infinity;});
         raidHud.hidden=false;updateRaidHud();
       });
@@ -413,14 +561,14 @@ async function mergePair(p){
         // Real Boss movement and firing loop; force the wave number but not the damage.
         const boss=raidImps.find(e=>e.kind==='boss'),tower=board[r][c],site=focusTarget;
         const index=battleMap.path.findIndex(cell=>{
-          const {x,z}=tower.mesh.position;return TD.inRange(x,z,plotPos(cell),TD.attackRange(tower.tier,battleMap,plotIndex(r,c)));
+          const {x,z}=tower.mesh.position;return TD.inRange(x,z,plotPos(cell),classicAttackRange(plotIndex(r,c)));
         });
-        boss.arrivesAt=boss.spawnsAt=battleTime;boss.progress=index;
-        raid.nextBatch=Infinity;moveEnemies(0,1);
+        boss.arrivesAt=boss.spawnsAt=battleTime;boss.progress=index;pathPosition(boss);
+        raid.nextBatch=Infinity;showArrivals();
         const hp=boss.hp,progress=boss.progress,wave=battleWave,coinsBefore=coins;
-        tower.nextShot=0;tickRaid(.1);
+        tower.ready=0;tickRaid(.05);
         const first=site.hp;const kept=focusTarget===site;
-        tower.nextShot=0;tickRaid(.1);
+        tower.ready=0;tickRaid(.05);
         const noCredit=raid.defeated===0&&raid.earned===0&&battleWave===wave&&coins===coinsBefore;
         return {first,kept,zero:site.hp===0,auto:!focusTarget,gold:salvage.coins,noCredit,
           boss:boss.hp===hp&&boss.progress>progress&&!bossHud.hidden};
@@ -431,15 +579,18 @@ async function mergePair(p){
       assert.equal(await p.locator('#selection-name').innerText(),'The Hollow King');
       assert.match(await p.locator('#selection-detail').innerText(),/^800 \/ 800 HP$/);
       const bossHealth=await p.evaluate(({r,c})=>{
-        board[r][c].nextShot=0;fireTowers();return focusTarget.hp;
+        board[r][c].ready=0;fireTowers();
+        const initial=focusTarget.hp;
+        for(let i=0;i<7;i++)tickRaid(.05,combatNow,false);
+        return [initial,focusTarget.hp];
       },position);
-      assert.equal(bossHealth,800-36);
+      assert.deepEqual(bossHealth,[800,800-72]);
       await pressScene(p,'graves',mobile);
-      await p.evaluate(({r,c})=>{for(let i=0;i<2;i++){board[r][c].nextShot=0;fireTowers();}},position);
+      await p.evaluate(({r,c})=>{for(let i=0;i<2;i++){board[r][c].ready=0;fireTowers();}},position);
       assert.deepEqual(await p.evaluate(()=>[toolStock('shuffle'),shopState.inventory.shuffle]),[1,0]);
       if(!mobile){
         await pressScene(p,'cabin',false);
-        await p.evaluate(({r,c})=>{board[r][c].nextShot=0;fireTowers();board[r][c].nextShot=Infinity;saveGame();},position);
+        await p.evaluate(({r,c})=>{board[r][c].ready=0;fireTowers();board[r][c].ready=Infinity;saveGame();},position);
         await p.reload();
         await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
         await endless(p);
@@ -448,7 +599,7 @@ async function mergePair(p){
         await pressScene(p,'cabin',false);
         const plot=await p.evaluate(({r,c})=>{
           const tower=board[r][c],site=focusTarget;
-          for(let i=0;i<3;i++){tower.nextShot=0;fireTowers();}
+          for(let i=0;i<3;i++){tower.ready=0;fireTowers();}
           return {r:rowOf(site.cell),c:colOf(site.cell),open:buildable(site.cell)&&freePlots().includes(site.cell)};
         },position);
         assert.equal(plot.open,true);
@@ -629,14 +780,12 @@ async function mergePair(p){
         target.hp=500;
         const fired=[];
         for(const tower of towers){
-          towers.forEach(t=>t.nextShot=t===tower?0:Infinity);
-          target.x=tower.mesh.position.x+.19;
-          target.z=tower.mesh.position.z+.42;
-          const {damage,rate}=TD.towers[tower.tier],time=battleTime,health=target.hp;
+          towers.forEach(t=>t.ready=t===tower?0:Infinity);
+          const {r,c}=tower.mesh.userData;
+          target.r=r+.42;target.c=c+.19;worldPosition(target);
           fireTowers();
-          const stamp=rigOf(tower).userData.strikeAt===idleT&&tower.nextShot===time+1/rate;
-          battleTime+=.5;tickShots();battleTime=time;
-          fired.push(stamp&&target.hp===health-damage);
+          const stamp=rigOf(tower).userData.strikeAt===idleT&&tower.ready===classicCombat.time+TrialCombat.rules[tower.tier].cool;
+          fired.push(stamp&&classicCombat.shots.some(s=>s.target===target&&s.tier===tower.tier));
         }
         tickIdle(.15);
         const attack=snapshot(),attacked=towers.map((t,i)=>poseState(rigOf(t))!==idleAtAttack[i]);
@@ -830,7 +979,7 @@ async function mergePair(p){
       const evidence=[];
       const original=TowerAudio.hit;
       try{
-        resetRaid(30);startRaidWave();tickRaid(.01);
+        resetRaid(30);startRaidWave();tickRaid(.05);
         const imp=raidImps[0],before=imp.hp;
         battleTime=imp.spawnsAt;
         imp.progress=-.25;pathPosition(imp);
@@ -838,13 +987,12 @@ async function mergePair(p){
         placeItemMesh(rowOf(plot),colOf(plot),1,false);
         TowerAudio.hit=(ctx,tier)=>{evidence.push([tier,battleTime,imp.hp]);return original(ctx,tier);};
         fireTowers();
-        const shot=shots.find(s=>s.tier===1);
+        const shot=classicCombat.combat.effects.find(s=>s.tier===1&&s.target===imp);
         const start=shot.start;
         const silent=evidence.length===0;
-        battleTime+=shot.duration;tickShots();
+        for(let i=0;i<3;i++)tickRaid(.05,combatNow,false);
         const landed=evidence.find(([tier])=>tier===1);
-        hitShot({...shot,target:{el:null}});
-        return {silent,landed,start,before,extra:evidence.filter(([tier])=>tier===1).length};
+        return {silent,landed,start:start/1000,before,extra:evidence.filter(([tier])=>tier===1).length};
       }finally{TowerAudio.hit=original;}
     });
     assert.ok(audio.silent&&audio.landed?.[1]>audio.start&&audio.landed[2]===audio.before-4.5&&audio.extra===1,JSON.stringify(audio));
@@ -929,22 +1077,25 @@ async function mergePair(p){
       const first=boardPieces().find(piece=>piece.tier===2);
       selected={r:first.r,c:first.c};openOffering(offeringButton);
       const start=battleTime,open=activeDialog()===offeringDialog;
-      tickRaid(.25);
+      for(let i=0;i<5;i++)tickRaid(.05);
       closeOffering();
       return open&&battleTime>start;
     });
     assert.equal(liveWhileCrafting,true);
     const rush=await desktop.evaluate(()=>{
+      itemGroup.clear();board=newBoard();
       const before=raidNextAt-battleTime,deadline=run.deadline;
-      tickRaid(1,deadline-31000);
+      const advance=now=>{for(let i=0;i<20;i++)tickRaid(.05,now,false);};
+      advance(deadline-31000);
       const normal=before-(raidNextAt-battleTime);
       const beforeRush=raidNextAt-battleTime;
-      tickRaid(1,deadline-4000);
+      advance(deadline-4000);
       const urgent=beforeRush-(raidNextAt-battleTime);
       startRaidWave();tickRaid(.05,deadline-4000);
       const spacing=raidImps[1].arrivesAt-raidImps[0].arrivesAt;
       const imp=raidImps[0],speed=imp.speed,progress=imp.progress;
-      tickRaid(1,deadline-4000);
+      imp.spawnsAt=battleTime;
+      advance(deadline-4000);
       return {normal,urgent,spacing,movement:(imp.progress-progress)/speed};
     });
     assert.ok(Math.abs(rush.normal-1)<.0001&&Math.abs(rush.urgent-1.7)<.0001&&
@@ -1031,8 +1182,8 @@ async function mergePair(p){
     assert.equal(difficulties.idle.earned,null);
     assert.equal(difficulties.poor.earned,null);
     assert.equal(difficulties.timed.earned,'3 of 3 stars');
-    assert.equal(difficulties.late.earned,'1 of 3 stars');
-    assert.equal(difficulties.late.hpLine,'HP remaining: 5 / 10');
+    assert.equal(difficulties.late.earned,'3 of 3 stars');
+    assert.equal(difficulties.late.hpLine,'HP remaining: 10 / 10');
     assert.deepEqual(difficulties.replay,['2 of 3 stars','HP remaining: 5 / 10',3]);
     assert.equal(difficulties.endlessHp,0);
     await desktop.context().close();

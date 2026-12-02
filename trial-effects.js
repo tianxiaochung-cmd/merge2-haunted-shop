@@ -80,7 +80,7 @@ var TrialEffects = (function(){
     function draw(run,selected,motion,alpha,time){
       const p=run.available(selected) && run.board.get(selected), range=run.range(selected);
       const {map} = run, now=run.time+(run.state==='battle'?alpha*50:0);
-      aim.visible=!!p;line.visible=!!p && p.tier===4;
+      aim.visible=!!p && (!run.coverageRing || !!wedges[p.tier]);line.visible=!!p && p.tier===4;
       if (p){
         const origin={r:HauntedDefense.row(selected,map),c:HauntedDefense.col(selected,map)};
         const a=p.aim ? Math.atan2(p.aim.r-origin.r,p.aim.c-origin.c) : Math.PI/2;

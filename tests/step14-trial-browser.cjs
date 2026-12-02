@@ -428,6 +428,7 @@ async function castleCheck(p,touch,w,h,arm){
     const source=relaxedCastleSource(fs.readFileSync(path.join(root,'trial.js'),'utf8'));
     await p.route('**/trial.js',route=>route.fulfill({contentType:'text/javascript',body:source}));
     await p.reload();
+    await p.evaluate(()=>{delete HauntedDefense.maps[HauntedTrial.stages[1].map].bossHp;});
   }
   await p.evaluate(()=>{
     const create=HauntedTrial.create;
@@ -499,6 +500,9 @@ async function castleCheck(p,touch,w,h,arm){
     } else if(method==='selectBoss'){
       const boss=p.locator('.battle-target[data-type=enemy][data-kind=boss]');
       await boss.waitFor({timeout:120000});
+      const max=await p.locator('#boss-hp').evaluate(e=>e.max);
+      assert.equal(max,arm==='relaxed'?800:334);
+      assert.match(await p.locator('#boss-text').innerText(),new RegExp(`/${max}$`));
       await p.waitForFunction(progress=>castleRun.enemies.some(e=>e.kind==='boss'&&e.progress>=progress),a);
       // Force only skips the stability check for a moving target; the pointer still hits the real button.
       await (touch?boss.tap({force:true}):boss.click({force:true}));

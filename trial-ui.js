@@ -43,7 +43,7 @@
   const names = [['Graveyard','墓道三波'],['Castle','古堡七波'],['Highway','公路限时']];
   const threats = [
     [['Two small packs test your first firing lanes.','两小批怪检验开局射界。'],['Fast fliers follow the first pack.','快飞怪跟随第一批入场。'],['Heavy ghosts screen a rush of fliers.','重怪掩护快飞怪突袭。']],
-    [['The second wave mixes in a flier.','第 2 波夹杂飞怪。'],['Fliers probe the line; heavies and an elite follow.','飞怪探线，随后是重怪与精英。'],['W6 seals plots 3·4 and 5·6. W7: stop the 800 HP Boss.','第 6 波封住 3·4 与 5·6 塔位。第 7 波须拦住 800 HP 首领。']],
+    [['The second wave mixes in a flier.','第 2 波夹杂飞怪。'],['Fliers probe the line; heavies and an elite follow.','飞怪探线，随后是重怪与精英。'],['W6 seals plots 3·4 and 5·6. Stop the Boss in W7.','第 6 波封住 3·4 与 5·6 塔位，第 7 波须拦住首领。']],
     [['Resolve at least five waves and survive 120 battle seconds.','存活至有效战斗 120 秒，且至少处理完 5 波。'],['Fliers pull ahead of the heavy rear guard.','飞怪在前，重怪殿后。'],['Tighter, faster packs. Resolve Wave 5 before time runs out.','批次更密、移动更快；截止前须处理完第 5 波。']]
   ];
   const cards = [
@@ -118,8 +118,10 @@
     put('target-status',run.targetIds.size ? `${run.targetIds.size} ${t(run.targetIds.size === 1 ? 'targetOne' : 'targetCount')}` : '');
     byId('boss').hidden = run.bossHp == null || run.bossHp === 0;
     if (!byId('boss').hidden) {
-      byId('boss-hp').value = run.bossHp;
-      put('boss-text',`${t('boss')} · ${Math.ceil(run.bossHp)}/800`);
+      const bar=byId('boss-hp');
+      if(bar.max!==run.bossMaxHp)bar.max=run.bossMaxHp;
+      bar.value = run.bossHp;
+      put('boss-text',`${t('boss')} · ${Math.ceil(run.bossHp)}/${run.bossMaxHp}`);
     }
     const key = JSON.stringify([level,lang,run.phase,run.state,run.card,run.hp,run.free,run.coins,run.paid,run.queue,
       run.orders,run.energy,run.gift,run.enemies.some(run.combat.enemy),[...run.board].map(([c,p])=>[c,p.tier]),

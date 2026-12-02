@@ -80,6 +80,7 @@ var HauntedDefense = (function(){
       if(i===1)return {cell:cell,kind:supply.kind,hp:64+8*rank,reward:{type:'tool',value:supply.tool}};
       return {cell:cell,kind:'cabin',hp:110+20*rank,reward:{type:'plot'}};
     });
+    if(id===9)map.bossHp=334;
     return Object.assign(map,{path:path,pathIndex:pathIndex,build:build,buildSet:new Set(build),cells:cells,
       high:high,slow:slow,decor:decor,locks:locks,structures:structures});
   });
@@ -148,9 +149,10 @@ var HauntedDefense = (function(){
     return Array.from(connected);
   }
   var rankHealth=[0,5,12,22];
-  function enemy(kind,wave,rank=1){
+  function enemy(kind,wave,rank=1,map){
     var [hp,speed,coins,damage]=enemies[kind];
-    if(kind!=='boss'){
+    if(kind==='boss')hp=map?.bossHp??hp;
+    else{
       hp=Math.round(hp*(1+.12*(wave-1))*(1.20+.08*(rank-1)))+rankHealth[rank-1];
       speed*=1.10+.04*(rank-1);
       coins=Math.floor(coins*.8);

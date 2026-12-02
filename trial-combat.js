@@ -37,18 +37,21 @@ var TrialCombat = (function(TD){
     const stats = {tiers:rules.slice(1).map(() => ({casts:0,hits:0,damage:0})),
       possessions:0,blockedMs:0,followerMs:0,bites:0,counters:0};
     let hold, gapUntil = 0, lastBlockTick = -1, id = 0;
-    const spawned = e => e.hp > 0 && !e.escaped && e.progress >= 0;
+    const arrived = profile.arrived || (e => e.progress >= 0);
+    const spawned = e => e.hp > 0 && !e.escaped && arrived(e);
     const enemy = e => spawned(e) && !(hold?.start != null && hold.host === e);
     const targetable = e => e.type ? e.hp > 0 : enemy(e);
     const living = () => s.enemies.filter(enemy).sort(order);
     const source = shot => active(shot.cell) === shot.source;
-    const blockers = e => e.kind !== 'flying' && e.kind !== 'boss';
-    const ground = e => e.kind !== 'flying';
+    const kind = e => e.combatKind || e.kind;
+    const blockers = e => kind(e) !== 'flying' && e.kind !== 'boss';
+    const ground = e => kind(e) !== 'flying';
     const slows = (e,amount,duration) => e.slow.push({amount,until:s.time+duration});
-    function hit(e,n,tier,allowHost=false){
+    function hit(e,n,tier,allowHost=false,shot){
       if (!(allowHost ? spawned(e) : targetable(e))) return false;
       const taken = Math.min(e.hp,n);
-      e.hp -= taken;
+      if (profile.damage) profile.damage(e,taken,tier,shot);
+      else e.hp -= taken;
       if (tier && !e.type){
         stats.tiers[tier-1].damage += taken;
         stats.tiers[tier-1].hits++;
@@ -85,9 +88,9 @@ var TrialCombat = (function(TD){
         host.progress-e.progress > epsilon && host.progress-e.progress <= reach+epsilon);
     }
     function canHost(shot,e){
-      return enemy(e) && (e.kind === 'imp' || e.kind === 'heavy') &&
+      return enemy(e) && e.progress >= 0 && (kind(e) === 'imp' || kind(e) === 'heavy') &&
         end-e.progress > .65 && !e.possessed && inside(shot.origin,e,shot.reach) &&
-        behind(e,1.20).some(blockers);
+        behind(e,1.20).some(e => e.progress >= 0 && blockers(e));
     }
     function ownership(){
       prune();
@@ -121,7 +124,7 @@ var TrialCombat = (function(TD){
       }
       if (age > 0 && age%500 === 0){
         for (const e of behind(host,.65).slice(0,2)){
-          hit(host,({imp:5,heavy:9,elite:13,boss:18})[e.kind],0,true);
+          hit(host,({imp:5,heavy:9,elite:13,boss:18})[kind(e)],0,true);
           stats.counters++;
           if (!host.hp){release();break;}
         }
@@ -131,18 +134,19 @@ var TrialCombat = (function(TD){
       return host && {id:host.id,progress:host.progress};
     }
     function blockedProgress(e,next,block){
-      if (!block || !blockers(e) || e.id === block.id || e.progress < 0 ||
+      if (!block || !blockers(e) || e.id === block.id || (!profile.arrived && e.progress < 0) ||
         e.progress > block.progress+epsilon ||
         (Math.abs(e.progress-block.progress) <= epsilon && e.id < block.id)) return next;
       return Math.min(next,Math.max(e.progress,block.progress-.35));
     }
     function speed(e){
-      const field = map.slow.includes(map.path[Math.max(0,Math.floor(e.progress))]) ? .2 : 0;
+      const field = e.progress>=0 && map.slow.includes(map.path[Math.floor(e.progress)]) ? .2 : 0;
       const wind = e.wind?.until > s.time ? e.wind.amount : 0;
       // The terminal tick expires movement drag, but the damage still runs at that time.
       const poison = e.poison?.until > s.time ? (e.kind === 'boss' ? .06 : .12) : 0;
       const cap = e.kind === 'boss' ? .25 : e.kind === 'elite' ? .45 : .60;
-      return e.speed*(1-Math.min(cap,Math.max(field,wind,poison,...e.slow.filter(f => f.until > s.time).map(f => f.amount))));
+      return e.speed*(profile.pace?.() ?? 1)*
+        (1-Math.min(cap,Math.max(field,wind,poison,...e.slow.filter(f => f.until > s.time).map(f => f.amount))));
     }
     function advance(e,block){
       const desired = e.progress+speed(e)*step/1000;
@@ -160,7 +164,8 @@ var TrialCombat = (function(TD){
     }
     function impact(shot,winds){
       const {tier,target,origin,reach} = shot;
-      if (shot.kind === 'world') return hit(target,TD.towers[tier].damage);
+      if (shot.kind === 'world') return target.life === shot.life && hit(target,TD.towers[tier].damage,tier,false,shot);
+      if (shot.needsSource && !source(shot)) return;
       if (tier === 1){
         if (inside(origin,target,reach)) direct(shot,target,4.5,true);
       } else if (tier === 2 || tier === 8){
@@ -238,12 +243,13 @@ var TrialCombat = (function(TD){
       for (const shot of due) impact(shot,winds);
       for (const [e,f] of winds) if (e.hp) e.wind = {amount:f.amount,until:s.time+f.duration,
         immune:s.time+f.duration+2000};
-      for (let i=0;i<effects.length;){
-        const shot = effects[i];
-        if (shot.kind === 'ray' ? ray(shot,block) : shot.at <= s.time) effects.splice(i,1);
-        else i++;
+      for (const shot of effects.slice()){
+        if (shot.kind === 'ray' ? ray(shot,block) : shot.at <= s.time){
+          const index=effects.indexOf(shot);
+          if (index>=0) effects.splice(index,1);
+        }
       }
-      for (const e of s.enemies) if (e.hp && !e.escaped){
+      for (const e of s.enemies) if (e.hp && !e.escaped && (!profile.arrived || arrived(e))){
         e.slow = e.slow.filter(f => f.until > s.time);
         const next = advance(e,block);
         if (block && e.id !== block.id && next < e.progress+speed(e)*step/1000-epsilon){
@@ -261,7 +267,7 @@ var TrialCombat = (function(TD){
       const raiders = living();
       const selected = s.targetIds.size ? [...raiders,...s.worldTargets].filter(e => s.targetIds.has(e.id) && targetable(e)) : [];
       for (const [cell,p] of [...s.board].sort((a,b) => a[1].id-b[1].id)){
-        if (!active(cell)){p.aim = null;continue;}
+        if (active(cell)!==p){p.aim = null;continue;}
         const {tier} = p, rule = rules[tier];
         const origin = {r:TD.row(cell,map),c:TD.col(cell,map)}, reach = range(cell);
         const reachable = e => targetable(e) && inside(origin,e,reach);
@@ -275,10 +281,11 @@ var TrialCombat = (function(TD){
         const emit = () => {s.shots.push(shot);p.lastFire = s.time;};
         if (target.type){
           const old = TD.towers[tier];
-          p.ready = s.time+roundTime(old.rate*1000);
-          Object.assign(shot,{kind:'world',at:s.time+(old.type === 'beam' ? 0 : 150)});
+          const timing = profile.worldTiming?.(old) || {interval:old.rate*1000,travel:old.type === 'beam' ? 0 : 150};
+          p.ready = s.time+roundTime(timing.interval);
+          Object.assign(shot,{kind:'world',at:s.time+roundTime(timing.travel),life:target.life});
           emit();
-          if (shot.at === s.time) hit(target,old.damage);
+          if (shot.at === s.time) impact(shot);
           else effects.push(shot);
           continue;
         }
@@ -319,5 +326,5 @@ var TrialCombat = (function(TD){
     return {hit,slows,enemy,targetable,advanceStep,start,prune,clear,effects,visuals,stats,
       get possession(){return hold;},get gapUntil(){return gapUntil;}};
   }
-  return {create,rules,gateTiers};
+  return {create,rules,gateTiers,step};
 })(HauntedDefense);

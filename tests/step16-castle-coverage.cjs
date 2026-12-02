@@ -28,7 +28,13 @@ function relaxedCastleSource(source){
 let relaxed;
 function castleEngine(arm){
   assert.ok(['fixed','relaxed'].includes(arm),`Unknown Castle economy arm: ${arm}`);
-  return arm==='fixed'?trial:(relaxed??=loadTrial({},undefined,relaxedCastleSource));
+  return arm==='fixed'?trial:(relaxed??=historicalCastleEngine('relaxed'));
+}
+function historicalCastleEngine(arm='fixed'){
+  const ctx={};
+  const engine=loadTrial(ctx,undefined,arm==='relaxed'?relaxedCastleSource:undefined);
+  delete ctx.HauntedDefense.maps[engine.stages[1].map].bossHp;
+  return engine;
 }
 
 function random(seed){
@@ -193,7 +199,7 @@ const castleHighPlotPlan={...castlePlan,highPlot:true};
 const castleRelaxedCase=[['defense','business','defense'],{...plan(1,'t4'),uiMarks:castlePlan.uiMarks}];
 
 function armMatrix(policies,arm){
-  const engine=castleEngine(arm);
+  const engine=historicalCastleEngine(arm);
   return sequences.map(sequence=>policies.map(policy=>replay(sequence,policy,engine)).sort(compare)[0]).sort(compare);
 }
 
@@ -202,11 +208,13 @@ function searchPolicies(seeds,styles){
 }
 
 function verifyCastle(){
-  const rows=sequences.map(sequence=>replay(sequence,castlePlan));
+  const historical=historicalCastleEngine();
+  const replayBaseline=(sequence,policy)=>replay(sequence,policy,historical);
+  const rows=sequences.map(sequence=>replayBaseline(sequence,castlePlan));
   const wins=rows.filter(row=>row.state==='won').sort(compare);
   assert.equal(wins.length,6);
   assert.ok(wins.every(r=>r.sequence[2]==='defense'&&r.cleared===7&&r.boss===0&&r.hp===8));
-  const result=replay(castleSequence,castlePlan);
+  const result=replayBaseline(castleSequence,castlePlan);
   assert.ok(result.phases[2].board.every(([cell,tier])=>tier!==4||[19,24,37].includes(cell)));
   assert.equal(result.phases[2].board.filter(([,tier])=>tier===4).length,3);
   assert.equal(result.time,204750);
@@ -217,23 +225,23 @@ function verifyCastle(){
     ['late', {aimAt:.50}],
     ['move T4 37 to 31', {finalMove:[37,31]}]
   ].map(([label,variant])=>{
-    const r=replay(castleSequence,{...castlePlan,...variant});
+    const r=replayBaseline(castleSequence,{...castlePlan,...variant});
     assert.deepEqual(budget(r),budget(result));
     if(label==='early') assert.equal(r.state,'won');
     else assert.equal(r.state,'lost');
     return {change:label,state:r.state,boss:r.boss,hp:r.hp,damage:r.damage};
   });
-  const highPlot=sequences.map(sequence=>replay(sequence,castleHighPlotPlan));
+  const highPlot=sequences.map(sequence=>replayBaseline(sequence,castleHighPlotPlan));
   const highWins=highPlot.filter(row=>row.state==='won').sort(compare);
   assert.equal(highWins.length,21);
   assert.equal(highWins[0].time,201300);
   for(const [aimAt,expected] of [[.75,'won'],[1,'won'],[1.25,'lost']]){
-    const r=replay(castleSequence,{...castleHighPlotPlan,aimAt});
+    const r=replayBaseline(castleSequence,{...castleHighPlotPlan,aimAt});
     assert.deepEqual(budget(r),budget(result));
     assert.equal(r.state,expected);
     checks.push({change:`high plot, aim ${aimAt}`,state:r.state,boss:r.boss,hp:r.hp,damage:r.damage});
   }
-  console.log(`Baseline placement ${wins.length}/27; high-plot T1 ${highWins.length}/27`);
+  console.log(`Historical 800 HP: baseline placement ${wins.length}/27; high-plot T1 ${highWins.length}/27`);
   console.table(wins.map(({sequence,hp,time,damage})=>({sequence:sequence.join('/'),hp,seconds:time/1000,damage})));
   console.table(checks);
 }
@@ -268,4 +276,4 @@ else if(require.main===module){
   }
 }
 module.exports={plan,replay,sequences,compare,castlePlan,castleHighPlotPlan,castleSequence,
-  castleRelaxedCase,castleEngine,relaxedCastleSource};
+  castleRelaxedCase,castleEngine,historicalCastleEngine,relaxedCastleSource};

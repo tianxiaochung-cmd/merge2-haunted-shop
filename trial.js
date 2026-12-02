@@ -101,13 +101,13 @@ var HauntedTrial = (function(TD){
         e.c = e.from.c+(e.to.c-e.from.c)*fraction;
       }
       while (pending.length && waveStart+pending[0].at <= s.time){
-        const {kind} = pending.shift(), e = TD.enemy(kind, s.wave, 1);
+        const {kind} = pending.shift(), e = TD.enemy(kind, s.wave, 1, map);
         if (kind !== 'boss') {
           // Trial packs use fixed authored durability and cadence, not endless escalation.
           const hp = {imp:23,heavy:62,flying:29,elite:111}[kind];
           e.hp = e.maxHp = Math.round(hp*(1+.065*(s.wave-1)));
         } else {
-          s.bossHp = e.hp;
+          s.bossHp = s.bossMaxHp = e.hp;
           e.speed = .47;
         }
         e.progress = -map.leadIn;

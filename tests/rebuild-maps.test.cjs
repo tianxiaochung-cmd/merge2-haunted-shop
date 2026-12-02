@@ -137,6 +137,17 @@ test('opening waves raise pressure without inflating the Boss or rewards',()=>{
   assert.equal(TD.enemy('heavy',5,4).hp,175);
 });
 
+test('only the Castle map override changes Boss health, not other stats or enemies',()=>{
+  const [castle,graveyard,highway]=[9,1,6].map(id=>TD.maps[id]);
+  const boss=TD.enemy('boss',5,4);
+  const tuned=TD.enemy('boss',5,4,castle);
+  assert.deepEqual([tuned.hp,tuned.maxHp],[334,334]);
+  assert.deepEqual({...tuned,hp:800,maxHp:800,slow:[...tuned.slow]},
+    {...boss,slow:[...boss.slow]});
+  for(const map of [graveyard,highway])assert.deepEqual(TD.enemy('boss',5,4,map),boss);
+  assert.deepEqual(TD.enemy('elite',6,4,castle),TD.enemy('elite',6,4));
+});
+
 test('leaking a wave cannot farm a completion bonus or timed objective progress',()=>{
   assert.deepEqual(Array.from([0,2,3,5],kills=>{
     const {reward,qualified}=TD.waveSettlement(kills,5,kills*4,false);

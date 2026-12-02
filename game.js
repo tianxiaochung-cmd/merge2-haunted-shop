@@ -133,13 +133,14 @@ var endlessWaveCleared=false;
 var raidBannerUntil=0,raidShakeMotion,raidSignals=new Set();
 var OFFER_COOLDOWN_MS=20000,offerRemaining=0;
 var preparedOffering=0,offeringDraft=null;
-var blockedPlots=new Set(),releasedPlots=new Set(),shots=[],tdMarks={};
+var blockedPlots=new Set(),releasedPlots=new Set(),tdMarks={};
+var classicCombat,classicEffects,battleEntityId=0;
 var mode=null, run=null, endlessSave=null, challengeProgress=readChallengeProgress({});
 var endlessPending=0;
 var shopState=HauntedShop.read({});
 var armedTool=null;
 var battleSpeed=1,combatNow=0,combatRemainder=0,combatMotions=new Set();
-var COMBAT_STEP=1000/60;
+var COMBAT_STEP=TrialCombat.step;
 
 function newBoard(){
   return Array.from({length:battleMap.height},function(){return Array(battleMap.width).fill(null);});
@@ -616,7 +617,7 @@ function placeItemMesh(r,c,tier,animate,funding){
   var pos=cellPos(r,c);
   mesh.position.copy(pos);
   mesh.userData.r=r;mesh.userData.c=c;
-  itemGroup.add(mesh);board[r][c]={tier:tier,mesh:mesh,...TD.funding(funding)};
+  itemGroup.add(mesh);board[r][c]={tier:tier,mesh:mesh,id:++battleEntityId,ready:0,...TD.funding(funding)};
   if(animate&&!reducedMotion.matches){
     mesh.position.y=mesh.userData.drop=.84;
     addTween({duration:0.37,ease:'bounce',update:function(t){mesh.userData.drop=.84*(1-t);}});
@@ -626,6 +627,7 @@ function placeItemMesh(r,c,tier,animate,funding){
 function removeFromScene(mesh){
   if(hoveredItem===mesh)setHover(null);
   itemGroup.remove(mesh);
+  classicCombat?.combat.prune();
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -731,9 +733,11 @@ function showSelRing(r,c){
   selRing.position.set(pos.x,pos.y+0.025,pos.z);
   scene.add(selRing);
   if(cell.tier){
-    var range=TD.attackRange(cell.tier,battleMap,plotIndex(r,c));
+    var range=classicAttackRange(plotIndex(r,c));
+    var shape=TrialCombat.rules[cell.tier];
     rangeRing=new THREE.Mesh(new THREE.RingGeometry(range-.024,range,80),
       new THREE.MeshBasicMaterial({color:0xaee1c6,transparent:true,opacity:.57,depthWrite:false}));
+    rangeRing.visible=!shape.angle;
     rangeRing.rotation.x=-Math.PI/2;rangeRing.position.set(pos.x,.019,pos.z);
     scene.add(rangeRing);
   }
@@ -1106,7 +1110,7 @@ function chooseTarget(site){
   drawBattle();
 }
 function targetAvailable(site){
-  return site.hp>0&&(!site.enemy||site.el&&site.spawnsAt<=battleTime);
+  return site.hp>0&&(!site.enemy||activeEnemy(site));
 }
 function loadStructures(cooldowns){
   structures.forEach(function(site){
@@ -1122,12 +1126,12 @@ function loadStructures(cooldowns){
   residents=TD.residentPlan(battleMap).map(function(spec,i){
     var start=outskirts[Math.floor(outskirts.length*(i?.65:.15))],delay=cooldowns?.[spec.kind];
     delay=Number.isFinite(delay)?Math.min(45,Math.max(0,delay)):0;
-    return {...spec,resident:true,reward:{type:'coins',value:spec.coins},maxHp:spec.hp,hp:delay?0:spec.hp,
+    return {...spec,id:++battleEntityId,type:'resident',resident:true,reward:{type:'coins',value:spec.coins},maxHp:spec.hp,hp:delay?0:spec.hp,
       start:start,at:start,x:start.x,z:start.z,respawnAt:battleTime+delay,fleeUntil:0,paceOffset:i*.11,life:0};
   });
   structures=battleMap.structures.map(function(spec){
     var pos=plotPos(spec.cell),saved=structureProgress[battleMap.id]?.[spec.cell];
-    return {...spec,structure:true,x:pos.x,z:pos.z,maxHp:spec.hp,hp:Number.isFinite(saved)?Math.max(0,Math.min(spec.hp,saved)):spec.hp};
+    return {...spec,id:++battleEntityId,type:'structure',structure:true,x:pos.x,z:pos.z,maxHp:spec.hp,hp:Number.isFinite(saved)?Math.max(0,Math.min(spec.hp,saved)):spec.hp};
   });
 }
 function mountStructures(){
@@ -1295,11 +1299,11 @@ function animateCombatEffect(el,frames,options){
 }
 
 function resetRaid(firstAt){
+  clearClassicCombat();
   raidImps.forEach(function(imp){imp.actor?.removeFromParent();imp.button?.remove();});
   focusTarget=null;
   raid=null;raidImps=[];raidWarning=false;raidNextAt=firstAt;raidBannerUntil=0;
   battleTime=0;battleWave=0;earlyWave=false;raidActors.replaceChildren();
-  shots.forEach(function(shot){shot.el.remove();});shots=[];
   blockedPlots.clear();releasedPlots.clear();
   raidBursts.replaceChildren();
   raidBanner.hidden=raidHud.hidden=bossHud.hidden=true;
@@ -1391,10 +1395,14 @@ function spawnRaidBatch(pace){
   var kinds=raid.batches[raid.batch++],boss=kinds.includes('boss');
   raid.nextBatch=battleTime+4;
   kinds.forEach(function(kind,i){
-    var imp=TD.enemy(kind,raid.number,raid.rank),el=document.createElement('div');
+    var imp=TD.enemy(kind,raid.number,raid.rank,mode==='levels'?battleMap:undefined),el=document.createElement('div');
     el.className='imp imp-'+kind;el.dataset.kind=kind;el.setAttribute('aria-hidden','true');
-    el.innerHTML='<progress class="imp-hp"></progress><span class="imp-status"></span>';
-    imp.enemy=true;imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
+    el.innerHTML='<progress class="imp-hp"></progress><span class="imp-status"></span><span class="imp-possession" hidden><img alt=""><span></span></span>';
+    imp.id=++battleEntityId;imp.enemy=true;imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
+    // Classic's additional raiders use the same combat classes as the trial roster.
+    imp.combatKind=({raven:'flying',zombie:'heavy'})[kind]||(['heavy','flying','elite','boss'].includes(kind)?kind:'imp');
+    imp.possessionBadge=el.querySelector('.imp-possession');
+    imp.possessionBadge.firstElementChild.src=pieceIcon(3);
     imp.arrivesAt=battleTime+i*.62/pace.cadence;
     imp.spawnsAt=imp.arrivesAt+RAID_ENTRY_SECONDS;
     imp.progress=-battleMap.leadIn;pathPosition(imp);
@@ -1410,38 +1418,29 @@ function spawnRaidBatch(pace){
   }else{playSound('warning');shakeRaid(false);}
 }
 function pathPosition(imp){
-  var pos=TD.routePoint(battleMap,imp.progress);
-  imp.x=(pos.c-(battleMap.width-1)/2)*CELL;
-  imp.z=(pos.r-(battleMap.height-1)/2)*CELL;
+  Object.assign(imp,TD.routePoint(battleMap,imp.progress));
+  worldPosition(imp);
 }
-function moveEnemies(dt,speed){
-  var end=battleMap.path.length-1;
-  for(var imp of raidImps.slice()){
-    if(!imp.el||battleTime<imp.arrivesAt)continue;
+function worldPosition(imp){
+  imp.x=(imp.c-(battleMap.width-1)/2)*CELL;
+  imp.z=(imp.r-(battleMap.height-1)/2)*CELL;
+}
+function showArrivals(){
+  for(var imp of raidImps){
+    if(battleTime<imp.arrivesAt)continue;
     if(battleTime<imp.spawnsAt){
       imp.el.hidden=reducedMotion.matches;
       continue;
     }
     imp.el.hidden=false;
     if(imp.el.dataset.arrival)delete imp.el.dataset.arrival;
-    imp.slow=imp.slow.filter(function(effect){return effect.until>battleTime;});
-    var slow=Math.max(0,...imp.slow.map(function(effect){return effect.amount;}));
-    var terrain=battleMap.slow.includes(battleMap.path[Math.floor(imp.progress)])?.8:1;
-    imp.progress=Math.min(end,imp.progress+dt*imp.speed*speed*(1-slow)*terrain);
-    pathPosition(imp);
-    if(imp.poisonUntil>battleTime)damageEnemy(imp,dt*5);
-    if(!imp.el)continue;
-    var status=(slow?'slow':'')+(imp.poisonUntil>battleTime?' poison':'');
-    if(imp.el.dataset.status!==status)imp.el.dataset.status=status;
-    if(imp.progress>=end)reachShop(imp);
-    if(!raid)return;
   }
 }
 function combatUnpaused(){
   var dialog=activeDialog();
   return !dialog||dialog===shopOverlay||(run?.seconds&&dialog===offeringDialog);
 }
-function tickRaid(dt,now=combatNow,draw=true){
+function tickRaid(dt,now=combatNow,draw=true,deadline=false){
   if(defeatedShopkeeper||run?.done||mapTransition)return;
   var pace=finalRush((run?.deadline??Infinity)-now);
   if(!draw||combatUnpaused()){
@@ -1451,16 +1450,26 @@ function tickRaid(dt,now=combatNow,draw=true){
     if(raid)raid.nextBatch-=rushTime;
     else raidNextAt-=rushTime;
     if(raidBannerUntil&&battleTime>=raidBannerUntil){raidBanner.hidden=true;raidBannerUntil=0;}
-    if(!raid&&battleTime>=raidNextAt-5&&!raidWarning)startWarning();
-    if(!raid&&battleTime>=raidNextAt)startRaidWave();
+    if(!deadline&&!raid&&battleTime>=raidNextAt-5&&!raidWarning)startWarning();
+    if(!deadline&&!raid&&battleTime>=raidNextAt)startRaidWave();
     if(raid){
       if(raid.batch<raid.batches.length&&battleTime>=raid.nextBatch)spawnRaidBatch(pace);
-      moveEnemies(dt,pace.speed);
+      showArrivals();
+    }
+    var combatState=syncClassicCombat();
+    combatState.pace=pace.speed;
+    combatState.combat.advanceStep(function(imp){
+      imp.escaped=true;
+      if(raid&&!defeatedShopkeeper&&!run?.done){worldPosition(imp);reachShop(imp);}
+    });
+    if(classicCombat===combatState){
+      raidImps.forEach(worldPosition);
+      if(focusTarget?.enemy&&!activeEnemy(focusTarget))focusTarget=null;
       if(raid&&!mergeInProgress&&raid.pendingShift?.length)raid.pendingShift.splice(0).forEach(shiftBattlefield);
     }
     if(!defeatedShopkeeper&&!run?.done){
-      fireTowers();tickShots();
       if(raid&&!mergeInProgress&&!raidImps.length&&raid.batch===raid.batches.length)endWave();
+      if(!deadline&&!mapTransition&&!run?.done)fireTowers();
     }
   }
   if(draw){
@@ -1487,82 +1496,72 @@ function raidBurst(at,boss){
   var remove=function(){burst.remove();};
   last.finished.then(remove,remove);
 }
-function activeEnemies(){return raidImps.filter(function(imp){return imp.el&&imp.spawnsAt<=battleTime;});}
-function fireTowers(){
-  var enemies=activeEnemies();
-  for(var cell of buildPlots()){
-    var tower=board[rowOf(cell)][colOf(cell)];
-    if(!tower?.tier)continue;
-    var spec=TD.towers[tower.tier],range=TD.attackRange(tower.tier,battleMap,cell);
-    var x=tower.mesh.position.x,z=tower.mesh.position.z,target=TD.towerTarget(enemies,focusTarget,x,z,range);
-    tower.mesh.userData.yaw=target?Math.atan2(target.x-x,target.z-z):0;
-    if(!target||tower.nextShot>battleTime)continue;
-    tower.nextShot=battleTime+1/spec.rate;
-    if(!reducedMotion.matches)ShopVisuals.strike(tower.mesh.userData.visual,idleT);
-    var shot={spec:spec,tier:tower.tier,range:range,target:target,manual:!target.enemy,life:target.life,
-      x:x,z:z,toX:target.x,toZ:target.z,start:battleTime};
-    if(spec.type==='beam'||spec.type==='gold'){
-      showShotEffect(shot);
-      hitShot(shot);
-    }else{
-      shot.duration=spec.type==='homing'?.36:.24;
-      shot.el=document.createElement('i');shot.el.className='td-shot td-'+spec.type;
-      shot.el.style.color='#'+spec.color.toString(16);raidActors.appendChild(shot.el);shots.push(shot);
-    }
-  }
+function activeEnemy(imp){
+  return classicCombat ? classicCombat.combat.enemy(imp) : !!imp.el&&imp.spawnsAt<=battleTime;
 }
-function showShotEffect(shot){
-  if(reducedMotion.matches)return;
-  var length=Math.hypot(shot.toX-shot.x,shot.toZ-shot.z)||1;
-  var reach=!shot.manual&&shot.spec.type==='beam'?shot.range:length;
-  var directionX=(shot.toX-shot.x)/length,directionZ=(shot.toZ-shot.z)/length;
-  for(var i=1;i<=6;i++){
-    var step=reach*i/6;
-    spawnParticles(shot.x+directionX*step,.36,shot.z+directionZ*step,shot.spec.color,3,'spark_04');
-  }
+function activeEnemies(){return raidImps.filter(activeEnemy);}
+function classicTower(cell){
+  if(cell==null)return null;
+  var tower=board[rowOf(cell)]?.[colOf(cell)];
+  return tower?.tier&&tower.mesh.parent===itemGroup&&buildable(cell)?tower:null;
 }
-function hitShot(shot){
-  var {spec,target,x,z,toX,toZ}=shot,landed=false;
-  if(shot.manual){
-    var hit=target.resident?shot.life===target.life&&damageResident(target,spec.damage,x,z):damageStructure(target,spec.damage);
-    if(hit){
-      if(!muted)TowerAudio.hit(raidAudio,shot.tier,battleSpeed);
-      if(!reducedMotion.matches)spawnParticles(toX,.3,toZ,spec.color,5,'pixelHit');
-    }
-    return;
-  }
-  var enemies=activeEnemies();
-  function impact(imp){landed=true;damageEnemy(imp,spec.damage);}
-  if(spec.type==='beam'){
-    var length=Math.hypot(toX-x,toZ-z)||1,dx=(toX-x)/length,dz=(toZ-z)/length;
-    enemies.forEach(function(imp){
-      var along=(imp.x-x)*dx+(imp.z-z)*dz,side=Math.abs((imp.x-x)*dz-(imp.z-z)*dx);
-      if(imp===target||(along>=0&&along<=shot.range&&side<=.34))impact(imp);
+function classicAttackRange(cell){
+  var tower=classicTower(cell);
+  return tower?TrialCombat.rules[tower.tier].reach+(battleMap.high.includes(cell)?.5:0):0;
+}
+function clearClassicCombat(){
+  if(classicCombat)for(var tower of classicCombat.board.values())tower.mesh.userData.yaw=0;
+  classicCombat?.combat.clear();
+  classicEffects?.clear();
+  classicCombat=classicEffects=null;
+}
+function syncClassicCombat(){
+  if(classicCombat?.map!==battleMap){
+    clearClassicCombat();
+    var state=classicCombat={map:battleMap,board:new Map(),targetIds:new Set(),shots:[],kills:0,pace:1,coverageRing:true,
+      available:cell=>!!classicTower(cell),range:classicAttackRange};
+    state.combat=TrialCombat.create(state,classicTower,{
+      arrived:imp=>!!imp.el&&imp.spawnsAt<=battleTime+1e-7,
+      pace:()=>state.pace,
+      worldTiming:spec=>({interval:1000/spec.rate,travel:spec.type==='beam'||spec.type==='gold'?0:spec.type==='homing'?360:240}),
+      damage:applyTowerDamage
     });
-  }else if(spec.type==='gold'){
-    enemies.forEach(impact);
-    if(!reducedMotion.matches)spawnParticles(toX,.4,toZ,spec.color,14,'star_04');
-  }else if(spec.radius){
-    enemies.forEach(function(imp){if(Math.hypot(imp.x-toX,imp.z-toZ)<=spec.radius)impact(imp);});
-  }else if(enemies.includes(target)){
-    if(spec.type==='frost')addSlow(target,.4,2);
-    if(spec.type==='poison')target.poisonUntil=battleTime+3;
-    impact(target);
+    classicEffects=TrialEffects.create(scene,({r,c})=>cellPos(r,c),camera);
   }
-  if(landed&&!muted)TowerAudio.hit(raidAudio,shot.tier,battleSpeed);
-  if(!reducedMotion.matches&&spec.type!=='beam'&&spec.type!=='gold')
-    spawnParticles(toX,.3,toZ,spec.color,spec.radius?8:4,'pixelHit');
+  classicCombat.time=Math.round(battleTime*1000);
+  classicCombat.enemies=raidImps.slice();
+  classicCombat.worldTargets=[...residents,...structures];
+  for(var site of classicCombat.worldTargets){
+    site.r=site.z/CELL+(battleMap.height-1)/2;site.c=site.x/CELL+(battleMap.width-1)/2;
+  }
+  classicCombat.board.clear();
+  for(var cell of buildPlots()){
+    var tower=classicTower(cell);
+    if(tower)classicCombat.board.set(cell,tower);
+  }
+  classicCombat.targetIds.clear();
+  if(focusTarget)classicCombat.targetIds.add(focusTarget.id);
+  return classicCombat;
 }
-function addSlow(imp,amount,duration){
-  imp.slow=imp.slow.filter(function(effect){return effect.amount!==amount;});
-  imp.slow.push({amount:amount,until:battleTime+duration});
+function fireTowers(){
+  var state=syncClassicCombat();
+  state.shots.length=0;
+  state.combat.start(classicAttackRange,()=>({}));
+  for(var [cell,tower] of state.board){
+    var target=tower.aim;
+    tower.mesh.userData.yaw=target?Math.atan2(target.c-colOf(cell),target.r-rowOf(cell)):0;
+  }
+  if(!reducedMotion.matches)for(var shot of state.shots)ShopVisuals.strike(shot.source.mesh.userData.visual,idleT);
 }
-function tickShots(){
-  shots=shots.filter(function(shot){
-    if(shot.target.resident||shot.target.el&&!shot.spec.radius){shot.toX=shot.target.x;shot.toZ=shot.target.z;}
-    if(battleTime<shot.start+shot.duration)return true;
-    hitShot(shot);shot.el.remove();return false;
-  });
+function applyTowerDamage(target,damage,tier,shot){
+  if(target.enemy)damageEnemy(target,damage);
+  else if(target.resident){
+    var origin=cellPos(shot.origin.r,shot.origin.c);
+    damageResident(target,damage,origin.x,origin.z);
+  }else damageStructure(target,damage);
+  if(tier&&!muted)TowerAudio.hit(raidAudio,tier,battleSpeed);
+  if(tier&&(!target.enemy||tier===1||tier===3)&&!reducedMotion.matches)
+    spawnParticles(target.x,.3,target.z,TD.towers[tier].color,4,'pixelHit');
 }
 function damageEnemy(imp,damage){
   if(!imp.el)return;
@@ -1616,7 +1615,7 @@ function endWave(){
   raid=null;
   if(mode==='endless')endlessWaveCleared=true;
   restoreBattlefield();
-  shots=shots.filter(function(shot){if(shot.manual)return true;shot.el.remove();return false;});
+  classicCombat?.combat.clear();
   raidWrapper.classList.remove('raid-active');raidFlash.className='';bossHud.hidden=true;
   raidNextAt=battleTime+(mode==='endless'?60:mode==='levels'&&run.seconds?3:5);
   raidMessage(result.bossWon?'bossDown':qualified?'raidVictory':'raidSurvived','victory',battleTime+2.8);
@@ -1640,6 +1639,8 @@ function refundRelocation(refund){
 }
 function drawBattle(){
   camera.updateMatrixWorld();
+  var combat=classicCombat?.map===battleMap?classicCombat:syncClassicCombat();
+  var possession=combat.combat.possession,now=Math.round(battleTime*1000);
   var width=renderer.domElement.clientWidth,height=renderer.domElement.clientHeight;
   var point=new THREE.Vector3();
   function at(el,x,y,z,feet){
@@ -1662,20 +1663,32 @@ function drawBattle(){
     }else{
       furthest=Math.max(furthest,imp.progress);
     }
-    drawActor(imp,x,z);
+    var held=possession?.host===imp&&possession.start!=null;
+    drawActor(imp,x,z,held);
+    var status=(imp.wind?.until>now||imp.slow.some(f=>f.until>now)?'slow':'')+(imp.poison?' poison':'');
+    if(imp.el.dataset.status!==status)imp.el.dataset.status=status;
+    var badge=imp.possessionBadge;
+    badge.hidden=possession?.host!==imp;
+    if(!badge.hidden){
+      var remaining=held?Math.max(0,possession.until-now):0;
+      badge.title=text(held?'possessedHost':'possessionWindup');
+      badge.style.setProperty('--hold',held?remaining/(possession.until-possession.start):1);
+      var value=held?(remaining/1000).toFixed(1):'…';
+      if(badge.lastElementChild.textContent!==value)badge.lastElementChild.textContent=value;
+    }
     at(imp.el,x,imp.rig.size.top+.05,z,false);
   });
   drawSelection(point,width,height);
-  shots.forEach(function(shot){
-    var t=Math.min(1,(battleTime-shot.start)/shot.duration);
-    at(shot.el,lerp(shot.x,shot.toX,t),.29+Math.sin(t*Math.PI)*.35,lerp(shot.z,shot.toZ,t),false);
-  });
+  var selectedCell=selected?plotIndex(selected.r,selected.c):null;
+  combat.time=now;
+  combat.state=combatUnpaused()&&!mapTransition&&!document.hidden?'battle':'paused';
+  classicEffects.draw(combat,selectedCell,!reducedMotion.matches,Math.min(1,combatRemainder/COMBAT_STEP),performance.now());
   var fear=TD.fear(hero.hp,furthest,battleMap.path.length-1);
   if(heroButton.dataset.fear!==fear){
     heroButton.dataset.fear=fear;heroButton.querySelector('.hero-body').src=keeperFrames[fear];
   }
   heroButton.classList.toggle('hero-ready',hero.energy===100);
-  var giftWait=offeringWait(),canCast=hero.energy===100&&raidImps.some(function(imp){return imp.spawnsAt<=battleTime;});
+  var giftWait=offeringWait(),canCast=hero.energy===100&&activeEnemies().length>0;
   heroButton.classList.toggle('hero-offer',!!preparedOffering&&!giftWait);
   var label=(canCast?text('heroCast'):preparedOffering&&giftWait?text('offerWait',giftWait):
     text(preparedOffering?'offeringDeliver':'heroOffer'))+' · '+text(fear);
@@ -1684,13 +1697,14 @@ function drawBattle(){
   document.getElementById('hero-energy').value=hero.energy;
   updateText('hero-health-text',hero.hp+' / 10');
 }
-function drawActor(site,x,z){
+function drawActor(site,x,z,held){
   var {actor,rig}=site,dx=x-(site.lastX??x),dz=z-(site.lastZ??z),stride=Math.hypot(dx,dz);
-  if(site.lastX===undefined&&site.enemy){
-    var next=TD.routePoint(battleMap,site.progress+.04);
-    rig.model.rotation.y=Math.atan2((next.c-(battleMap.width-1)/2)*CELL-site.x,(next.r-(battleMap.height-1)/2)*CELL-site.z);
+  if(site.enemy&&(held||site.lastX===undefined||site.wasHeld)){
+    var next=TD.routePoint(battleMap,site.progress+(held?-.04:.04));
+    rig.model.rotation.y=Math.atan2(next.c-site.c,next.r-site.r);
   }
-  if(stride>.0001){
+  site.wasHeld=held;
+  if(!held&&stride>.0001){
     site.stride=(site.stride||0)+stride;site.movedAt=battleTime;
     rig.model.rotation.y=Math.atan2(dx,dz);
   }
@@ -1727,7 +1741,10 @@ function drawSelection(point,width,height){
     if(site.button.hidden)continue;
     var label=site.enemy?raidEnemyName(site.kind):text(site.kind);
     if(site.button.textContent!==label)site.button.textContent=label;
-    var full=label+' · '+describe(site);
+    var status=site.possessed?'hostImmune':
+      site.enemy&&classicCombat?.combat.possession?.start!=null&&['flying','boss'].includes(site.combatKind)?'hostBypass':'';
+    site.button.dataset.combatStatus=status;
+    var full=label+' · '+describe(site)+(status?' · '+text(status):'');
     if(site.button.getAttribute('aria-label')!==full)site.button.setAttribute('aria-label',full);
     site.button.setAttribute('aria-pressed',String(target===site));
     site.button.style.transform=`translate3d(${(point.x+1)*width*.5}px,${(1-point.y)*height*.5}px,0) translate(-50%,-50%)`;
@@ -1743,7 +1760,8 @@ function drawSelection(point,width,height){
   if(selectionInfo.hidden)return;
   if(tower){
     updateText('selection-name',itemName(tower.tier));
-    updateText('selection-detail',tower.tier?text('selectionRange',TD.attackRange(tower.tier,battleMap,plotIndex(selected.r,selected.c))):'');
+    updateText('selection-detail',tower.tier?text('selectionRange',classicAttackRange(plotIndex(selected.r,selected.c)))+
+      ' · '+text(tower.tier===3?'possessionTiming':'attackCooldown',TrialCombat.rules[tower.tier].cool/1000):'');
   }else{
     updateText('selection-name',target.enemy?raidEnemyName(target.kind):text(target.kind));
     updateText('selection-detail',describe(target));
@@ -1764,6 +1782,7 @@ function fixTowerPlots(animate){
     if(animate&&!reducedMotion.matches&&tower.tier)
       flyTo(screenPoint(from),screenPoint(tower.mesh.position),0,tower.tier);
   }
+  classicCombat?.combat.prune();
   refundRelocation(refund);
 }
 function shiftBattlefield(count){
@@ -1781,7 +1800,7 @@ function restoreBattlefield(){
 function swapEndlessMap(){
   var remaining=lockedCells.size,previous=battleMap,pieces=boardPieces();
   clearSelection();cancelCanvasPointer();itemGroup.clear();
-  shots.forEach(function(shot){shot.el.remove();});shots=[];
+  clearClassicCombat();
   battleMap=TD.chooseMap(1,battleMap.id,Math.random);
   loadStructures();mountStructures();
   board=newBoard();
@@ -1921,9 +1940,11 @@ document.getElementById('offering-confirm').addEventListener('click',confirmOffe
 function pumpkinShock(){
   if(!canPlay()||hero.energy!==100||!activeEnemies().length)return;
   hero.energy=0;
+  var state=syncClassicCombat();
   activeEnemies().forEach(function(imp){
     if(!reducedMotion.matches)spawnParticles(imp.x,.36,imp.z,0xffcc60,7,'star_04');
-    imp.progress=Math.max(-battleMap.leadIn,imp.progress-1);pathPosition(imp);addSlow(imp,.5,3);damageEnemy(imp,60);
+    imp.progress=Math.max(-battleMap.leadIn,imp.progress-1);pathPosition(imp);
+    state.combat.slows(imp,.5,3000);state.combat.hit(imp,60);
   });
   if(!reducedMotion.matches)raidBurst(centerOf(heroButton),true);
   showToast('shockCast');playSound('merge');shakeRaid(true);persistRaid();drawBattle();
@@ -2207,6 +2228,7 @@ function doMerge(r1,c1,r2,c2){
   clearSelRing();selected=null;
   var m1=a.mesh,m2=b.mesh,p1=m1.position.clone(),p2=m2.position.clone();
   board[r1][c1]=null;board[r2][c2]=null;
+  classicCombat?.combat.prune();
   addTween({duration:0.26,ease:'linear',
     update:function(t){
       if(reducedMotion.matches)return;
@@ -2217,6 +2239,7 @@ function doMerge(r1,c1,r2,c2){
     onDone:function(){
       removeFromScene(m1);removeFromScene(m2);
       var nm=placeItemMesh(r2,c2,newTier,false,funding);
+      board[r2][c2].ready=Math.max(a.ready,b.ready);
       bounceScale(nm,1.55,0.48);
       spawnParticles(p2.x,p2.y+.26,p2.z,0xffaf48,22);
       if(!reducedMotion.matches)ClassicArt.effect('collect',raidBursts,
@@ -2237,6 +2260,7 @@ function doMerge(r1,c1,r2,c2){
 // ═══════════════════════════════════════════════════════════
 function tickIdle(dt,elapsed=dt){
   idleT+=elapsed;
+  var thrown=new Set((classicCombat?.combat.effects||[]).filter(shot=>shot.kind==='head').map(shot=>shot.source));
   itemGroup.children.forEach(function(mesh){
     var d=mesh.userData,cell=board[d.r][d.c];
     if(!cell||cell.mesh!==mesh)return;
@@ -2249,6 +2273,7 @@ function tickIdle(dt,elapsed=dt){
       var delta=d.yaw-d.heading.rotation.y;
       d.heading.rotation.y=motion?d.heading.rotation.y+Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*14):d.yaw;
       ShopVisuals.pose(d.visual,d.tier,idleT+(d.r*7+d.c)*.19,idleT,motion);
+      if(d.tier===7)d.visual.userData.parts.skull.visible=!motion||!thrown.has(cell);
     }
   });
   if(!reducedMotion.matches){
@@ -2265,14 +2290,16 @@ function stepCombat(wallMs){
   combatRemainder+=wallMs*battleSpeed;
   for(var steps=0;steps<24&&combatRemainder+1e-7>=COMBAT_STEP;steps++){
     combatRemainder-=COMBAT_STEP;
+    var before=combatNow;
     combatNow+=COMBAT_STEP;
     offerRemaining=Math.max(0,offerRemaining-COMBAT_STEP);
     var dt=COMBAT_STEP/1000,active=animQueue;animQueue=[];
     active.forEach(function(tw){if(!tw.update(dt))animQueue.push(tw);});
     idleT+=dt;
     tickGuests(dt);
-    if(run&&combatNow+1e-7>=run.deadline)tickChallenge(run.deadline);
-    else tickRaid(dt,combatNow,false);
+    var deadline=run&&combatNow+1e-7>=run.deadline;
+    if(!deadline||before+1e-7<run.deadline)tickRaid(dt,combatNow,false,deadline);
+    if(deadline&&!run.done)tickChallenge(run.deadline);
     if(defeatedShopkeeper||run?.done||mapTransition)break;
   }
 }
@@ -2294,7 +2321,7 @@ function animate(now){
   var beforeIdle=idleT;
   if(!revealing)stepCombat(elapsed);
   if(mode==='endless')tickShelfEarnings(now);
-  if(!defeatedShopkeeper&&!run?.done){
+    if(!defeatedShopkeeper&&!run?.done){
     drawGuests();
     if(run)tickChallenge(combatNow);
     if(!run?.done)updateRaidHud(finalRush((run?.deadline??Infinity)-combatNow));
@@ -3174,6 +3201,9 @@ Object.assign(GAME_COPY.en,{
   relocationRefund:n=>`No room to relocate. Refunded ${n} coins.`,
   relocationPoints:n=>`No room to relocate. +${n} points.`,
   selectionLabel:'Selection',clearSelection:'Clear selection',selectionRange:n=>`Range: ${n.toFixed(2).replace(/\.?0+$/,'')} tiles`,
+  attackCooldown:n=>`${n}s cooldown`,possessionTiming:'5s hold · 7s skill cooldown · 1.6s peck',
+  possessedHost:'Possessed host',possessionWindup:'Possession windup',
+  hostImmune:'Cannot be possessed again this wave',hostBypass:'Bypasses the blockade',
   salvageBalance:n=>`${n} run coins`,salvageReward:n=>`+${n} run coins`,
   salvageTool:name=>`${name} ×1`,salvagePlot:'New build plot',structureHP:(n,max)=>`${n} / ${max} HP`,
   lamppost:'Lamppost',pumpkins:'Pumpkin pile',graves:'Gravestones',crate:'Supply crate',altar:'Ritual altar',cabin:'Abandoned cabin',
@@ -3213,6 +3243,9 @@ Object.assign(GAME_COPY.zh,{
   relocationRefund:n=>`没有空位搬迁，已返还 ${n} 金币。`,
   relocationPoints:n=>`没有空位搬迁，补偿 ${n} 分。`,
   selectionLabel:'当前选择',clearSelection:'取消选择',selectionRange:n=>`射程：${n.toFixed(2).replace(/\.?0+$/,'')} 格`,
+  attackCooldown:n=>`冷却 ${n} 秒`,possessionTiming:'附身 5 秒 · 技能冷却 7 秒 · 啄击 1.6 秒',
+  possessedHost:'附身宿主',possessionWindup:'附身蓄势',
+  hostImmune:'本波不会再次被附身',hostBypass:'可穿过堵路',
   salvageBalance:n=>`本局金币 ${n}`,salvageReward:n=>`+${n} 本局金币`,
   salvageTool:name=>`${name} ×1`,salvagePlot:'新增建造格',structureHP:(n,max)=>`${n} / ${max} 生命`,
   lamppost:'灯柱',pumpkins:'南瓜堆',graves:'墓碑堆',crate:'补给木箱',altar:'仪式祭坛',cabin:'废弃小屋',
