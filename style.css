@@ -298,6 +298,7 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 .imp[data-status~="poison"] .imp-status{background:#9edf786b;box-shadow:0 0 8px #9edf78;}
 .imp-possession{position:absolute;bottom:8px;display:flex;align-items:center;gap:2px;white-space:nowrap;padding:1px 3px;border:1px solid #e6b5ff;background:#22162e;color:#fff0e2;font-size:10px;font-variant-numeric:tabular-nums;}
 .imp-possession img{width:16px;height:16px;padding:2px;border-radius:50%;image-rendering:pixelated;background:conic-gradient(#efb4ff 0 calc(var(--hold)*100%),#553968 0);}
+.imp-possession[data-strike]{background:#64367c;border-color:#ffe1ff;}
 .build-target[data-combat-status="hostImmune"]::after,.build-target[data-combat-status="hostBypass"]::after{position:absolute;right:-3px;top:-3px;color:#fff0cf;background:#282031;font-size:10px;line-height:1;pointer-events:none;}
 .build-target[data-combat-status="hostImmune"]::after{content:"\25C7";}
 .build-target[data-combat-status="hostBypass"]::after{content:"\2192";}

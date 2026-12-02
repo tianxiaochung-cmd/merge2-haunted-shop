@@ -1706,7 +1706,8 @@ function drawBattle(){
       furthest=Math.max(furthest,imp.progress);
     }
     var held=possession?.host===imp&&possession.start!=null;
-    drawActor(imp,x,z,held);
+    var bite=held?TrialActors.biteMotion(possession.biteAt,now):0;
+    drawActor(imp,x,z,held,bite);
     vitals(imp.el,imp);
     var status=(imp.wind?.until>now||imp.slow.some(f=>f.until>now)?'slow':'')+(imp.poison?' poison':'');
     if(imp.el.dataset.status!==status)imp.el.dataset.status=status;
@@ -1714,6 +1715,7 @@ function drawBattle(){
     badge.hidden=possession?.host!==imp;
     if(!badge.hidden){
       var remaining=held?Math.max(0,possession.until-now):0;
+      badge.toggleAttribute('data-strike',bite>0);
       badge.title=text(held?'possessedHost':'possessionWindup');
       badge.style.setProperty('--hold',held?remaining/(possession.until-possession.start):1);
       var value=held?(remaining/1000).toFixed(1):'…';
@@ -1744,22 +1746,22 @@ function drawBattle(){
   document.getElementById('hero-energy').value=hero.energy;
   updateText('hero-health-text',hero.hp+' / 10');
 }
-function drawActor(site,x,z,held){
+function drawActor(site,x,z,held,bite){
   var {actor,rig}=site,dx=x-(site.lastX??x),dz=z-(site.lastZ??z),stride=Math.hypot(dx,dz);
+  if(stride>.0001){
+    site.stride=(site.stride||0)+stride;site.movedAt=battleTime;
+    rig.model.rotation.y=Math.atan2(dx,dz);
+  }
   if(site.enemy&&(held||site.lastX===undefined||site.wasHeld)){
     var next=TD.routePoint(battleMap,site.progress+(held?-.04:.04));
     rig.model.rotation.y=Math.atan2(next.c-site.c,next.r-site.r);
   }
   site.wasHeld=held;
-  if(!held&&stride>.0001){
-    site.stride=(site.stride||0)+stride;site.movedAt=battleTime;
-    rig.model.rotation.y=Math.atan2(dx,dz);
-  }
   site.lastX=x;site.lastZ=z;
   var ground=site.resident?residentGround(site):0;
   actor.position.set(x,ground,z);
   if(!site.enemy||battleTime>=site.spawnsAt)actor.visible=true;
-  ClassicArt.poseActor(rig,site.stride||0,battleTime,battleTime-(site.movedAt??-1)<.09,!reducedMotion.matches);
+  ClassicArt.poseActor(rig,site.stride||0,battleTime,battleTime-(site.movedAt??-1)<.09,!reducedMotion.matches,bite);
 }
 var groundProbe=new THREE.Raycaster(),groundDown=new THREE.Vector3(0,-1,0);
 function residentGround(npc){

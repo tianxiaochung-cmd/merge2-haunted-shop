@@ -101,9 +101,14 @@ var TrialActors = (function(THREE, Scenery){
     const up=p/swing;
     return [-.5+up*up*(3-2*up),Math.sin(up*Math.PI)];
   }
-  function pose(rig,distance,time,moving,motion){
+  function biteMotion(at,now){
+    const phase=(now-at)/180;
+    return phase>=0 && phase<1 ? Math.sin(Math.PI*(.12+.88*phase)) : 0;
+  }
+  function pose(rig,distance,time,moving,motion,bite=0){
     const {body,skin,shadow,parts}=rig;
     const idle=motion ? Math.sin(time*3.4) : 0;
+    const lunge=motion ? bite : 0;
     let rise=0;
     if (skin==='cat'){
       const phase=distance/.51;
@@ -115,7 +120,7 @@ var TrialActors = (function(THREE, Scenery){
         leg.rotation.x=lift*.18-z*.22;
       });
       parts.body.position.y=.27+(gait===null ? idle*.010 : Math.sin(phase*tau*2)*.013);
-      parts.head.rotation.set(idle*.08,gait===null?idle*.10:Math.sin(phase*tau)*.10,0);
+      parts.head.rotation.set(idle*.08+lunge*.34,gait===null?idle*.10:Math.sin(phase*tau)*.10,0);
       parts.ears.forEach((ear,i)=>{ear.rotation.z=(i===0?-1:1)*(.17+idle*.09);});
       parts.tail.rotation.set(idle*.17,Math.sin(time*5)*(motion?.40:0),0);
       parts.tip.rotation.y=idle*.42;
@@ -123,15 +128,15 @@ var TrialActors = (function(THREE, Scenery){
       const phase=distance/.49, cycle=phase-Math.floor(phase);
       const jump=moving && motion ? Math.max(0,Math.sin(Math.PI*(cycle-.18)/.82)) : 0;
       rise=.28*jump;
-      parts.body.rotation.set(jump*.20,Math.sin(phase*tau)*(moving&&motion?.17:0),idle*.07+jump*.13);
-      parts.head.rotation.set(-jump*.24,idle*.14,0);
+      parts.body.rotation.set(jump*.20+lunge*.29,Math.sin(phase*tau)*(moving&&motion?.17:0),idle*.07+jump*.13);
+      parts.head.rotation.set(-jump*.24-lunge*.21,idle*.14,0);
       for (const {arm,wrist,side} of parts.arms){
-        arm.rotation.z=side*(.32*jump-.26+idle*.13);
-        wrist.rotation.y=side*(jump*.42+idle*.14);
+        arm.rotation.z=side*(.32*jump-.26+idle*.13+lunge*.31);
+        wrist.rotation.y=side*(jump*.42+idle*.14-lunge*.53);
       }
     } else if (skin==='ghost'){
       rise=(rig.flying?.35:.085)+(motion?Math.sin(time*5)*.045:0);
-      rig.torso.rotation.set(idle*.13,0,idle*.14);
+      rig.torso.rotation.set(idle*.13+lunge*.37,0,idle*.14);
       rig.torso.scale.y=1+idle*.055;
       rig.arms.forEach((arm,i)=>{arm.rotation.z=(i===0?1:-1)*(-.32+idle*.27);});
     } else {
@@ -146,18 +151,19 @@ var TrialActors = (function(THREE, Scenery){
         leg.rotation.x=angle;
         leg.position.y=baseY+lift*(zombie?(i===0?.063:.027):.067)-.13*(1-Math.cos(angle));
       });
-      rig.torso.rotation.set(lean+idle*.026+sway*(zombie?.13:.044),sway*(zombie?.26:.17),sway*(zombie?.19:.09));
-      rig.head.rotation.set(-lean*.6+idle*.06,-sway*.12,zombie ? .12+sway*.13 : -sway*.075);
+      rig.torso.rotation.set(lean+idle*.026+sway*(zombie?.13:.044)+lunge*.36,sway*(zombie?.26:.17),sway*(zombie?.19:.09));
+      rig.head.rotation.set(-lean*.6+idle*.06-lunge*.29,-sway*.12,zombie ? .12+sway*.13 : -sway*.075);
       rig.arms.forEach((arm,i)=>{
         const side=i===0?1:-1;
-        arm.rotation.z=side*(zombie?-.57:-1.13)+sway*.12;
-        arm.rotation.y=side*(zombie?-.94+idle*.16:-.14)+sway*(zombie?.23:.62);
+        arm.rotation.z=side*((zombie?-.57:-1.13)+lunge*.22)+sway*.12;
+        arm.rotation.y=side*((zombie?-.94+idle*.16:-.14)-lunge*.63)+sway*(zombie?.23:.62);
       });
       rise=-.027*rig.scale;
     }
     body.position.y=rise;
+    body.position.z=lunge*.15;
     shadow.scale.x=(rig.boss?.38:skin==='cat'?.30:.24)*(1-Math.max(0,rise)*.75);
     shadow.scale.y=(rig.boss?.28:skin==='cat'?.23:.17)*(1-Math.max(0,rise)*.75);
   }
-  return {create,pose};
+  return {create,pose,biteMotion};
 })(THREE,BattleScenery);

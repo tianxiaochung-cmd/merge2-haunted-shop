@@ -165,6 +165,46 @@ test('T3 exclusivity: 12 bites, 9 counter rounds, release before 5.00s and 7.75s
   f.until(8000,false);assert.equal(f.combat.possession.start-hold.start,7750);
 });
 
+test('T3 host retreats around the bend, bites only the rear and stops at contact',()=>{
+  const route={width:8,path:[0,1,2,3,11,19,20,21],slow:[]};
+  const f=fight(undefined,route); f.tower(3,11);
+  const host=f.add('heavy',3.84,250,1), rear=f.add('imp',3.39,250,.05);
+  const front=f.add('elite',5.4,250);
+  f.start(); f.until(250,false);
+  assert.equal(f.combat.possession.host,host);
+  const turnedAt=host.progress;
+  const rearStart=rear.progress;
+  f.until(650,false);
+  assert.ok(host.progress<turnedAt);
+  assert.ok(Math.abs(turnedAt-host.progress-.06)<1e-8);
+  assert.equal(front.hp,250);
+  assert.equal(rear.hp,244);
+  assert.equal(f.combat.possession.biteAt,650);
+  assert.ok(rear.slow.some(s=>s.amount===.20&&s.until===1250));
+  assert.ok(rear.progress>rearStart);
+  f.until(800,false);
+  assert.ok(host.progress<4 && host.r<1); // Follow the corner, not a straight world-space line.
+  f.until(1900,false);
+  const contact=host.progress;
+  assert.ok(Math.abs(contact-rear.progress-.35)<1e-8);
+  f.until(2000,false);
+  assert.equal(host.progress,contact);
+  f.until(5250,false);
+  assert.ok(!f.combat.possession);
+  f.until(5300,false);
+  assert.ok(host.progress>contact && rear.progress>contact-.35);
+});
+
+test('T3 reverse movement stops at the route entrance if the rear is cleared',()=>{
+  const f=fight(); f.tower(3,1);
+  const host=f.add('heavy',.40,250,1), rear=f.add('imp',.16);
+  f.start(); f.until(250,false);
+  assert.equal(f.combat.possession.host,host);
+  rear.hp=0;
+  f.until(4400,false);
+  assert.deepEqual([host.progress,host.r,host.c,host.escaped],[0,0,0,undefined]);
+});
+
 test('low HP host dies once; flying and Boss bypass, elite blocks and resumes without rewind',()=>{
   const f=fight(); f.tower(3,3);
   const host=f.add('heavy',4,12), imp=f.add('imp',3.5,200), elite=f.add('elite',3.55,200,1),

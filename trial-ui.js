@@ -447,10 +447,11 @@
           const mix=battling ? alpha : 1;
           a.rig.model.position.set(THREE.MathUtils.lerp(a.fromC,a.c,mix)-cx,0,THREE.MathUtils.lerp(a.fromR,a.r,mix)-cz);
           const held=possession?.host===e && possession.start!=null;
-          const back=held && TD.routePoint(map,Math.max(0,e.progress-.08));
+          const back=held && TD.routePoint(map,e.progress-.08);
           a.rig.model.rotation.y=held ? Math.atan2(back.c-e.c,back.r-e.r) :
             THREE.MathUtils.lerp(a.fromAngle,a.angle,mix);
-          TrialActors.pose(a.rig,a.distance+a.stride*mix,poseTime+e.id*.27,battling&&a.stride>.0002,motion);
+          const bite=held ? TrialActors.biteMotion(possession.biteAt,run.time) : 0;
+          TrialActors.pose(a.rig,a.distance+a.stride*mix,poseTime+e.id*.27,battling&&a.stride>.0002,motion,bite);
         }
         for (const [site,model] of sites) model.visible = !!site.hp;
         const selectable = run.targets(), targetableIds = new Set(selectable.map(e=>e.id));
@@ -473,7 +474,7 @@
           const canSelect=targetableIds.has(e.id);
           if(!canSelect && b===document.activeElement)byId('target-box').focus({preventScroll:true});
           b.disabled=!canSelect;
-          const status=e.possessed ? 'wasHost' : possession?.start!=null &&
+          const status=possession?.host===e && possession.start!=null ? 'possessed' : e.possessed ? 'wasHost' : possession?.start!=null &&
             (e.kind==='flying'||e.kind==='boss') ? 'crossed' : '';
           b.dataset.status=status;
           const label = `${t(e.kind)} · ${Math.ceil(e.hp)}/${e.maxHp} ${t('hp')}${status ? ' · '+t(status) : ''}`;
@@ -515,6 +516,7 @@
           const value=remaining ? `${remaining}s` : '…';
           if(countdown.textContent!==value) countdown.textContent=value;
           hostMarker.style.setProperty('--remaining',remaining ? `${Number(remaining)*20}%` : '100%');
+          hostMarker.toggleAttribute('data-strike',TrialActors.biteMotion(possession.biteAt,run.time)>0);
           hostMarker.title=t(remaining ? 'possessed' : 'reserving');
         }
         effects.draw(run,selected,motion,alpha,now*1000);

@@ -133,8 +133,8 @@ var ClassicArt=(function(){
     poseActor(rig,0,0,false,false);
     return rig;
   }
-  function poseActor(rig,distance,time,moving,motion){
-    if(!rig.frames){TrialActors.pose(rig,distance,time,moving,motion);return;}
+  function poseActor(rig,distance,time,moving,motion,bite){
+    if(!rig.frames){TrialActors.pose(rig,distance,time,moving,motion,bite);return;}
     var index=motion?Math.floor(time*9)%rig.frames.length:0;
     rig.body.position.y=.29+(motion?Math.sin(time*7)*.034:0);
     rig.body.rotation.x=moving&&motion?-.14:0;

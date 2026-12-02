@@ -314,19 +314,33 @@ async function combatCheck(p,touch,w,h){
   const tap=selector=>touch?p.locator(selector).tap():p.locator(selector).click();
   await p.evaluate(()=>{
     const make=HauntedTrial.create, effects=TrialEffects.create, hit=TowerAudio.hit;
+    const makeActor=TrialActors.create, pose=TrialActors.pose;
     const qa=window.step16QA={};window.step16Audio=0;
+    TrialActors.create=function(kind){
+      const rig=makeActor(kind);
+      if(qa.tier===3 && kind==='heavy' && !qa.rig) qa.rig=rig;
+      return rig;
+    };
+    TrialActors.pose=(rig,distance,time,moving,motion,bite)=>{
+      pose(rig,distance,time,moving,motion,bite);
+      if(rig!==qa.rig || !qa.run?.combat.possession?.start) return;
+      if(moving && Math.abs(rig.legs[0].rotation.x)>.01) qa.walking=true;
+      if(bite>0 && rig.body.position.z>.04) qa.strike=true;
+    };
     TowerAudio.hit=(...args)=>{if(hit(...args))window.step16Audio++;};
     HauntedTrial.create=function(i){
       const run=make(i);
       if(i!==0 || !qa.tier) return run;
+      qa.run=run;
       run.board.clear();
       run.board.set(24,{tier:qa.tier,id:-1,ready:0,aim:null,lastFire:-Infinity});
       const begin=run.begin;
       run.begin=()=>{
         if(!begin())return false;
-        const add=(id,kind,progress)=>({id,kind,progress,hp:500,maxHp:500,slow:[],speed:0,damage:1,
+        const add=(id,kind,progress,speed=0)=>({id,kind,progress,hp:500,maxHp:500,slow:[],speed,damage:1,
           ...HauntedDefense.routePoint(run.map,progress)});
-        run.enemies.push(add(-100,'heavy',7.4),add(-99,'imp',6.9),add(-98,'flying',6.6));
+        run.enemies.push(add(-100,'heavy',7.4,qa.tier===3?.9:0),
+          add(-99,'imp',qa.tier===3?6.65:6.9,qa.tier===3?.05:0),add(-98,'flying',6.6));
         return true;
       };
       return run;
@@ -348,6 +362,16 @@ async function combatCheck(p,touch,w,h){
         qa.clock=run.time;
         qa.motion=motion;
         qa.host=run.combat.possession?.start!=null;
+        if(qa.tier===3 && qa.host && qa.rig){
+          const {host}=run.combat.possession, mark=document.querySelector('.host-marker');
+          const next=HauntedDefense.routePoint(run.map,host.progress-.08), angle=qa.rig.model.rotation.y;
+          const position=`${mark.style.left}:${mark.style.top}`;
+          qa.startAt??=host.progress;qa.markerAt??=position;
+          if(host.progress<qa.startAt && position!==qa.markerAt) qa.reverse=true;
+          if((next.r-host.r)*Math.cos(angle)+(next.c-host.c)*Math.sin(angle)>.06) qa.rearFacing=true;
+          if(mark.hasAttribute('data-strike')) qa.markStrike=true;
+          if(run.enemies.find(e=>e.id===-99)?.slow.some(s=>s.amount===.2)) qa.slow=true;
+        }
         qa.names=root.children.map(s=>s.name);
         const bat=root.getObjectByName('Attack FX: bat');
         if(bat){
@@ -369,6 +393,8 @@ async function combatCheck(p,touch,w,h){
   for (const tier of [2,4,5,6,3,7,8,1]){
     await p.evaluate((tier)=>{
       const qa=window.step16QA;qa.tier=tier;qa.hits=0;qa.names=[];qa.batPose=[];qa.host=false;
+      Object.assign(qa,{rig:null,run:null,startAt:null,markerAt:null,reverse:false,walking:false,
+        strike:false,rearFacing:false,markStrike:false,slow:false});
     },tier);
     await tap('#levels button:nth-child(2)');
     await tap('#levels button:nth-child(1)');
@@ -389,7 +415,10 @@ async function combatCheck(p,touch,w,h){
       assert.ok(host.x>=arena.x && host.y>=arena.y && host.x+host.width<=arena.x+arena.width &&
         host.y+host.height<=arena.y+arena.height,'host cue must stay inside the field');
       assert.ok(await p.locator('[data-type=enemy]:disabled progress').first().isVisible(),'held enemy retains its health bar');
-      await p.waitForFunction(()=>window.step16QA.batPose.length>=2);
+      await p.waitForFunction(()=>{
+        const q=window.step16QA;
+        return q.batPose.length>=2&&q.reverse&&q.walking&&q.strike&&q.rearFacing&&q.markStrike&&q.slow;
+      });
     }
     if(tier===7) assert.equal(await p.evaluate(()=>window.step16QA.motion),false);
     await p.waitForFunction(()=>window.step16QA.hits>0);

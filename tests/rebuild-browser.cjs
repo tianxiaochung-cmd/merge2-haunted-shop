@@ -506,6 +506,36 @@ async function mergePair(p){
         });
         assert.deepEqual(possession,{active:[250,true,true,false,false,1000],
           before:[12,9,955,928,1000],after:[false,7750,true,955]});
+        const retreat=await p.evaluate(()=>{
+          resetRaid(Infinity);
+          itemGroup.clear();board=newBoard();
+          const road=battleMap.path.findIndex((road,i)=>i>1&&i<battleMap.path.length-2&&
+            freePlots().some(cell=>TD.distance(cell,road,battleMap)===1));
+          const cell=freePlots().find(cell=>TD.distance(cell,battleMap.path[road],battleMap)===1);
+          placeItemMesh(rowOf(cell),colOf(cell),3,false);
+          startRaidWave();raid.batches=[['heavy','imp']];spawnRaidBatch({cadence:1});
+          const [host,rear]=raidImps;
+          for(const [actor,offset,speed] of [[host,0,1],[rear,.7,.05]]){
+            Object.assign(actor,{spawnsAt:0,arrivesAt:0,progress:road-offset,hp:1000,speed});
+            pathPosition(actor);
+          }
+          fireTowers();
+          function advance(n){
+            for(let i=0;i<n;i++){tickRaid(.05,combatNow,false);drawBattle();}
+          }
+          advance(5);
+          const {combat}=classicCombat, from=host.progress, stride=host.stride, before=host.el.style.cssText;
+          advance(9);
+          const next=TD.routePoint(battleMap,host.progress-.04),heading=host.rig.model.rotation.y;
+          const facing=Math.cos(heading),side=Math.sin(heading);
+          return {reverse:host.progress<from,walking:host.stride>stride&&Math.abs(host.rig.legs[0].rotation.x)>.01,
+            rearFacing:(next.r-host.r)*facing+(next.c-host.c)*side>.039,
+            strike:host.rig.body.position.z>.04&&host.possessionBadge.hasAttribute('data-strike'),
+            marker:!host.possessionBadge.hidden&&host.el.style.cssText!==before&&host.el.getBoundingClientRect().width>0,
+            rear:[rear.hp,rear.slow.some(s=>s.amount===.2)],bites:combat.stats.bites};
+        });
+        assert.deepEqual(retreat,{reverse:true,walking:true,rearFacing:true,strike:true,marker:true,rear:[994,true],bites:1});
+        await p.screenshot({path:path.join(output,`classic-bat-retreat-${mobile?'mobile':'desktop'}.png`)});
         const skull=await p.evaluate(()=>{
           resetRaid(Infinity);
           itemGroup.clear();board=newBoard();

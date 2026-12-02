@@ -131,7 +131,12 @@ var TrialCombat = (function(TD){
       const {host} = hold, age = s.time-hold.start;
       if (age > 0 && age%400 === 0){
         const target = behind(host,1.20)[0];
-        if (target){bite(target);stats.bites++;signal({...hold,origin:point(host),target,center:point(target)},'bat',180);}
+        if (target){
+          bite(target);
+          hold.biteAt = s.time;
+          stats.bites++;
+          signal({...hold,origin:point(host),target,center:point(target)},'bat',180);
+        }
       }
       if (age > 0 && age%500 === 0){
         for (const e of behind(host,.65).slice(0,2)){
@@ -141,8 +146,8 @@ var TrialCombat = (function(TD){
         }
       }
     }
-    function frameBlock(host){
-      return host && {id:host.id,progress:host.progress};
+    function frameBlock(host,progress=host?.progress){
+      return host && {id:host.id,progress};
     }
     function blockedProgress(e,next,block){
       if (!block || !blockers(e) || e.id === block.id || (!profile.arrived && e.progress < 0) ||
@@ -161,7 +166,17 @@ var TrialCombat = (function(TD){
     }
     function advance(e,block){
       const desired = e.progress+speed(e)*step/1000;
-      return hold?.start != null && hold.host === e ? e.progress : blockedProgress(e,desired,block);
+      return hold?.start != null && hold.host === e ? block.progress : blockedProgress(e,desired,block);
+    }
+    function retreat(host){
+      // Use the same spacing as the forward queue; never push a follower or the host to make room.
+      let limit=0;
+      for (const e of s.enemies){
+        if (!enemy(e) || !blockers(e) || e.progress<0) continue;
+        const gap=host.progress-e.progress;
+        if (gap>epsilon || Math.abs(gap)<=epsilon && e.id>host.id) limit=Math.max(limit,e.progress+.35);
+      }
+      return Math.min(host.progress,Math.max(limit,host.progress-speed(host)*.15*step/1000));
     }
     function direct(shot,e,damage,bonus=false){
       return hit(e,damage*(bonus && shot.gate && e.progress >= end-3 ? 1.25 : 1),shot.tier);
@@ -249,8 +264,6 @@ var TrialCombat = (function(TD){
       ownership();
       counter();
       // A living host's old queue resumes on the step after its timed release.
-      const block = hold?.start != null ? frameBlock(hold.host) :
-        before && s.enemies.some(e => e.id === before.id && e.hp) ? before : null;
       poisonTicks();
       const winds = new Map();
       effects.sort((a,b) => a.at-b.at || a.source.id-b.source.id || a.id-b.id);
@@ -258,6 +271,8 @@ var TrialCombat = (function(TD){
       for (const shot of due) impact(shot,winds);
       for (const [e,f] of winds) if (e.hp) e.wind = {amount:f.amount,until:s.time+f.duration,
         immune:s.time+f.duration+2000};
+      const block = hold?.start != null ? frameBlock(hold.host,retreat(hold.host)) :
+        before && s.enemies.some(e => e.id === before.id && e.hp) ? before : null;
       for (const shot of effects.slice()){
         if (shot.kind === 'ray' ? ray(shot,block) : shot.at <= s.time){
           const index=effects.indexOf(shot);
