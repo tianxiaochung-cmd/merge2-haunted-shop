@@ -152,6 +152,113 @@ async function mergePair(p){
       }
       await p.locator(canvasSelector).waitFor();
     }
+    if(process.env.CLASSIC_ECONOMY_ONLY){
+      for(const [viewport,mobile] of [[{width:1366,height:768},false],[{width:390,height:844},true],[{width:320,height:568},true]]){
+        const p=await open(viewport,{...legacy,coins:351,inventory:{rainbow:2}},mobile);
+        const press=el=>mobile?el.tap():el.click();
+        const cash=p.locator('#coin-count');
+        const ledger=p.locator('#workshop-overlay');
+        const balance=()=>p.evaluate(()=>[coins,JSON.parse(localStorage.getItem(SAVE_KEY)).coins]);
+        await endless(p);
+        assert.equal(await cash.textContent(),'12','a legacy wallet must not become the opening battle balance');
+        assert.ok(await p.locator('#open-shop').isHidden());
+        assert.ok(await p.locator('[data-tool="rainbow"]').isHidden());
+        await p.evaluate(()=>{resetRaid(Infinity);decree=null;renderGhosts();});
+        await press(p.locator('#coins-display'));
+        assert.match(await p.locator('#workshop-ledger').innerText(),/Opening grant\s*\+12/);
+        if(mobile)await press(p.locator('#workshop-close'));else await p.keyboard.press('Escape');
+        await ledger.waitFor({state:'hidden'});
+        assert.equal(await p.evaluate(()=>document.activeElement.id),'coins-display');
+        const locked=p.locator('[data-lock-plot]').last();
+        const lockKey=await locked.getAttribute('data-lock-plot');
+        await p.evaluate(key=>document.querySelector(`[data-lock-plot="${key}"]`).click(),lockKey);
+        assert.ok(await p.evaluate(key=>lockedCells.has(key),lockKey),'wallet wealth cannot unlock a plot');
+        const before=await p.evaluate(()=>boardPieces().length);
+        await press(p.locator('#btn-buy-item'));
+        assert.equal(await cash.textContent(),'0');
+        assert.equal(await p.evaluate(()=>boardPieces().length),before+1);
+        await p.evaluate(()=>{
+          const tierOne=boardPieces().find(piece=>piece.tier===1);
+          ghosts[0]=Object.assign(ghosts[0],{state:'active',tier:1,isVIP:false});
+          renderGhosts(0);selected={r:tierOne.r,c:tierOne.c};
+        });
+        await press(p.locator('#ghost-0'));
+        assert.equal(await cash.textContent(),'6');
+        assert.ok(await p.locator('#btn-buy-item').isDisabled());
+        await p.evaluate(()=>{
+          const tierTwo=boardPieces().find(piece=>piece.tier===2);
+          const cell=freePlots()[0],r=rowOf(cell),c=colOf(cell);
+          placeItemMesh(r,c,2,false);doMerge(tierTwo.r,tierTwo.c,r,c);
+        });
+        await p.waitForFunction(()=>!mergeInProgress);
+        assert.equal(await cash.textContent(),'6');
+        await p.evaluate(()=>{
+          hero.hp=8;hero.energy=0;preparedOffering=2;offerRemaining=0;renderOffering();
+        });
+        await press(p.locator('#td-offering'));
+        assert.deepEqual(await p.evaluate(()=>[workshop.balance,hero.hp,hero.energy]),[6,9,20]);
+        await p.evaluate(()=>{
+          startRaidWave();spawnRaidBatch({cadence:1});damageEnemy(raidImps[0],100000);
+        });
+        assert.equal(await cash.textContent(),'6');
+        await p.evaluate(()=>{
+          while(raid.batch<raid.batches.length)spawnRaidBatch({cadence:1});
+          [...raidImps].forEach(enemy=>damageEnemy(enemy,100000));endWave();endWave();
+        });
+        assert.equal(await cash.textContent(),'22');
+        await press(p.locator('#coins-display'));
+        assert.match(await ledger.innerText(),/Defense bonus\s*\+4[\s\S]*Wave supplies\s*\+12[\s\S]*Guest order\s*\+6[\s\S]*Piece purchase\s*-12/);
+        await press(p.locator('#language-switch'));
+        assert.match(await ledger.innerText(),/工坊账本/);
+        await ledger.locator('#workshop-ledger').screenshot({path:path.join(output,`economy-${viewport.width}.png`)});
+        await press(p.locator('#language-switch'));
+        await press(p.locator('#workshop-close'));
+        assert.deepEqual(await balance(),[351,351]);
+
+        await p.reload();await endless(p);
+        assert.equal(await cash.textContent(),'22','continuing this Endless run restores the same ledger without a second grant');
+        await press(p.locator('#btn-modes'));
+        assert.equal(await cash.textContent(),'351');
+        await press(p.locator('#open-shop'));
+        const product=p.locator('[data-offer="pumpkin"]');
+        await press(product);
+        assert.deepEqual(await balance(),[151,151]);
+        assert.ok(await p.evaluate(()=>shopState.owned.includes('pumpkin')));
+        await press(p.locator('#shop-tab-items'));
+        await press(p.locator('[data-offer="rainbow"]'));
+        assert.deepEqual(await balance(),[1,1]);
+        await press(p.locator('#close-shop'));
+
+        await startLevel(p,1);
+        await p.locator('#map-veil').waitFor({state:'hidden'});
+        assert.equal(await cash.textContent(),'12');
+        await press(p.locator('#btn-buy-item'));
+        assert.equal(await cash.textContent(),'0','a low global balance cannot prevent a funded workshop purchase');
+        await p.evaluate(()=>finishLevel());
+        await press(p.locator('#challenge-actions').getByRole('button',{name:'Back to menu'}));
+        await press(p.locator('#mode-blitz'));
+        assert.equal(await cash.textContent(),'12');
+        await press(p.locator('#btn-buy-item'));
+        await p.evaluate(()=>{run.score=1234;tickChallenge(run.deadline);});
+        assert.match(await p.locator('#challenge-dialog-content').innerText(),/1234/);
+        assert.deepEqual(await p.evaluate(()=>[challengeProgress.levels.stars[1],challengeProgress.blitzBest,shopState.inventory.rainbow]),[3,1234,3]);
+        assert.deepEqual(await balance(),[1,1]);
+        await press(p.locator('#challenge-actions').getByRole('button',{name:'Play again'}));
+        assert.equal(await cash.textContent(),'12');
+        await press(p.locator('#btn-modes'));
+        await endless(p);
+        assert.equal(await cash.textContent(),'22','a different mode cannot spend this Endless run’s coins');
+        await p.evaluate(()=>{hero.hp=1;startRaidWave();spawnRaidBatch({cadence:1});reachShop(raidImps[0]);});
+        assert.deepEqual(await p.evaluate(()=>[workshop.balance,JSON.parse(localStorage.getItem(SAVE_KEY)).workshop.balance]),[0,0]);
+        await press(p.locator('#btn-restart'));
+        assert.equal(await cash.textContent(),'12');
+        assert.deepEqual(await balance(),[1,1]);
+        await p.context().close();
+      }
+      assert.deepEqual(errors,[]);
+      console.log(`Classic workshop economy: save migration, purchases, funding, ledger, shop, independent results and replay; desktop/touch, zero browser errors (${output})`);
+      return;
+    }
     if(process.env.CLASSIC_RESULTS_ONLY){
       for(const [viewport,mobile] of [[{width:1366,height:768},false],[{width:390,height:844},true]]){
         const p=await open(viewport,{...legacy,heroHp:1},mobile);
@@ -217,18 +324,18 @@ async function mergePair(p){
       for(const [viewport,mobile] of [[{width:1366,height:768},false],[{width:390,height:844},true]]){
         const field=await open(viewport,{...legacy,board:[],coins:2000},mobile);
         await endless(field);
-        await field.evaluate(()=>resetRaid(Infinity));
+        await field.evaluate(()=>{resetRaid(Infinity);postWorkshop('workshopSupply',100);});
         assert.equal(await field.locator('#btn-unlock-cell').count(),0);
         const tapPoint=async({x,y})=>mobile?field.touchscreen.tap(x,y):field.mouse.click(x,y);
         const plot=await field.evaluate(()=>{
           var key=[...lockedCells].at(-1),[r,c]=key.split(',').map(Number);
           var pos=screenPoint(cellPos(r,c)),front=document.elementFromPoint(pos.x,pos.y);
-          return {key,first:[...lockedCells][0],...pos,front:front?.outerHTML.slice(0,120),price:plotUnlockCost(plotIndex(r,c)),cash:coins};
+          return {key,first:[...lockedCells][0],...pos,front:front?.outerHTML.slice(0,120),price:plotUnlockCost(plotIndex(r,c)),cash:workshop.balance};
         });
         assert.notEqual(plot.key,plot.first);
         await tapPoint(plot);
-        assert.deepEqual(await field.evaluate(({key,first})=>[lockedCells.has(key),lockedCells.has(first),coins],plot),
-          [false,true,plot.cash-plot.price],JSON.stringify(plot));
+        assert.deepEqual(await field.evaluate(({key,first})=>[lockedCells.has(key),lockedCells.has(first),workshop.balance,coins],plot),
+          [false,true,plot.cash-plot.price,2000],JSON.stringify(plot));
         const blocked=await field.evaluate(()=>{
           const site=structures.find(s=>s.kind==='rocks'),pos=screenPoint(plotPos(site.cell));
           const safe=freePlots().find(cell=>TD.distance(cell,site.cell,battleMap)<=3);
@@ -599,7 +706,7 @@ async function mergePair(p){
         if(npc.hp!==npc.maxHp||board[r][c].ready!==0)throw Error('Automatic tower targeted a resident');
         return {r,c,pace};
       });
-      const cat=p.getByRole('button',{name:/Mutant cat.*5 run coins/});
+      const cat=p.getByRole('button',{name:/Mutant cat/});
       await cat.waitFor();
       assert.equal(await p.locator('.resident-vitals:visible').count(),0);
       await pressScene(p,'cat',mobile);
@@ -617,10 +724,10 @@ async function mergePair(p){
         for(let i=0;i<9;i++){
           const x=npc.x,z=npc.z;tickResidents(.02,false);distance+=Math.hypot(npc.x-x,npc.z-z);
         }
-        const wallet=coins,wave=battleWave;
+        const wallet=coins,runCash=workshop.balance,wave=battleWave;
         tower.ready=0;fireTowers();
-        const defeated=npc.hp===0&&!npc.actor.visible&&!focusTarget,loot=salvage.coins;
-        const intact=coins===wallet&&battleWave===wave&&!raid;
+        const defeated=npc.hp===0&&!npc.actor.visible&&!focusTarget;
+        const intact=coins===wallet&&workshop.balance===runCash&&battleWave===wave&&!raid;
         battleTime=npc.respawnAt-.1;tickResidents(0,false);
         const waiting=!npc.hp;
         battleTime+=.11;tickResidents(0,false);
@@ -628,10 +735,10 @@ async function mergePair(p){
         damageResident(npc,npc.hp,tower.mesh.position.x,tower.mesh.position.z);
         startRaidWave();
         const next=npc.hp===npc.maxHp&&raid.defeated===0&&raid.earned===0;
-        return {running,defeated,loot,intact,waiting,timed,next,sameArt,distance,linger};
+        return {running,defeated,intact,waiting,timed,next,sameArt,distance,linger};
       },spot);
       const {distance,...proof}=data;
-      assert.deepEqual(proof,{running:true,defeated:true,loot:5,intact:true,waiting:true,timed:true,next:true,sameArt:true,linger:true});
+      assert.deepEqual(proof,{running:true,defeated:true,intact:true,waiting:true,timed:true,next:true,sameArt:true,linger:true});
       assert.ok(distance>.125,'Fleeing resident did not move faster');
       if(!mobile){
         const cast=await p.evaluate(()=>{
@@ -646,18 +753,18 @@ async function mergePair(p){
             }
           }
           damageResident(npc,npc.hp,npc.x,npc.z);
-          return {art:[...seen].sort(),loot:salvage.coins};
+          return [...seen].sort();
         });
-        assert.deepEqual(cast.art,['cat','raven','scarecrow','skeleton','specter','vampire','zombie']);
+        assert.deepEqual(cast,['cat','raven','scarecrow','skeleton','specter','vampire','zombie']);
         await p.reload();
         await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
         await endless(p);
-        assert.deepEqual(await p.evaluate(()=>[residents[0].hp,residents[0].actor.visible,salvage.coins]),[0,false,cast.loot]);
+        assert.deepEqual(await p.evaluate(()=>[residents[0].hp,residents[0].actor.visible,workshop.balance]),[0,false,12]);
         await p.evaluate(()=>startEndless(true));
-        assert.ok(await p.evaluate(()=>residents.every(n=>n.hp===n.maxHp)&&!salvage.coins));
+        assert.ok(await p.evaluate(()=>residents.every(n=>n.hp===n.maxHp)&&workshop.balance===12));
       }
       await p.context().close();
-      console.log(`Resident ${mobile?'touch':'desktop'}: manual hit, flee, local reward, both respawn triggers`);
+      console.log(`Resident ${mobile?'touch':'desktop'}: manual hit, flee, no currency, both respawn triggers`);
     }
     async function buildingTargets(viewport,mobile){
       const p=await open(viewport,{...legacy,board:[],coins:211,raidWave:4},mobile);
@@ -687,7 +794,7 @@ async function mergePair(p){
       const point=await boardPoint(p,position.r,position.c,true);
       const selectTower=async()=>mobile?p.touchscreen.tap(point.x,point.y):p.mouse.click(point.x,point.y);
       await selectTower();
-      const pumpkins=p.getByRole('button',{name:/Pumpkin pile.*42.*20 run coins/});
+      const pumpkins=p.getByRole('button',{name:/Pumpkin pile.*42.*New build plot/});
       const cabin=p.getByRole('button',{name:/Abandoned cabin.*110.*New build plot/});
       await cabin.waitFor();
       await p.waitForFunction(({r,c})=>selected?.r===r&&selected?.c===c&&!selectionInfo.hidden,position,{timeout:5000});
@@ -743,10 +850,10 @@ async function mergePair(p){
         const first=site.hp;const kept=focusTarget===site;
         tower.ready=0;tickRaid(.05);
         const noCredit=raid.defeated===0&&raid.earned===0&&battleWave===wave&&coins===coinsBefore;
-        return {first,kept,zero:site.hp===0,auto:!focusTarget,gold:salvage.coins,noCredit,
+        return {first,kept,zero:site.hp===0,auto:!focusTarget,balance:workshop.balance,noCredit,
           boss:boss.hp===hp&&boss.progress>progress&&!bossHud.hidden};
       },position);
-      assert.deepEqual(damage,{first:6,kept:true,zero:true,auto:true,gold:20,noCredit:true,boss:true});
+      assert.deepEqual(damage,{first:6,kept:true,zero:true,auto:true,balance:12,noCredit:true,boss:true});
       await p.evaluate(()=>{raidImps.find(e=>e.kind==='boss').speed=0;drawBattle();});
       assert.ok(await p.locator('#boss-health').isVisible());
       await pressScene(p,'boss',mobile);
@@ -771,7 +878,7 @@ async function mergePair(p){
         await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
         await endless(p);
         assert.deepEqual(await p.evaluate(()=>[structures[0].hp,structures[1].hp,
-          structures[2].hp,focusTarget,salvage.coins,toolStock('shuffle')]),[0,0,74,null,20,1]);
+          structures[2].hp,focusTarget,workshop.balance,toolStock('shuffle')]),[0,0,74,null,12,1]);
         await pressScene(p,'cabin',false);
         const plot=await p.evaluate(({r,c})=>{
           const tower=board[r][c],site=focusTarget;
@@ -785,36 +892,21 @@ async function mergePair(p){
         await p.mouse.click(empty.x,empty.y);
         assert.ok(await p.evaluate(({r,c})=>!!board[r][c],plot),JSON.stringify({plot,empty,hit}));
         await p.locator('#btn-buy-item').click();
-        assert.deepEqual(await p.evaluate(()=>[salvage.coins,coins]),[10,211]);
+        assert.deepEqual(await p.evaluate(()=>[workshop.balance,coins]),[0,211]);
         const hammer=p.locator('[data-tool="hammer"]');await hammer.click();
         const newTower=await boardPoint(p,plot.r,plot.c,true);await p.mouse.click(newTower.x,newTower.y);
-        assert.deepEqual(await p.evaluate(()=>[toolStock('hammer'),salvage.coins,coins,toolStock('shuffle')]),[Infinity,10,211,1]);
-        const paid=await p.evaluate(()=>{
-          const tower=boardPieces().find(piece=>piece.paid);
-          selected={r:tower.r,c:tower.c};shelveSelected();return shelf.findIndex(piece=>piece?.paid);
-        });
-        await p.reload();
-        await p.waitForFunction(()=>!document.querySelector('#mode-endless').disabled);
-        await endless(p);
-        const funded=await p.evaluate(index=>{
-          const snapshot=[shelf[index].paid,shelf[index].local];
-          unshelve(index);const {r,c}=boardPieces().find(piece=>piece.paid);
-          return [...snapshot,r,c];
-        },paid);
-        assert.deepEqual(funded.slice(0,2),[10,10]);
-        await hammer.click();
-        const paidTower=await boardPoint(p,funded[2],funded[3],true);await p.mouse.click(paidTower.x,paidTower.y);
-        assert.deepEqual(await p.evaluate(()=>[salvage.coins,coins,armedTool]),[15,211,null]);
+        assert.deepEqual(await p.evaluate(()=>[toolStock('hammer'),workshop.balance,coins,toolStock('shuffle')]),[Infinity,0,211,1]);
+        await p.locator('#btn-modes').click();
         await p.locator('#open-shop').click();
         await p.locator('#shop-tab-items').click();
         assert.equal(await p.locator('[data-product="hammer"]').count(),0);
         await p.keyboard.press('Escape');
         await p.evaluate(()=>startEndless(true));
-        assert.ok(await p.evaluate(()=>structures.every(s=>s.hp===s.maxHp)&&salvage.coins===0&&toolStock('hammer')===Infinity));
+        assert.ok(await p.evaluate(()=>structures.every(s=>s.hp===s.maxHp)&&workshop.balance===12&&toolStock('hammer')===Infinity));
       }else{
         await p.locator('#language-switch').click();
         assert.equal(await p.getByRole('button',{name:/废弃小屋.*新增建造格/}).count(),1);
-        assert.ok(await p.evaluate(()=>text('structureBroken','pumpkins','coins',20)==='南瓜堆已摧毁 · +20 本局金币'));
+        assert.ok(await p.evaluate(()=>text('structureBroken','pumpkins','coins',20)==='南瓜堆已摧毁 · 新增建造格'));
         await p.screenshot({path:path.join(output,'targets-mobile-zh-boss.png')});
       }
       await p.context().close();
@@ -860,10 +952,7 @@ async function mergePair(p){
           ghosts[0].state];
       });
       assert.deepEqual(sold,[true,true,'waiting']);
-      await p.evaluate(()=>showOfflineModal(25,2));
-      await p.locator('#offline-overlay').waitFor();
-      assert.ok(await p.locator('#offline-icon').evaluate(img=>img.src===pieceIcon(6)&&img.naturalWidth===48));
-      await p.locator('#offline-btn').click();
+      await p.locator('#btn-modes').click();
       await p.locator('#open-shop').click();
       for(const cursor of ['pumpkin','bat','pointed','ghost']){
         await p.locator(`[data-offer="${cursor}"]`).click();
@@ -907,7 +996,7 @@ async function mergePair(p){
       assert.ok(await p.evaluate(()=>[...document.images].filter(i=>i.getBoundingClientRect().width>0)
         .every(i=>i.complete&&i.naturalWidth>0)));
       await p.context().close();
-      console.log(`Shared art ${device}: 8 tiers, rainbow, 3 skins, 5 shop tabs, 4 cursors, flight and offline icon`);
+      console.log(`Shared art ${device}: 8 tiers, rainbow, 3 skins, 5 shop tabs, 4 cursors and delivery flight`);
     }
     async function towerMotion(viewport,isMobile=false){
       const p=await open(viewport,{...legacy,board:[]},isMobile,isMobile?2:1);
@@ -1033,9 +1122,9 @@ async function mergePair(p){
       const preview=raidImps.find(imp=>imp.el?.dataset.arrival&&!imp.el.hidden);
       const excluded=!preview||!activeEnemies().includes(preview);
       for(let i=0;i<1500&&!(battleWave===1&&!raid);i++)tickRaid(.05);
-      return {excluded,complete:battleWave===1&&!raid,hp:hero.hp,coins};
+      return {excluded,complete:battleWave===1&&!raid,hp:hero.hp,coins,balance:workshop.balance};
     });
-    assert.ok(wave.excluded&&wave.complete&&wave.hp>0&&wave.coins>211,JSON.stringify(wave));
+    assert.ok(wave.excluded&&wave.complete&&wave.hp>0&&wave.coins===211&&wave.balance>=24,JSON.stringify(wave));
     await game.locator('#raid-banner[data-kind="victory"]').waitFor();
     const continued=await game.evaluate(async()=>{
       const focus=document.getElementById('btn-reset-view');focus.focus();
@@ -1067,12 +1156,12 @@ async function mergePair(p){
     await endless(boss);
     const bossProof=await boss.evaluate(()=>{
       for(const cell of freePlots())placeItemMesh(rowOf(cell),colOf(cell),8,false);
-      const before=Object.values(shopState.inventory).reduce((a,b)=>a+b,0);
+      const before=Object.values(salvage.tools).reduce((a,b)=>a+b,0);
       startRaidWave();
       tickRaid(.05);
       const max=raidImps.find(imp=>imp.kind==='boss')?.hp;
       for(let i=0;i<800&&raid;i++)tickRaid(.05);
-      return {max,won:!raid&&endlessWaveCleared,tools:Object.values(shopState.inventory).reduce((a,b)=>a+b,0)-before,
+      return {max,won:!raid&&endlessWaveCleared,tools:Object.values(salvage.tools).reduce((a,b)=>a+b,0)-before,
         cover:!mapVeil.hidden&&battleMap.id===0&&!canPlay()};
     });
     assert.deepEqual(bossProof,{max:800,won:true,tools:1,cover:true});
@@ -1146,10 +1235,10 @@ async function mergePair(p){
     assert.equal(await altar.evaluate(()=>preparedOffering),2);
     await altar.locator('#shopkeeper').click();
     assert.deepEqual(await altar.evaluate(()=>[preparedOffering,coins,hero.hp,hero.energy]),
-      [0,initial.coins+14,initial.hp+1,initial.energy+20]);
+      [0,initial.coins,initial.hp+1,initial.energy+20]);
     await altar.reload();await endless(altar);
     assert.deepEqual(await altar.evaluate(()=>[preparedOffering,coins,hero.hp,hero.energy]),
-      [0,initial.coins+14,initial.hp+1,initial.energy+20]);
+      [0,initial.coins,initial.hp+1,initial.energy+20]);
     await altar.waitForFunction(()=>raidAudio?.state==='running');
     const audio=await altar.evaluate(()=>{
       const evidence=[];
@@ -1293,23 +1382,27 @@ async function mergePair(p){
           queue.forEach(t=>{if(!t.update(.1))animQueue.push(t);});
         }
       }
+      function deployBudget(){
+        while(workshop.purchases&&workshop.balance>=12&&freePlots().length)buyItem();
+        for(let i=0;i<25;i++){
+          const empty=freePlots();
+          if(empty.length&&workshop.free){
+            const cell=empty.reduce((a,b)=>TD.distance(a,battleMap.path[4],battleMap)<
+              TD.distance(b,battleMap.path[4],battleMap)?a:b);
+            placeTrayItem(rowOf(cell),colOf(cell));
+          }
+          const groups=[1,2,3].map(tier=>boardPieces().filter(x=>x.tier===tier));
+          const pair=groups.find(x=>x.length>=3)||(!empty.length&&groups.find(x=>x.length>=2));
+          if(pair){doMerge(pair[0].r,pair[0].c,pair[1].r,pair[1].c);finishAnimation();}
+          if(!pair&&(!empty.length||!workshop.free||run.moves===0))break;
+        }
+      }
       function defend(level,policy){
         lastLevelMaps=[];
         Math.random=()=>.01;
         startChallenge(level);finishMapTransition();
-        if(policy==='active'){
-          for(let i=0;i<25;i++){
-            const empty=freePlots();
-            if(empty.length){
-              const cell=empty.reduce((a,b)=>TD.distance(a,battleMap.path[4],battleMap)<
-                TD.distance(b,battleMap.path[4],battleMap)?a:b);
-              placeTrayItem(rowOf(cell),colOf(cell));
-            }
-            const groups=[1,2,3].map(tier=>boardPieces().filter(x=>x.tier===tier));
-            const pair=groups.find(x=>x.length>=3)||(!empty.length&&groups.find(x=>x.length>=2));
-            if(pair){doMerge(pair[0].r,pair[0].c,pair[1].r,pair[1].c);finishAnimation();}
-          }
-        }else if(policy==='poor'){
+        if(policy==='active')deployBudget();
+        else if(policy==='poor'){
           for(const item of boardPieces())removeFromScene(board[item.r][item.c].mesh);
           board=newBoard();
         }
@@ -1317,7 +1410,11 @@ async function mergePair(p){
         for(let i=0;i<10000&&!run.done;i++){
           const now=run.seconds?start+i*50:performance.now();
           if(run.seconds&&now>=run.deadline)tickChallenge(now);
-          else tickRaid(.05,now);
+          else {
+            const previous=raid;
+            tickRaid(.05,now);
+            if(policy==='active'&&previous&&!raid&&!run.done)deployBudget();
+          }
         }
         const result={hp:hero.hp,done:!!run.done,waves:run.cleared,
           outcome:run.done?document.getElementById('challenge-dialog-title').textContent:null,
@@ -1432,6 +1529,7 @@ async function mergePair(p){
       await p.locator('#btn-reset-view').click();
       await p.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.08&&Math.abs(camX)<.08);
       await frame(p);
+      await p.locator('#btn-modes').click();
       await p.locator('#open-shop').click();
       await p.locator('#shop-tab-items').click();
       await p.locator('.shop-good[data-rarity="legendary"] .shop-price').waitFor();
@@ -1440,6 +1538,7 @@ async function mergePair(p){
       await waitDialogClosed(p,'#shop-overlay');
       assert.equal(await p.evaluate(()=>document.activeElement.id),'open-shop');
       if(width===1920){
+        await endless(p);
         const entries=new Set();
         for(let id=0;id<12;id++){
           const proof=await p.evaluate(id=>{

@@ -19,7 +19,7 @@
     <div id="game-title"><img data-piece-icon="2" data-piece-skin="classic" class="sprite" alt=""><span data-copy="title">Haunted Shop</span></div>
     <div id="header-right">
       <span id="decree-badge" style="display:none"></span>
-      <div id="coins-display" data-copy-label="coins" aria-label="Coins"><img class="ui-icon pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_circle.png" data-pixel-icon="coin" alt=""><span id="coin-count">0</span></div>
+      <button type="button" class="btn btn-ghost" id="coins-display" aria-haspopup="dialog" aria-controls="shop-overlay"><img class="ui-icon pixel-icon" src="vendor/assets/kenney-ui/PNG/Default/icon_circle.png" data-pixel-icon="coin" alt=""><span id="coin-kind" data-copy="walletTitle">Wallet</span><span id="coin-count">0</span></button>
       <button type="button" id="open-shop" class="btn btn-ghost btn-sm" aria-haspopup="dialog">
         <img class="shop-awning pixel-icon" data-pixel-icon="shop" alt=""><span data-copy="shopOpen">Shop</span>
       </button>
@@ -100,7 +100,6 @@
     <div id="imp-container"></div>
     <div id="build-targets"></div>
     <div id="target-controls">
-      <output id="salvage-coins" hidden><img class="pixel-icon" data-pixel-icon="coin" alt=""><span></span></output>
       <section id="selection-info" aria-label="Selection" data-copy-label="selectionLabel" hidden>
         <div><strong id="selection-name" aria-live="polite"></strong><span id="selection-detail"></span></div>
         <button type="button" id="td-recycle" class="btn btn-ghost btn-sm" data-copy-label="recycleTower" data-copy-title="recycleTower" hidden>
@@ -150,7 +149,7 @@
   <!-- tray -->
   <div id="tray">
     <div class="tray-slot">
-      <div class="tray-label" data-copy="trayCurrent">Up now</div>
+      <div class="tray-label"><span data-copy="trayCurrent">Up now</span><span id="tray-free"></span></div>
       <div class="tray-item current" id="tray-current"></div>
     </div>
     <img class="tray-arrow pixel-icon" data-pixel-icon="arrow" alt="">
@@ -159,11 +158,12 @@
       <div class="tray-item next" id="tray-next"></div>
     </div>
     <div id="battle-controls">
+      <button type="button" id="btn-buy-item" class="btn btn-ghost"></button>
       <button type="button" id="td-offering" class="btn btn-ghost" aria-haspopup="dialog" data-copy-label="craftOffering" data-copy-title="craftOffering" aria-label="Craft an offering" title="Craft an offering">
         <span class="offer-art"><img class="sprite" data-pixel-icon="gift" alt=""></span><span class="offer-count" aria-hidden="true" hidden>1</span>
       </button>
       <button type="button" id="td-early" class="btn btn-ghost" data-copy-label="earlyWave" data-copy-title="earlyWave" hidden>
-        <img class="sprite" data-pixel-icon="bolt" alt=""><span>+10%</span>
+        <img class="sprite" data-pixel-icon="bolt" alt="">
       </button>
     </div>
   </div>
@@ -186,15 +186,14 @@
   </div>
 </div>
 
-<!-- offline earnings modal -->
-<div id="offline-overlay" role="dialog" aria-modal="true" aria-labelledby="offline-title">
-  <div id="offline-modal">
-    <img class="sprite" id="offline-icon" data-piece-icon="6" alt="">
-    <h2 id="offline-title" data-copy="welcomeBack">Welcome back!</h2>
-    <p id="offline-time"></p>
-    <p id="offline-earned"></p>
-    <button class="btn btn-primary" id="offline-btn" data-copy="claim">Claim</button>
-  </div>
+<div id="workshop-overlay" role="dialog" aria-modal="true" aria-labelledby="workshop-title">
+  <section id="workshop-ledger">
+    <h2 id="workshop-title" data-copy="workshopLedger">Workshop ledger</h2>
+    <p id="workshop-balance"></p>
+    <p id="workshop-allowance"></p>
+    <ol id="workshop-entries"></ol>
+    <button type="button" class="btn btn-primary" id="workshop-close" data-copy="workshopClose">Close ledger</button>
+  </section>
 </div>
 
 <!-- game-over modal -->
