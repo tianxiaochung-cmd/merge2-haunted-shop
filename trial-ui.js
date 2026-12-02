@@ -6,6 +6,7 @@
     workshop:['Workshop','工坊币'], hp:['HP','生命'], wave:['Wave','波'], phase:['Phase','阶段'], choose:['Choose one card','选择一张阶段卡'],
     mark:['Mark a highlighted plot or tower','指定高亮的塔位或塔'], start:['Start wave','开始战斗'],
     pause:['Pause','暂停'], resume:['Resume','继续'], retry:['Retry trial','重开试炼'], shock:['Shock','冲击'],
+    resultMenu:['Back to menu','返回菜单'], nextTrial:['Next trial','下一场试炼'], lost:['Trial failed','试炼失败'],
     won:['Trial cleared','试炼通关'], health:['The keeper fell','店主生命耗尽'], deadline:['Time expired before Wave 5 was resolved','时间耗尽，第 5 波尚未处理完'],
     bossLoss:['The Boss reached the shop','首领闯入了店铺'], tier:['T','T'], empty:['Empty','空位'], high:['High ground','高台'],
     sealed:['Dormant in Wave 6','第 6 波休眠'], pick:['Select a plot','选择塔位'], free:['Deploy','免费部署'],
@@ -157,7 +158,7 @@
       b.toggleAttribute('data-marked',run.marked(cell));
     });
     const primary = byId('primary'), shock = byId('shock');
-    primary.textContent = t(end ? 'retry' : run.state === 'prep' ? 'start' : run.state === 'paused' ? 'resume' : 'pause');
+    primary.textContent = t(run.state === 'prep' ? 'start' : run.state === 'paused' ? 'resume' : 'pause');
     primary.disabled = run.state === 'prep' && (!run.card || run.needsMark());
     shock.textContent = `${t('shock')} ${run.energy}%`;
     shock.disabled = run.state !== 'battle' || run.energy !== 100 || !run.enemies.some(run.combat.enemy);
@@ -178,8 +179,20 @@
         return b;
       }).filter(Boolean));
     }
-    put('threat',end ? `${t(run.state === 'won' ? 'won' : run.reason === 'boss' ? 'bossLoss' : run.reason)} · ${t('cleared')} ${run.cleared} · ${t('kills')} ${run.kills} · ${t('leaks')} ${run.leaks}`
-      : !run.card ? `${t('choose')} · ${threats[level][run.phase][lang]}` : threats[level][run.phase][lang]);
+    put('threat',!run.card ? `${t('choose')} · ${threats[level][run.phase][lang]}` : threats[level][run.phase][lang]);
+    const result=byId('trial-result'), showResult=end&&result.hidden;
+    result.hidden=!end;
+    byId('trial-controls').hidden=end;
+    if (end){
+      put('trial-result-title',t(run.state));
+      put('trial-result-reason',run.state==='lost' ? t(run.reason==='boss' ? 'bossLoss' : run.reason) : '');
+      put('trial-summary',`${t('cleared')} ${run.cleared} · ${t('kills')} ${run.kills} · ${t('leaks')} ${run.leaks}`);
+      byId('trial-next').hidden=run.state!=='won'||level===names.length-1;
+      if (showResult && !display.blocked()){
+        result.parentElement.scrollTop=0;
+        byId('trial-result-title').focus();
+      }
+    }
     const list = byId('action-list'), focused = document.activeElement?.dataset.action;
     list.replaceChildren();
     const add = (id,label,fn,disabled=false) => {
@@ -232,8 +245,13 @@
       const li=document.createElement('li'); li.textContent=`${t('phase')} ${e.phase} · ${t(e.kind)} ${e.delta > 0 ? '+' : ''}${e.delta}`; return li;
     }));
   }
+  function startTrialFromResult(i){
+    reset(i);
+    byId('cards').querySelector('button').focus({preventScroll:true});
+  }
+  byId('trial-replay').onclick=()=>startTrialFromResult(level);
+  byId('trial-next').onclick=()=>startTrialFromResult(level+1);
   byId('primary').onclick = ()=>{
-    if (run.state === 'won' || run.state === 'lost') return reset(level);
     if (run.state === 'prep') run.begin(); else run.pause();
     pending = null; note = ''; carry = 0; sync();
   };

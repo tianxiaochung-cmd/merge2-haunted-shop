@@ -40,18 +40,30 @@
         </div>
       </div>
       <section class="console" aria-label="Battle controls" data-label="controls">
-        <div class="commands">
-          <button id="primary" type="button" class="gold"></button>
-          <button id="shock" type="button"></button>
-        </div>
-        <p id="threat"></p>
-        <div id="cards" class="cards" role="group" aria-label="Phase cards" data-label="cards"></div>
-        <div class="actions">
-          <label for="plot-list" data-text="plot">Tower plot</label>
-          <select id="plot-list"></select>
-          <div id="action-list"></div>
-          <p id="selection"></p>
-          <p id="notice" role="status"></p>
+        <section id="trial-result" aria-labelledby="trial-result-title" hidden>
+          <h2 id="trial-result-title" tabindex="-1"></h2>
+          <p id="trial-result-reason"></p>
+          <p id="trial-summary"></p>
+          <div class="result-actions">
+            <button id="trial-replay" type="button" class="gold" data-text="retry">Retry trial</button>
+            <button id="trial-next" type="button" data-text="nextTrial" hidden>Next trial</button>
+            <a href="classic.html" data-text="resultMenu">Back to menu</a>
+          </div>
+        </section>
+        <div id="trial-controls">
+          <div class="commands">
+            <button id="primary" type="button" class="gold"></button>
+            <button id="shock" type="button"></button>
+          </div>
+          <p id="threat"></p>
+          <div id="cards" class="cards" role="group" aria-label="Phase cards" data-label="cards"></div>
+          <div class="actions">
+            <label for="plot-list" data-text="plot">Tower plot</label>
+            <select id="plot-list"></select>
+            <div id="action-list"></div>
+            <p id="selection"></p>
+            <p id="notice" role="status"></p>
+          </div>
         </div>
         <details id="ledger">
           <summary data-text="ledger">Workshop ledger</summary>

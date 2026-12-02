@@ -152,6 +152,67 @@ async function mergePair(p){
       }
       await p.locator(canvasSelector).waitFor();
     }
+    if(process.env.CLASSIC_RESULTS_ONLY){
+      for(const [viewport,mobile] of [[{width:1366,height:768},false],[{width:390,height:844},true]]){
+        const p=await open(viewport,{...legacy,heroHp:1},mobile);
+        const press=el=>mobile?el.tap():el.click();
+        const menu=async dialog=>{
+          const exit=dialog.getByRole('button',{name:'Back to menu'});
+          assert.ok(await exit.isVisible(),'result must offer a direct way back to the menu');
+          if(mobile) await exit.tap();
+          else {await exit.focus();await p.keyboard.press('Enter');}
+          await p.locator('#mode-menu').waitFor();
+          assert.equal(await p.evaluate(()=>document.activeElement.id),'mode-title');
+        };
+        await endless(p);
+        await p.evaluate(()=>{
+          startRaidWave();spawnRaidBatch({cadence:1});
+          mergeInProgress=true;reachShop(raidImps[0]);
+        });
+        const endlessResult=p.getByRole('dialog',{name:'Game over'});
+        await endlessResult.waitFor();
+        assert.ok(await endlessResult.getByRole('button',{name:'Play again'}).isVisible());
+        await menu(endlessResult);
+        await endless(p);
+        await press(endlessResult.getByRole('button',{name:'Play again'}));
+        assert.equal(await p.evaluate(()=>hero.hp),10);
+        if(await p.locator('#decree-overlay').isVisible())await press(p.locator('.decree-card').first());
+        await press(p.locator('#btn-modes'));
+
+        const challenge=p.locator('#challenge-overlay');
+        for(const win of [true,false]){
+          await press(p.locator('#mode-levels'));await press(p.locator('[data-level="1"]'));
+          await press(challenge.getByRole('button',{name:'Start',exact:true}));
+          await p.evaluate(win=>{finishMapTransition();finishLevel(win?undefined:'heroLost');},win);
+          await challenge.waitFor();
+          assert.match(await challenge.locator('h2').textContent(),win?/cleared/i:/failed/i);
+          assert.ok(await challenge.getByRole('button',{name:win?'Play again':'Retry',exact:true}).isVisible());
+          assert.ok(await challenge.getByRole('button',{name:'Back to menu'}).isVisible());
+          if(win){
+            assert.ok(await challenge.getByRole('button',{name:'Next level'}).isVisible());
+            await press(challenge.getByRole('button',{name:'Level select'}));
+            await p.locator('#level-menu').waitFor();
+            await press(p.locator('#btn-modes'));
+          }else await menu(challenge);
+        }
+
+        for(const loss of [false,true]){
+          await press(p.locator('#mode-blitz'));
+          await p.evaluate(loss=>{
+            if(loss){hero.hp=1;startRaidWave();spawnRaidBatch({cadence:1});reachShop(raidImps[0]);}
+            else {run.score=460;tickChallenge(run.deadline);}
+          },loss);
+          await challenge.waitFor();
+          assert.match(await challenge.locator('h2').textContent(),/Blitz complete/i);
+          assert.ok(await challenge.getByRole('button',{name:'Play again'}).isVisible());
+          await menu(challenge);
+        }
+        await p.context().close();
+      }
+      assert.deepEqual(errors,[]);
+      console.log('Classic results: Endless defeat during merge, both Level and Blitz outcomes, replay and menu; desktop/touch, zero browser errors');
+      return;
+    }
     if(process.env.CLASSIC_FIELD_ONLY){
       for(const [viewport,mobile] of [[{width:1366,height:768},false],[{width:390,height:844},true]]){
         const field=await open(viewport,{...legacy,board:[],coins:2000},mobile);

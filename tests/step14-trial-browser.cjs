@@ -8,9 +8,10 @@ const { PNG } = require(process.env.PNG_MODULE || 'pngjs');
 
 const root = path.join(__dirname,'..');
 const output = fs.mkdtempSync(path.join(os.tmpdir(),'haunted-trial-'));
-const mime = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.png':'image/png'};
+const mime = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.png':'image/png',
+  '.svg':'image/svg+xml','.wav':'audio/wav','.ogg':'audio/ogg','.ttf':'font/ttf'};
 const server = http.createServer((req,res)=>{
-  const pathname = new URL(req.url,'http://localhost').pathname;
+  const pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
   if (pathname === '/favicon.ico') return res.writeHead(204).end();
   const file = path.resolve(root,pathname === '/' ? 'index.html' : '.'+pathname);
   if (!file.startsWith(root+path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return res.writeHead(404).end();
@@ -542,13 +543,68 @@ async function castleCheck(p,touch,w,h,arm){
   await p.screenshot({path:path.join(output,`${w}x${h}-${arm}-castle-clear.png`)});
   console.log(`${w}x${h} ${arm}: Castle won, W7, shopkeeper ${result.hp} HP, Boss ${result.boss}, ${result.time/1000}s`);
 }
+async function resultsCheck(p,touch){
+  const press=el=>touch?el.tap():el.click();
+  await p.evaluate(()=>{
+    const create=HauntedTrial.create;
+    HauntedTrial.create=(...args)=>(window.resultRun=create(...args));
+  });
+  const finish=async win=>assert.equal(await p.evaluate(win=>{
+    const run=window.resultRun;
+    if(win)run.cleared=run.spec.waves.length-1;
+    run.choose('business');run.begin();
+    if(!win)run.hp=0;
+    for(let i=0;i<200&&run.state==='battle';i++){
+      for(const enemy of run.enemies)enemy.hp=0;
+      run.tick();
+    }
+    return run.state;
+  },win),win?'won':'lost');
+  await press(p.getByRole('button',{name:'Castle',exact:true}));
+  await press(p.getByRole('button',{name:'Graveyard',exact:true}));
+  await finish(true);
+  const result=p.locator('#trial-result');
+  const exit=result.getByRole('link',{name:'Back to menu'});
+  await exit.waitFor({timeout:5000});
+  assert.match(await result.locator('h2').textContent(),/Trial cleared/);
+  assert.match(await result.locator('#trial-summary').textContent(),/Waves resolved 3/);
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'trial-result-title');
+  const fit=await exit.evaluate(el=>{
+    const b=el.getBoundingClientRect();
+    return {height:b.height,left:b.left,right:b.right,top:b.top,bottom:b.bottom,width:innerWidth,viewport:innerHeight};
+  });
+  assert.ok(fit.height>=44&&fit.left>=0&&fit.right<=fit.width&&fit.top>=0&&fit.bottom<=fit.viewport,JSON.stringify(fit));
+  await result.screenshot({path:path.join(output,`result-${p.viewportSize().width}.png`)});
+  await press(result.getByRole('button',{name:'Next trial'}));
+  assert.equal(await p.getByRole('button',{name:'Castle',exact:true}).getAttribute('aria-pressed'),'true');
+  await finish(false);
+  await result.waitFor();
+  assert.match(await result.locator('h2').textContent(),/Trial failed/);
+  assert.match(await result.locator('#trial-result-reason').textContent(),/keeper fell/);
+  assert.equal(await result.getByRole('button',{name:'Next trial'}).isVisible(),false);
+  await press(result.getByRole('button',{name:'Retry trial'}));
+  assert.equal(await result.isVisible(),false);
+  assert.deepEqual((await state(p)).slice(1),['Workshop 12','Phase 1 · Wave 1/7','HP 10/10']);
+  await finish(false);
+  await result.waitFor();
+  if(touch){
+    await press(p.locator('#language'));
+    assert.ok(await result.getByRole('link',{name:'返回菜单'}).isVisible());
+    await press(p.locator('#language'));
+    await exit.tap();
+  }else{
+    await exit.focus();await p.keyboard.press('Enter');
+  }
+  await p.waitForURL('**/classic.html');
+  await p.locator('#mode-menu').waitFor();
+}
 async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
   const browser=await chromium.launch({channel:'chrome',args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const issues=[];
   try {
-    if (!process.env.TRIAL_ANIMATION_ONLY && !process.env.TRIAL_STEP16_ONLY && !process.env.TRIAL_CASTLE_ONLY)
+    if (!process.env.TRIAL_ANIMATION_ONLY && !process.env.TRIAL_STEP16_ONLY && !process.env.TRIAL_CASTLE_ONLY && !process.env.TRIAL_RESULTS_ONLY)
       await portraitFallback(browser,base,issues);
     if (process.env.TRIAL_PORTRAIT_ONLY){assert.deepEqual(issues,[]); return;}
     const records=[];
@@ -558,7 +614,7 @@ async function main(){
       const context=await browser.newContext({viewport:{width:w,height:h},hasTouch:touch,isMobile:touch});
       const p=await context.newPage();
       p.on('pageerror',e=>issues.push(e.message));
-      p.on('console',msg=>{if(msg.type()==='error')issues.push(msg.text());});
+      p.on('console',msg=>{if(msg.type()==='error')issues.push(`${msg.text()} ${msg.location().url}`);});
       await p.addInitScript(value=>{
         const key='haunted-shop-save-rebuild-v2';
         if (!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify(value));
@@ -568,6 +624,13 @@ async function main(){
       assert.equal(new URL(p.url()).pathname,'/trial.html');
       assert.equal(await p.getByRole('link',{name:'Classic game'}).getAttribute('href'),'classic.html');
       const storage=(await state(p))[0];
+      if(process.env.TRIAL_RESULTS_ONLY){
+        await resultsCheck(p,touch);
+        assert.equal(await p.evaluate(()=>JSON.stringify({...localStorage})),storage);
+        console.log(`${w}x${h}: trial victory, defeat, next trial, replay and menu`);
+        await context.close();
+        continue;
+      }
       if(process.env.TRIAL_CASTLE_ONLY){
         await castleCheck(p,touch,w,h,process.env.TRIAL_CASTLE_ECONOMY||'fixed');
         await context.close();
@@ -675,7 +738,8 @@ async function main(){
           if (phase===2) await p.locator('#cards button').nth(2).waitFor({timeout:30000});
         }
         await p.getByRole('button',{name:'Retry trial'}).waitFor({timeout:30000});
-        assert.match(await p.locator('#threat').textContent(),/Trial cleared.*Waves resolved 3/);
+        assert.match(await p.locator('#trial-result-title').textContent(),/Trial cleared/);
+        assert.match(await p.locator('#trial-summary').textContent(),/Waves resolved 3/);
       }
       assert.equal((await state(p))[0],storage);
       await p.reload();

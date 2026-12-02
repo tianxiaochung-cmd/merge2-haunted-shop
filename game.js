@@ -2634,7 +2634,7 @@ function initThree(){
 //  MODE FLOW
 // ═══════════════════════════════════════════════════════════
 Object.assign(GAME_COPY.en,{
-  chooseMode:'Choose a mode', backModes:'Back to modes', endlessMode:'Endless', continueMode:'Continue',
+  chooseMode:'Choose a mode', backModes:'Back to modes', resultMenu:'Back to menu', endlessMode:'Endless', continueMode:'Continue',
   craftOffering:'Craft an offering',offeringMatch:'Matching piece',offeringCancel:'Cancel',offeringCraft:'Craft',
   offeringPlot:(r,c)=>`Row ${r}, column ${c}`,
   offeringOdds:(tier,chance,coins,hp,energy)=>`2 × ${itemName(tier)} · ${chance}% chance. Success: one offering worth ${coins} coins, +${hp} HP and +${energy}% charge. Failure: lose one piece.`,
@@ -2672,7 +2672,7 @@ Object.assign(GAME_COPY.en,{
   blitzDone:'Blitz complete!', newBest:'NEW BEST!'
 });
 Object.assign(GAME_COPY.zh,{
-  chooseMode:'选择模式', backModes:'返回模式选择', endlessMode:'无尽模式', continueMode:'继续',
+  chooseMode:'选择模式', backModes:'返回模式选择', resultMenu:'返回菜单', endlessMode:'无尽模式', continueMode:'继续',
   craftOffering:'合制供品',offeringMatch:'配对棋子',offeringCancel:'取消',offeringCraft:'合制',
   offeringPlot:(r,c)=>`第 ${r} 行，第 ${c} 列`,
   offeringOdds:(tier,chance,coins,hp,energy)=>`消耗 2 枚${itemName(tier)}，成功率 ${chance}%。成功后可上供，获得 ${coins} 金币、恢复 ${hp} 点生命、充能 ${energy}%。失败则损失 1 枚棋子。`,
@@ -2763,7 +2763,7 @@ function showLevels(){
   document.getElementById('level-menu-title').focus({preventScroll:true});
 }
 function backToModes(){
-  if(mergeInProgress)return;
+  if(mergeInProgress&&!defeatedShopkeeper&&!run?.done)return;
   if(mapTransition)finishMapTransition();
   if(mode==='endless'){
     endlessPending=pendingCoins;saveGame();
@@ -2772,6 +2772,7 @@ function backToModes(){
   clearSelection();
   resetRaid(30);
   armTool(null);
+  document.getElementById('overlay').classList.remove('show');
   document.getElementById('challenge-overlay').classList.remove('show');
   document.getElementById('toast-container').replaceChildren();
   if(renderer)cancelCanvasPointer();
@@ -3230,7 +3231,7 @@ function finishLevel(reason){
   var actions=[];
   if(stars&&id<LEVELS.length)actions.push(['nextLevel',function(){showLevelBrief(id+1);}]);
   actions.push([stars?'replay':'retryLevel',function(){showLevelBrief(id);}]);
-  actions.push(['backLevels',function(){mode=null;run=null;showLevels();}]);
+  actions.push(['backLevels',showLevels],['resultMenu',backToModes]);
   showChallengeDialog(stars?'levelWon':'levelLost',[],function(body){
     if(!stars){copyLine(body,reason||'heroLost');return;}
     body.insertAdjacentHTML('beforeend',starMarkup(stars));
@@ -3256,7 +3257,7 @@ function finishBlitz(){
     copyLine(body,'blitzConversion',payout.base);
     if(payout.bonus)copyLine(body,'blitzRecordCoins',payout.bonus);
     copyLine(body,'walletReward',payout.total).className='result-highlight';
-  },[['replay',function(){startChallenge(0);}],['backModes',backToModes]]);
+  },[['replay',function(){startChallenge(0);}],['resultMenu',backToModes]]);
 }
 
 Object.assign(GAME_COPY.en,{
@@ -3385,6 +3386,7 @@ if(document.readyState==='complete'){startGame();}
 else{window.addEventListener('load',startGame);}
 
 document.getElementById('btn-restart').addEventListener('click',function(){hideModal();startEndless(true);});
+document.getElementById('btn-result-menu').addEventListener('click',backToModes);
 document.getElementById('mode-endless').addEventListener('click',function(){startEndless(false);});
 document.getElementById('mode-levels').addEventListener('click',showLevels);
 document.getElementById('mode-blitz').addEventListener('click',function(){startChallenge(0);});

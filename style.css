@@ -510,6 +510,8 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 }
 #modal h2{font-size:21px;color:var(--orange);margin-bottom:10px;}
 #modal p{font-size:13px;color:var(--dim);margin-bottom:16px;line-height:1.6;white-space:pre-line;}
+#game-over-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;}
+#game-over-actions .btn{flex:1 1 auto;min-height:46px;}
 
 /* ── keyframes ────────────────────────────────────────────── */
 @keyframes float-up{0%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}80%{opacity:1;transform:translateX(-50%) translateY(-44px) scale(1.1)}100%{opacity:0;transform:translateX(-50%) translateY(-58px) scale(.9)}}
