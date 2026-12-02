@@ -479,11 +479,15 @@ async function combatCheck(p,touch,w,h){
           const wind=run.combat.visuals.find(s=>s.kind==='wind'), rig=wind&&args[3](wind);
           const fx=root.getObjectByName(`Attack FX: ${qa.tier===2?'gust':'gale'}`);
           if(rig && fx?.children[0]?.material.map){
+            const sprite=fx.children[0], camera=args[2];
             const mouth=ShopVisuals.windMouth(rig,qa.tier,new THREE.Vector3());
             const origin=fx.getWorldPosition(new THREE.Vector3());
-            const forward=new THREE.Vector3(1,0,0).applyQuaternion(fx.quaternion);
-            qa.wind=fx.children.length===1&&mouth.distanceTo(origin)<1e-6&&
-              forward.x*wind.axis.c+forward.z*wind.axis.r>.999;
+            const cast=qa.windCasts.get(wind.id)??{origin,tex:sprite.material.map,
+              mouth:origin.distanceTo(mouth)<.16,start:wind.start,duration:wind.until-wind.start};
+            qa.windCasts.set(wind.id,cast);
+            const along=(origin.x-cast.origin.x)*wind.axis.c+(origin.z-cast.origin.z)*wind.axis.r;
+            cast.visible ||= cast.mouth&&fx.children.length===1&&sprite.quaternion.angleTo(camera.quaternion)<1e-5&&
+              along>.6&&cast.tex!==sprite.material.map&&sprite.material.opacity>.75;
           }
         }
         const bat=root.getObjectByName('Attack FX: bat');
@@ -507,7 +511,7 @@ async function combatCheck(p,touch,w,h){
     await p.evaluate((tier)=>{
       const qa=window.step16QA;qa.tier=tier;qa.hits=0;qa.names=[];qa.batPose=[];qa.host=false;
       Object.assign(qa,{rig:null,run:null,startAt:null,markerAt:null,reverse:false,walking:false,
-        strike:false,rearFacing:false,markStrike:false,slow:false,wind:false,
+        strike:false,rearFacing:false,markStrike:false,slow:false,windCasts:new Map(),
         trafficRigs:[],trafficMargin:Infinity,outside:null,roadsObserved:false,friends:false,sill:false});
     },tier);
     await tap('#levels button:nth-child(2)');
@@ -521,7 +525,6 @@ async function combatCheck(p,touch,w,h){
     await tap('#primary');
     // Effects can expire sooner than a screenshot (especially on software GL).
     await p.waitForFunction(kind=>window.step16QA.names.includes(`Attack FX: ${kind}`),expected[tier]);
-    if(tier===2||tier===8) await p.waitForFunction(()=>window.step16QA.wind);
     if(tier===2){
       await p.waitForFunction(()=>window.step16QA.roadsObserved);
       const proof=await p.evaluate(()=>{
@@ -546,8 +549,14 @@ async function combatCheck(p,touch,w,h){
     }
     if(tier===7) assert.equal(await p.evaluate(()=>window.step16QA.motion),false);
     await p.waitForFunction(()=>window.step16QA.hits>0);
-    const width={1:136,2:184,4:88,5:192,6:112,7:176,8:184}[tier];
+    const width={1:136,2:196,4:88,5:192,6:112,7:176,8:196}[tier];
     if(width) await p.waitForFunction(({width,tier})=>window.step16QA.frames?.[width]>=(tier===7?1:2),{width,tier});
+    if(tier===2||tier===8){
+      await p.waitForFunction(()=>[...window.step16QA.windCasts.values()].filter(c=>c.visible).length>=2);
+      const casts=await p.evaluate(()=>[...window.step16QA.windCasts.values()].slice(0,2).map(c=>[c.start,c.duration,c.visible]));
+      assert.equal(casts[1][0]-casts[0][0],tier===2?4000:5500);
+      assert.ok(casts.every(([,ms,visible])=>visible&&ms===(tier===2?1300:1450)));
+    }
     await tap('#primary');
     const after=await field.screenshot({path:path.join(output,`${w}x${h}-step16-T${tier}.png`)});
     assert.ok(!before.equals(after) && palette(after)>100,`${w}x${h} T${tier} rendered frames`);

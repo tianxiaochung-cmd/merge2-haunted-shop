@@ -3,16 +3,17 @@ import {writeFileSync} from 'node:fs';
 import {cues,sample,samples} from '../../trial-pixelfx.mjs';
 
 globalThis.PixelArt={effectFrame:(w,h,rgba)=>({w,h,rgba})};
-const entries=Object.entries(cues), width=Math.max(...entries.map(([,cue])=>cue.box[0]))*samples;
+const entries=Object.entries(cues), width=Math.max(...entries.map(([,cue])=>cue.box[0]*(cue.samples||samples)));
 const height=entries.reduce((sum,[,cue])=>sum+cue.box[1],0), pixels=Buffer.alloc(width*height*4);
 const metadata={};
 let top=0;
 for(const [name,cue] of entries){
-  const {box,px,flat,breadth,duration}=cue;
+  const {box,px,flat,duration}=cue;
   const [w,h]=box;
-  metadata[name]={box,px,flat,breadth,duration,top};
-  for(let i=0;i<samples;i++){
-    const {rgba}=sample(name,(i+.1)/(samples-1),true);
+  const count=cue.samples||samples;
+  metadata[name]={box,px,flat,duration,samples:count,top};
+  for(let i=0;i<count;i++){
+    const {rgba}=sample(name,(i+.1)/(count-1),true);
     for(let y=0;y<h;y++)
       pixels.set(rgba.subarray(y*w*4,(y+1)*w*4),((top+y)*width+i*w)*4);
   }

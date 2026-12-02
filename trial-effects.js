@@ -14,7 +14,8 @@ var TrialEffects = (function(){
         atlas.encoding=THREE.sRGBEncoding;atlas.generateMipmaps=false;
         const cache=new Map();
         pixel={cues,sample(kind,progress,motion){
-          const index=motion?Math.floor(Math.max(0,Math.min(1,progress))*(samples-1)):3;
+          const count=cues[kind].samples||samples;
+          const index=motion?Math.floor(Math.max(0,Math.min(1,progress))*(count-1)):Math.floor(count/3);
           const key=`${kind}:${index}`;
           if(!cache.has(key)){
             const {box:[w,h],top}=cues[kind], texture=atlas.clone();
@@ -29,11 +30,11 @@ var TrialEffects = (function(){
     document.head.appendChild(script);
   }
 
-  function windHeadings(combat){
+  function windHeadings(combat,now){
     const headings=new Map();
     for(const shot of combat.effects) if(shot.tier===2||shot.tier===8)
       headings.set(shot.source,Math.atan2(shot.axis.c,shot.axis.r));
-    for(const shot of combat.visuals) if(shot.kind==='wind')
+    for(const shot of combat.visuals) if(shot.kind==='wind'&&now-shot.start<=100)
       headings.set(shot.source,Math.atan2(shot.axis.c,shot.axis.r));
     return headings;
   }
@@ -74,10 +75,12 @@ var TrialEffects = (function(){
         model=ShopVisuals.item(3);
         view.scale.setScalar(.54);view.add(model);
       } else if (pixelKinds.includes(kind)){
-        const fxMat=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide});
+        // Keep a wind cast readable even when its muzzle is next to tall scenery.
+        const fxMat=new THREE.MeshBasicMaterial({transparent:true,depthTest:kind!=='wind',depthWrite:false,side:THREE.DoubleSide});
         sprite=new THREE.Mesh(plane,fxMat);
+        if (kind==='wind') sprite.renderOrder=10;
         sprite.visible=false;
-        if (['flame','wind','ray','pulse'].includes(kind)) sprite.rotation.x=-Math.PI/2;
+        if (['flame','ray','pulse'].includes(kind)) sprite.rotation.x=-Math.PI/2;
         else sprite.quaternion.copy(camera.quaternion);
         view.add(sprite);
         if (!shot.manual && !['coin','offer','flame','wind'].includes(kind)){
@@ -157,22 +160,31 @@ var TrialEffects = (function(){
             fire ? {r:origin.r+(shot.center.r-origin.r)*travel,c:origin.c+(shot.center.c-origin.c)*travel} :
             wind ? origin : shot.center || origin;
           ground(view,pos,ray||fire ? .32 : .12);
+          let growth=1;
           if (wind){
-            const rig=windTower(shot);
-            if (rig) view.position.copy(root.worldToLocal(ShopVisuals.windMouth(rig,shot.tier,mouth)));
-            else view.position.addScaledVector(mouth.set(axis.c,.5,axis.r),.29);
+            // Snapshot the muzzle so a sale or a turn cannot move a tornado already in flight.
+            if (!entry.launch){
+              const rig=windTower(shot);
+              entry.launch=rig ? root.worldToLocal(ShopVisuals.windMouth(rig,shot.tier,mouth)).clone() :
+                view.position.clone().add(mouth.set(axis.c*.36,.08,axis.r*.36));
+            }
+            const progress=motion ? f : .48;
+            const travel=Math.max(0,shot.reach-.38)*(1-(1-progress)**1.35);
+            view.position.copy(entry.launch);
+            view.position.x+=axis.c*travel;view.position.z+=axis.r*travel;
+            view.position.y+=(.02-entry.launch.y)*Math.min(1,progress*3.4);
+            growth=.38+.62*Math.min(1,progress*5.5);
           }
-          if (ray||fire||wind) view.rotation.y=-Math.atan2(axis.r,axis.c);
+          if (ray||fire) view.rotation.y=-Math.atan2(axis.r,axis.c);
           if (marker) marker.visible=!pixel || !motion && !ray;
           if (pixel){
             const name=wind ? (shot.tier===8?'gale':'gust') : kind;
             const cue=pixel.cues[name], [w,h,x,y]=cue.box;
-            const unit=cue.px*(ray||fire||reward ? 1 : wind ? Math.max(.20,shot.reach-.28) :
+            const unit=cue.px*(ray||fire||reward ? 1 : wind ? growth :
               shot.manual ? .55 : shot.radius||shot.reach);
-            const breadth=cue.breadth||1;
             sprite.visible=true;
-            sprite.scale.set(w*unit,h*unit*breadth,1);
-            if (cue.flat) sprite.position.set((x+w/2)*unit,0,(y+h/2)*unit*breadth);
+            sprite.scale.set(w*unit,h*unit,1);
+            if (cue.flat) sprite.position.set((x+w/2)*unit,0,(y+h/2)*unit);
             else {
               sprite.quaternion.copy(camera.quaternion);
               sprite.position.set((x+w/2)*unit,-(y+h/2)*unit,0).applyQuaternion(camera.quaternion);
@@ -182,7 +194,7 @@ var TrialEffects = (function(){
               if (!sprite.material.map) sprite.material.needsUpdate=true;
               sprite.material.map=texture;
             }
-            sprite.material.opacity=motion ? Math.min(1,(1-f)*3.2) : .6;
+            sprite.material.opacity=motion ? Math.min(1,(1-f)*(wind ? 5 : 3.2)) : wind ? .8 : .6;
           }
         }
       }

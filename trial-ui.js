@@ -412,7 +412,7 @@
         const seconds=run.time/1000, motion=!reduce.matches, battling=run.state==='battle';
         const possession=run.combat.possession;
         const airborne=new Set(run.combat.effects.filter(s=>s.kind==='head').map(s=>s.source));
-        const wind=TrialEffects.windHeadings(run.combat);
+        const wind=TrialEffects.windHeadings(run.combat,run.time);
         for (const [cell,model] of towers) if (run.board.get(cell)?.id !== model.userData.id ||
             run.board.get(cell)?.tier !== model.userData.tier) {group.remove(model); towers.delete(cell);}
         for (const [cell,p] of run.board){

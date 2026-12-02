@@ -1,5 +1,6 @@
 var TrialCombat = (function(TD){
   const step = 50, epsilon = 1e-8;
+  const windVisualMs = {2:1300,8:1450};
   const rules = [
     null,
     {reach:1.50,cool:1000,windup:150},
@@ -75,7 +76,7 @@ var TrialCombat = (function(TD){
       const cue = [null,'flame','wind','bat','ray','spray','pulse','head','wind'][tier];
       signal({...shot,center,reach,at:s.time+travel,manual:true},cue,
         tier===4 ? Math.max(step,reach/rules[4].speed*1000) :
-          tier===2||tier===5||tier===6||tier===8 ? 280 : travel);
+          windVisualMs[tier] || (tier===5||tier===6 ? 280 : travel));
     }
     function release(){
       if (!hold) return;
@@ -205,7 +206,7 @@ var TrialCombat = (function(TD){
       if (tier === 1){
         if (inside(origin,target,reach)) direct(shot,target,4.5,true);
       } else if (tier === 2 || tier === 8){
-        signal(shot,'wind',350);
+        signal(shot,'wind',windVisualMs[tier]);
         for (const e of living()) if (cone(shot,e)){
           const primary = tier === 8 && e === target, boss = e.kind === 'boss';
           direct(shot,e,tier === 2 ? 4 : primary ? 72 : 8,primary);

@@ -2342,7 +2342,7 @@ function doMerge(r1,c1,r2,c2){
 function tickIdle(dt,elapsed=dt){
   idleT+=elapsed;
   var thrown=new Set((classicCombat?.combat.effects||[]).filter(shot=>shot.kind==='head').map(shot=>shot.source));
-  var wind=classicCombat&&TrialEffects.windHeadings(classicCombat.combat);
+  var wind=classicCombat&&TrialEffects.windHeadings(classicCombat.combat,classicCombat.time);
   itemGroup.children.forEach(function(mesh){
     var d=mesh.userData,cell=board[d.r][d.c];
     if(!cell||cell.mesh!==mesh)return;
