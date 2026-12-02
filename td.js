@@ -88,29 +88,51 @@ var HauntedDefense = (function(){
   var roadTails=['18 08 07 06','65 64 63 62 61 60','57 47 37 27','64 65 66 56',
     '49 39 29 28','52 51 41 31 32 33 43','49 39 29 19 09','27 17 16 06',
     '72 71 61 60','55 45 35 34','27 26 16 17 07','35 45 44 43'];
+  // Keep the original approaches and sites; the second straight returns along the lower shore.
+  var shoreTails=[
+    [9,'46 56 55 54 53 52 51 50'],[25,'70 71 72 73 74 75 76'],[18,'67 66 65 64 63 62 61 60'],
+    [26,'76 75 74 73 72 71 70'],[19,'59 58 57 56 55 54 53 52 51 50'],[22,'61 71 72 73 74 75 76 77'],
+    [23,'59 58 57 56 55 54 53 52 51 50'],[17,'56 66 65 64 63 62 61 60'],[27,'70 80 81 82 83 84 85 86'],
+    [20,'30 40 50 60 70 80 81 82 83 84 85 86 87'],[21,'67 77 76 75 74 73 72 71 70'],[18,'61 71 72 73 74 75 76 77 78']
+  ];
   var extraSites=[['tree',55],['rocks',42],['scarecrow',38],['bush',30],
     ['lamppost',36],['graves',54],['pumpkins',42]];
   var classicMaps=maps.map(function(base){
     var path=base.path.concat(roadTails[base.id].split(' ').map(s=>index(+s[0],+s[1],base)));
-    var pathIndex=new Map(path.map((cell,i)=>[cell,i]));
-    var cells=Array.from({length:base.width*base.height},(_,i)=>i);
-    var build=cells.filter(cell=>!pathIndex.has(cell)),buildSet=new Set(build);
+    var oldRoad=new Set(path);
     var structures=base.structures.slice(),reserved=new Set(structures.map(s=>s.cell));
     var roadGap=cell=>Math.min(...path.map(step=>distance(cell,step,base)));
     var closeToKeeper=cell=>distance(cell,path.at(-1),base)<2;
-    var sites=build.filter(cell=>!base.buildSet.has(cell)&&!reserved.has(cell)).sort((a,b)=>
+    var sites=Array.from({length:base.width*base.height},(_,i)=>i)
+      .filter(cell=>!oldRoad.has(cell)&&!base.buildSet.has(cell)&&!reserved.has(cell)).sort((a,b)=>
       closeToKeeper(a)-closeToKeeper(b)||Math.abs(roadGap(a)-1)-Math.abs(roadGap(b)-1)||
       (a*17+base.id*7)%29-(b*17+base.id*7)%29);
-    var placements=sites.slice(0,5).concat(base.locks.filter(cell=>buildSet.has(cell)&&!reserved.has(cell))).slice(0,5);
+    var placements=sites.slice(0,5).concat(base.locks.filter(cell=>!oldRoad.has(cell)&&!reserved.has(cell))).slice(0,5);
     for(var i=0;i<placements.length;i++){
       var cell=placements[i],[kind,hp]=extraSites[(base.id+i)%extraSites.length];
       structures.push({cell:cell,kind:kind,hp:hp+4*Math.floor(base.id/3),reward:{type:'plot'}});
       reserved.add(cell);
     }
-    return {...base,path,pathIndex,build,buildSet,cells,structures,
+    var [join,shore]=shoreTails[base.id],height=base.height+3;
+    path=path.slice(0,join).concat(shore.split(' ').map(s=>index(+s[0],+s[1],base)));
+    var turn=col(path.at(-1),base), left=turn===0;
+    path.push(index(height-2,turn,base));
+    for(var i=0;i<base.width;i++)path.push(index(height-1,left?i:base.width-1-i,base));
+    var pathIndex=new Map(path.map((cell,i)=>[cell,i]));
+    var cells=Array.from({length:base.width*height},(_,i)=>i);
+    var build=cells.filter(cell=>!pathIndex.has(cell)),buildSet=new Set(build);
+    [2,base.width-3].forEach(function(c,i){
+      var cell=index(height-2,c,base),[kind,hp]=extraSites[(base.id+i*2)%extraSites.length];
+      structures.push({cell,kind,hp:hp+4*Math.floor(base.id/3),reward:{type:'plot'}});
+      reserved.add(cell);
+    });
+    var expansion=sites.filter(cell=>!reserved.has(cell)&&buildSet.has(cell));
+    for(var cell of build)
+      if(!reserved.has(cell)&&row(cell,base)>=base.height&&col(cell,base)%3===0)expansion.push(cell);
+    return {...base,height,legacyHeight:base.height,path,pathIndex,build,buildSet,cells,structures,
       high:base.high.filter(cell=>buildSet.has(cell)&&!reserved.has(cell)),
       locks:base.locks.filter(cell=>buildSet.has(cell)&&!reserved.has(cell)),
-      expansion:sites.filter(cell=>!reserved.has(cell)).sort((a,b)=>a-b)};
+      expansion:expansion.sort((a,b)=>a-b)};
   });
   var routeScores=maps.map(function(map){return routeScore(map.path);});
   var weights=[[55,33,12],[40,30,15,10,5],[32,24,16,12,8,5,3],[25,22,16,13,10,7,5,2]];
@@ -153,34 +175,42 @@ var HauntedDefense = (function(){
       return {kind:kind,hp:hp,coins:coins};
     });
   }
-  function residentRoutes(map,offRoad=false){
-    var nodes=new Map(),key=(r,c)=>r+','+c;
+  function roadDistance(r,c,from,to){
+    var dr=to.r-from.r,dc=to.c-from.c;
+    var t=Math.max(0,Math.min(1,((r-from.r)*dr+(c-from.c)*dc)/(dr*dr+dc*dc||1)));
+    return Math.hypot(r-from.r-dr*t,c-from.c-dc*t);
+  }
+  function residentGardens(map){
+    var candidates=[];
     var entry=routePoint(map,0),door=routePoint(map,-map.leadIn-1.12);
-    var approach=routePoint(map,-1);
-    var dr=door.r-entry.r,dc=door.c-entry.c,length=dr*dr+dc*dc;
-    function onApproach(r,c){
-      var t=Math.max(0,Math.min(1,((r-entry.r)*dr+(c-entry.c)*dc)/length));
-      return Math.hypot(r-entry.r-dr*t,c-entry.c-dc*t)<.9;
+    function garden(r,c,dr,dc){
+      if([0,.5,1].some(t=>roadDistance(r+t*dr,c+t*dc,entry,door)<1.6))return;
+      candidates.push([{r,c},{r:r+dr,c:c+dc}]);
     }
-    for(var r=-1;r<=map.height;r++)for(var c=-1;c<=map.width;c++){
-      var cell=index(r,c,map),inside=r>=0&&r<map.height&&c>=0&&c<map.width;
-      var entrance=offRoad?onApproach(r,c):r===approach.r&&c===approach.c;
-      var road=offRoad?map.pathIndex.has(cell):cell===map.path[0]||cell===map.path.at(-1);
-      if(entrance||inside&&(road||map.buildSet.has(cell)||
-        map.structures.some(s=>s.cell===cell)))continue;
-      nodes.set(key(r,c),{r:r,c:c,neighbors:[]});
+    for(var r=1;r<map.height-2;r++){garden(r,-1,1,0);garden(r,map.width,1,0);}
+    for(var c=1;c<map.width-2;c++){garden(-1,c,0,1);garden(map.height,c,0,1);}
+    var first=candidates[(map.id*7+1)%candidates.length];
+    return [first,candidates.reduce((best,pair)=>
+      roadDistance(first[0].r,first[0].c,...pair)>roadDistance(first[0].r,first[0].c,...best)?pair:best)];
+  }
+  function inGarden(r,c,garden){
+    return roadDistance(r,c,...garden)<=.25;
+  }
+  function onRoad(map,progress,r,c){
+    var first=Math.max(0,Math.floor(progress)-2),last=Math.min(map.path.length-1,Math.ceil(progress)+2);
+    var prev=routePoint(map,first||-map.leadIn-1.12);
+    for(var i=first;i<=last;i++){
+      var next=routePoint(map,i);
+      if(roadDistance(r,c,prev,next)<=.30)return true;
+      prev=next;
     }
-    for(var node of nodes.values())node.neighbors=[[0,1],[0,-1],[1,0],[-1,0]]
-      .map(([dr,dc])=>nodes.get(key(node.r+dr,node.c+dc))).filter(Boolean);
-    var connected=new Set([nodes.values().next().value]);
-    for(var point of connected)for(var next of point.neighbors)connected.add(next);
-    return Array.from(connected);
+    return false;
   }
   // Battle rules use route progress; bodies share a continuous ground plane for locomotion.
   function actorTraffic(){
     var last=new Map();
     var turns=[0,.52,-.52,1.05,-1.05,1.57,-1.57,2.09,-2.09];
-    var options=[[0,0],[0,.58],[0,-.58],[-.6,0],[.6,0],
+    var options=[[0,0],[0,.28],[0,-.28],[0,.58],[0,-.58],[-.6,0],[.6,0],
       [-.48,.63],[-.48,-.63],[.48,.63],[.48,-.63],[0,.91],[0,-.91],[-1,0],[1,0]];
     function free(body,from,to,others){
       if(body.canStand&&(!body.canStand(to.r,to.c)||!body.canStand((from.r+to.r)/2,(from.c+to.c)/2)))return false;
@@ -352,7 +382,7 @@ var HauntedDefense = (function(){
   return {maps:maps,classicMaps:classicMaps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
     routePoint:routePoint,speedCap:speedCap,funding:funding,recycleValue:recycleValue,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
-    enemy:enemy,wavePlan:wavePlan,residentPlan:residentPlan,residentRoutes:residentRoutes,actorTraffic:actorTraffic,
+    enemy:enemy,wavePlan:wavePlan,residentPlan:residentPlan,residentGardens:residentGardens,inGarden:inGarden,onRoad:onRoad,actorTraffic:actorTraffic,
     waveSettlement:waveSettlement,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
     attackRange:attackRange,inRange:inRange,towerTarget:towerTarget,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();

@@ -118,24 +118,21 @@ test('new enemy families rotate through existing wave slots without changing Bos
   for(const kind of ['cat','raven','skeleton','zombie','scarecrow','specter','vampire'])assert.ok(seen.has(kind),kind);
 });
 
-test('resident routes reach all four outskirts without crossing roads, plots or the entrance',()=>{
+test('residents have two small garden routes away from the road, plots and entrance',()=>{
   const seen=new Set();
-  let interiorMaps=0;
-  for(const map of TD.maps){
-    const nodes=TD.residentRoutes(map,true);
-    assert.ok(nodes.length>=map.path.length*1.5);
-    assert.ok(nodes.some(n=>n.c===-1)&&nodes.some(n=>n.c===map.width));
-    assert.ok(nodes.some(n=>n.r===-1)&&nodes.some(n=>n.r===map.height));
-    if(nodes.some(n=>n.r>0&&n.r<map.height-1&&n.c>0&&n.c<map.width-1))interiorMaps++;
-    for(const n of nodes){
+  for(const map of [...TD.maps,...TD.classicMaps]){
+    const gardens=TD.residentGardens(map);
+    assert.equal(gardens.length,2);
+    for(const nodes of gardens){
+      assert.equal(nodes.length,2);
+      const [n,next]=nodes;
+      assert.equal(Math.hypot(n.r-next.r,n.c-next.c),1);
       if(n.r>=0&&n.r<map.height&&n.c>=0&&n.c<map.width){
         const cell=TD.index(n.r,n.c,map);
         assert.ok(!map.pathIndex.has(cell)&&!map.buildSet.has(cell)&&!map.structures.some(s=>s.cell===cell),
           `Map ${map.id}: NPC node ${n.r},${n.c} overlaps a road or plot`);
       }
-      assert.ok(n.neighbors.length>0);
       const door=TD.routePoint(map,-map.leadIn-1.12),entry=TD.routePoint(map,0);
-      for(const next of n.neighbors){
         for(const t of [0,.25,.5,.75,1]){
           const r=n.r+(next.r-n.r)*t,c=n.c+(next.c-n.c)*t;
           let clearance=Infinity;
@@ -149,14 +146,12 @@ test('resident routes reach all four outskirts without crossing roads, plots or 
             assert.ok(Math.hypot(r-road.r,c-road.c)>=.9,`Map ${map.id}: NPC edge overlaps road ${i}`);
           }
         }
-      }
     }
     for(const spec of TD.residentPlan(map)){
       seen.add(spec.kind);assert.ok(spec.hp>=20&&spec.hp<=40&&spec.coins>=5&&spec.coins<=15);
     }
   }
   assert.equal(seen.size,7);
-  assert.ok(interiorMaps>0,'Use off-road interior where it is reachable from the outskirts');
 });
 
 test('towers track the leading in-range enemy unless manually assigned',()=>{

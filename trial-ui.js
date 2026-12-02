@@ -366,7 +366,7 @@
       return [b,pos];
     });
     const view = TrialCamera.create(camera,house.clone().add(end).multiplyScalar(.30),
-      [...map.build.map(point),...road,house,end],map,(half,height)=>{
+      [...map.build.map(point),...road,...TD.residentGardens(map).flat().map(xy),house,end],map,(half,height)=>{
       const size=Math.min(42,Math.max(16,height/half*.265));
       for (const [b,pos] of hits){
         v.copy(pos).project(camera);
@@ -432,17 +432,19 @@
         const poseTime=run.state==='prep' ? now : clock/1000;
         const bodies=moving.map(e=>{
           let a=actors.get(e.id);
+          const pose=e.progress<0?TD.routePoint(map,e.progress*(1+.98/map.leadIn)):e;
           if (!a){
             const rig=TrialActors.create(e.kind);
+            if(e.type==='resident')rig.model.add(BattleScenery.residentBadge(rig.height+.19));
             const next=e.type ? e.to : TD.routePoint(map,e.progress+.08);
             const heading=Math.atan2(next.c-e.c,next.r-e.r);
-            a={rig,r:e.r,c:e.c,fromR:e.r,fromC:e.c,heading,angle:heading,distance:0,sample:run.time};
+            a={rig,r:pose.r,c:pose.c,fromR:pose.r,fromC:pose.c,heading,angle:heading,distance:0,sample:run.time};
             group.add(rig.model); actors.set(e.id,a);
           }
           if (a.sample!==run.time){
             a.fromR=a.r; a.fromC=a.c;
-            a.r=e.r; a.c=e.c; a.sample=run.time;
-            const dr=e.r-a.fromR, dc=e.c-a.fromC;
+            a.r=pose.r; a.c=pose.c; a.sample=run.time;
+            const dr=a.r-a.fromR, dc=a.c-a.fromC;
             if(e.type && Math.hypot(dr,dc)>.0001)a.heading=Math.atan2(dc,dr);
           }
           const held=possession?.host===e && possession.start!=null;
@@ -452,7 +454,8 @@
           }
           const mix=battling ? alpha : 1;
           return {id:e.id,r:THREE.MathUtils.lerp(a.fromR,a.r,mix),c:THREE.MathUtils.lerp(a.fromC,a.c,mix),
-            heading:a.heading,radius:e.kind==='boss'?.50:['elite','heavy'].includes(e.kind)?.32:e.kind==='cat'?.24:.28};
+            heading:a.heading,radius:e.kind==='boss'?.50:['elite','heavy'].includes(e.kind)?.32:e.kind==='cat'?.24:.28,
+            canStand:e.type?(r,c)=>TD.inGarden(r,c,e.garden):(r,c)=>TD.onRoad(map,e.progress,r,c)};
         });
         const standing=traffic(bodies,(clock-trafficAt)/1000);
         trafficAt=clock;
@@ -515,7 +518,7 @@
           if(bar.value!==e.hp)bar.value=e.hp;
           const rig=actors.get(e.id)?.rig;
           if (rig){
-            v.copy(rig.model.position); v.y=rig.height+rig.body.position.y*.5;
+            v.copy(rig.model.position); v.y=rig.height+rig.body.position.y*.5+(e.type==='resident'?.29:0);
           } else {
             v.set(e.c-cx,e.kind==='cabin'?.33:e.kind==='lamppost'?.24:.12,e.r-cz);
           }

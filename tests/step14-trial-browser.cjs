@@ -342,15 +342,6 @@ async function combatCheck(p,touch,w,h){
           ...HauntedDefense.routePoint(run.map,progress)});
         run.enemies.push(add(-100,'heavy',7.4,qa.tier===3?.9:0),
           add(-99,'imp',qa.tier===3?6.65:6.9,qa.tier===3?.05:0),add(-98,'flying',6.6));
-        if(qa.tier===2){
-          const {r,c}=run.enemies[0];
-          const locals=run.worldTargets.filter(e=>e.type==='resident');
-          locals.forEach((e,i)=>{
-            e.from={r:r+(i?0:-.8),c:c+(i?-.8:0)};
-            e.to={r:r+(i?0:.8),c:c+(i?.8:0)};
-            Object.assign(e,e.from);
-          });
-        }
         return true;
       };
       return run;
@@ -372,15 +363,32 @@ async function combatCheck(p,touch,w,h){
         qa.clock=run.time;
         qa.motion=motion;
         if(qa.tier===2&&qa.run===run){
-          const active=qa.trafficRigs.filter(({rig})=>rig.model.visible&&rig.model.parent);
+          const active=qa.trafficRigs.filter(({rig})=>rig.model.visible&&rig.model.parent===args[0]);
           const size=kind=>kind==='boss'?.5:['heavy','elite'].includes(kind)?.32:kind==='cat'?.24:.28;
-          const held=active.find(({kind})=>kind==='heavy');
+          const {map}=run,terrain=args[0].getObjectByName('Battle path');
+          const ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0);
+          const dirt=(c,r)=>{
+            ray.set(new THREE.Vector3(c-(map.width-1)/2,2,r-(map.height-1)/2),down);
+            return ray.intersectObject(terrain,false).length>0;
+          };
+          const gardens=HauntedDefense.residentGardens(map);
+          const door=HauntedDefense.routePoint(map,-map.leadIn-1.12),mouth=HauntedDefense.routePoint(map,0);
+          qa.sill=Array.from({length:17},(_,i)=>i/16).every(t=>
+            dirt(door.c+(mouth.c-door.c)*t,door.r+(mouth.r-door.r)*t));
+          qa.garden ||= active.filter(({rig})=>rig.model.getObjectByName('Garden resident badge')).length===2;
+          const raiders=[];
+          for(const {rig} of active){
+            const {x,z}=rig.model.position,r=z+(map.height-1)/2,c=x+(map.width-1)/2;
+            const resident=!!rig.model.getObjectByName('Garden resident badge');
+            if(!resident)raiders.push(rig.model.position);
+            if(!(resident?gardens.some(g=>HauntedDefense.inGarden(r,c,g)):dirt(c,r)))
+              qa.outside??={r,c,time:run.time,resident};
+          }
+          if(raiders.length>=4&&run.time>950)qa.roadsObserved=true;
           for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++){
             const a=active[i],b=active[j],p=a.rig.model.position,q=b.rig.model.position;
             qa.trafficMargin=Math.min(qa.trafficMargin,Math.hypot(p.x-q.x,p.z-q.z)-size(a.kind)-size(b.kind));
           }
-          if(held&&active.some(({rig,kind})=>kind==='cat'&&rig.model.position.distanceTo(held.rig.model.position)<1))
-            qa.trafficCrossing=true;
         }
         qa.host=run.combat.possession?.start!=null;
         if(qa.tier===3 && qa.host && qa.rig){
@@ -427,7 +435,7 @@ async function combatCheck(p,touch,w,h){
       const qa=window.step16QA;qa.tier=tier;qa.hits=0;qa.names=[];qa.batPose=[];qa.host=false;
       Object.assign(qa,{rig:null,run:null,startAt:null,markerAt:null,reverse:false,walking:false,
         strike:false,rearFacing:false,markStrike:false,slow:false,wind:false,
-        trafficRigs:[],trafficMargin:Infinity,trafficCrossing:false});
+        trafficRigs:[],trafficMargin:Infinity,outside:null,roadsObserved:false,garden:false,sill:false});
     },tier);
     await tap('#levels button:nth-child(2)');
     await tap('#levels button:nth-child(1)');
@@ -442,9 +450,13 @@ async function combatCheck(p,touch,w,h){
     await p.waitForFunction(kind=>window.step16QA.names.includes(`Attack FX: ${kind}`),expected[tier]);
     if(tier===2||tier===8) await p.waitForFunction(()=>window.step16QA.wind);
     if(tier===2){
-      await p.waitForFunction(()=>window.step16QA.trafficCrossing);
-      assert.ok(await p.evaluate(()=>window.step16QA.trafficMargin>=-.000002),'trial raiders and residents cannot overlap at crossings');
-      console.log(`${w}x${h}: trial raiders and residents yield at crossings`);
+      await p.waitForFunction(()=>window.step16QA.roadsObserved);
+      const proof=await p.evaluate(()=>{
+        const {trafficMargin,outside,garden,sill}=window.step16QA;
+        return {trafficMargin,outside,garden,sill};
+      });
+      assert.ok(proof.trafficMargin>=-.000002&&!proof.outside&&proof.garden&&proof.sill,JSON.stringify(proof));
+      console.log(`${w}x${h}: trial doorway ribbon, road-bound raiders and marked garden residents`);
     }
     if (tier===3){
       const marker=p.locator('.host-marker:not([hidden])');

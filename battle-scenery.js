@@ -131,11 +131,11 @@ var BattleScenery=(function(){
     });
     group.add(pool,halo);
   }
-  function grave(p,x,z,s,stone,cross){
-    p('box',0x242a2b,x,-.22,z,.58*s,.14,.86*s);
-    p('box',stone,x,.20*s-.16,z,.42*s,.68*s,.14*s,0,.21,.09);
-    if(cross)p('box',stone,x,.45*s-.12,z,.66*s,.13*s,.16*s,0,.21,.09);
-    else p('ball',stone,x,.53*s-.16,z,.22*s,.19*s,.076*s);
+  function grave(p,x,z,s,stone,cross,y=-.22){
+    p('box',0x242a2b,x,y,z,.58*s,.14,.86*s);
+    p('box',stone,x,y+.06+.20*s,z,.42*s,.68*s,.14*s,0,.21,.09);
+    if(cross)p('box',stone,x,y+.10+.45*s,z,.66*s,.13*s,.16*s,0,.21,.09);
+    else p('ball',stone,x,y+.06+.53*s,z,.22*s,.19*s,.076*s);
   }
   function destructible(map,kind,lighting){
     var [,stone,light]=themes[map.id],paint=painter(),p=paint.add,beams=[];
@@ -204,15 +204,25 @@ var BattleScenery=(function(){
     mesh.name=name;mesh.receiveShadow=true;
     return mesh;
   }
-  function terrain(map,seed,color){
+  function terrain(map,seed,color,prop){
     var count=64,positions=[0,-.219,0],colors=[.84,.84,.84],indices=[];
     var bands=[.28,.52,.74,.87,1,1.035];
+    var xRadius=map.width/2+3.05,zRadius=map.height/2+2.65,xCenter=0,zCenter=0;
+    if(map.legacyHeight){
+      var xPad=(map.width-1)/2+1.40,zPad=(map.height-1)/2+1.40;
+      var west=Math.min(-xPad,prop.x-1.07),east=Math.max(xPad,prop.x+1.07);
+      var north=Math.min(-zPad,prop.z-1.07),south=Math.max(zPad,prop.z+1.07);
+      xRadius=(east-west)/2;zRadius=(south-north)/2;
+      xCenter=(east+west)/2;zCenter=(south+north)/2;
+      positions[0]=xCenter;positions[2]=zCenter;
+    }
     bands.forEach(function(radius,band){
       for(var i=0;i<count;i++){
         var a=i/count*Math.PI*2,cos=Math.cos(a),sin=Math.sin(a);
-        var rim=radius*(1+.065*Math.sin(a*5+seed)+.028*Math.cos(a*11+seed));
-        var x=Math.sign(cos)*Math.pow(Math.abs(cos),.54)*rim*(map.width/2+3.05);
-        var z=Math.sign(sin)*Math.pow(Math.abs(sin),.60)*rim*(map.height/2+2.65);
+        var rim=radius*(1+(map.legacyHeight?.026:.065)*Math.sin(a*5+seed)+
+          (map.legacyHeight?.012:.028)*Math.cos(a*11+seed));
+        var x=xCenter+Math.sign(cos)*Math.pow(Math.abs(cos),map.legacyHeight?.29:.54)*rim*xRadius;
+        var z=zCenter+Math.sign(sin)*Math.pow(Math.abs(sin),map.legacyHeight?.29:.60)*rim*zRadius;
         var y=band===5?-.55:-.22-(band>2?.044*(band-2):0)+(noise(i+band*67+seed)-.5)*.045;
         positions.push(x,y,z);
         var shade=band===5?.37:.73+noise(i+band*31)*.25+Math.sin(a*3+radius)*.08;
@@ -227,7 +237,8 @@ var BattleScenery=(function(){
   }
   function routeSamples(map,prop,point){
     var centers=map.path.map(point),end=centers.at(-1);
-    centers.unshift(prop);
+    // Tuck the ribbon under the sill rather than leaving a grass seam at the doorway.
+    centers.unshift(prop.clone().lerp(centers[0],-.06));
     centers.push(end.clone().lerp(centers.at(-2),-.25));
     var control=[centers[0]];
     for(var i=1;i<centers.length-1;i++){
@@ -258,8 +269,7 @@ var BattleScenery=(function(){
         indices.push(a,a+1,a+3,a+1,a+4,a+3);
       }
     });
-    return surface(name,positions,colors,indices,color,
-      seed===0||typeof ClassicArt!=='undefined'?PixelArt.material('dirt'):null);
+    return surface(name,positions,colors,indices,color,PixelArt.material('dirt'));
   }
   function scrub(p,x,z,id,stone,woodland){
     var r=noise(id),y=-.21;
@@ -337,13 +347,50 @@ var BattleScenery=(function(){
     house.rotation.y=Math.atan2(start.x-prop.x,start.z-prop.z);
     return house;
   }
+  var friendlySign;
+  function residentBadge(y){
+    if(!friendlySign){
+      var canvas=document.createElement('canvas');canvas.width=canvas.height=12;
+      var ctx=canvas.getContext('2d');
+      ctx.fillStyle='#172d29';ctx.fillRect(1,2,10,8);ctx.fillRect(2,1,8,10);
+      ctx.fillStyle='#a8eea6';ctx.fillRect(4,3,4,2);ctx.fillRect(3,5,6,2);
+      ctx.fillRect(5,7,2,2);ctx.fillRect(8,3,1,2);
+      friendlySign=new THREE.CanvasTexture(canvas);friendlySign.magFilter=THREE.NearestFilter;
+      friendlySign.minFilter=THREE.NearestFilter;
+      friendlySign=new THREE.SpriteMaterial({map:friendlySign,depthWrite:false});
+    }
+    var marker=new THREE.Sprite(friendlySign);
+    marker.name='Garden resident badge';marker.position.y=y;marker.scale.set(.24,.24,1);
+    return marker;
+  }
   function build(map,prop,point,lighting){
-    var id=map.id,sideX=map.width/2+.85,backZ=-map.height/2-1.48;
+    var id=map.id,compact=!!map.legacyHeight;
+    var sideX=map.width/2+(compact?.45:.85),backZ=-map.height/2-(compact?.38:1.48);
     var [kind,stone,light]=themes[id],paint=painter(),p=paint.add;
     var nearHouse=function(x,z){return Math.hypot(x-prop.x,z-prop.z)<1.05;};
     var [land,shoulder,road,plot]=terrainColors[kind];
     if(id===0){land=0x425d52;shoulder=0x624639;road=0xb78355;}
     var samples=routeSamples(map,prop,point),start=point(map.path[0]),beams=[];
+    var gardens=HauntedDefense.residentGardens(map).map(garden=>garden.map(({r,c})=>({
+      x:c-(map.width-1)/2,z:r-(map.height-1)/2
+    })));
+    var gardenCenters=gardens.map(([a,b])=>({x:(a.x+b.x)/2,z:(a.z+b.z)/2}));
+    function nearGarden(x,z){return gardenCenters.some(m=>Math.hypot(m.x-x,m.z-z)<1.03);}
+    function edgeFree(x,z){
+      return !nearHouse(x,z)&&!nearGarden(x,z)&&!samples.some(s=>Math.hypot(s.x-x,s.z-z)<.67);
+    }
+    gardens.forEach(function([a,b],i){
+      var {x,z}=gardenCenters[i],dx=b.x-a.x,dz=b.z-a.z;
+      p('brick',0x627850,x,-.187,z,dx?1.65:.60,.085,dz?1.65:.60);
+      for(var edge of [-1,1]){
+        p('plank',0x495341,x+dz*edge*.39,-.095,z+dx*edge*.39,dx?1.75:.08,.15,dz?1.75:.08);
+        for(var end of [-1,1]){
+          var gx=x+dx*end*.82+dz*edge*.39,gz=z+dz*end*.82+dx*edge*.39;
+          p('plank',0x9b8d72,gx,-.045,gz,.09,.24,.09);
+          pumpkin(p,gx,-.17,gz,.14);
+        }
+      }
+    });
     function roadLamp(x,z,h){
       lamp(p,x,z,lighting?h*1.37:h,light,lighting?beams:null,lighting?lampHeading(samples,x,z):0);
     }
@@ -376,17 +423,16 @@ var BattleScenery=(function(){
       }
     });
     for(var scatter=0;scatter<40;scatter++){
-      var x0=(noise(scatter+id*43)-.5)*(map.width+4.6);
-      var z0=(noise(scatter+300+id*31)-.5)*(map.height+4);
-      if(nearHouse(x0,z0))continue;
-      if(samples.some(function(s){return Math.hypot(s.x-x0,s.z-z0)<.68;}))continue;
+      var x0=(noise(scatter+id*43)-.5)*(map.width+(compact?1.5:4.6));
+      var z0=(noise(scatter+300+id*31)-.5)*(map.height+(compact?1.5:4));
+      if(!edgeFree(x0,z0))continue;
       if(map.build.some(function(cell){var s=point(cell);return Math.hypot(s.x-x0,s.z-z0)<.48;})||
         map.structures.some(function(site){var s=point(site.cell);return Math.hypot(s.x-x0,s.z-z0)<.64;}))continue;
       scrub(p,x0,z0,scatter+id*31,stone,id===0);
     }
     for(var i=0;i<14;i++){
       var x=(i-6.5)*(map.width+3)/13+(noise(i+id)-.5)*.48,z=backZ+(noise(i+31+id)-.5)*.62;
-      if(nearHouse(x,z))continue;
+      if(!edgeFree(x,z))continue;
       if(i%3===0&&kind!=='cave')tree(p,x,z-.1,.51+noise(i+id*3)*.47,kind==='manor'||(i+id)%2===0,0x7b8793);
       if(kind==='road'){
         if(i%5===id%5)roadLamp(x,z,.73+noise(i)*.53);
@@ -416,7 +462,7 @@ var BattleScenery=(function(){
     [-1,1].forEach(function(side){
       for(var j=0;j<8;j++){
         var z=-map.height*.54+j*(map.height+1)/7,x=side*(sideX+noise(j+id+side)*.48);
-        if(nearHouse(x,z))continue;
+        if(!edgeFree(x,z))continue;
         if(kind==='grave'&&j%2===0)grave(p,x,z,.6,stone,j%4===0);
         else if(j%3===1)pumpkin(p,x,-.31,z,.42+(j%2)*.16);
         else if(j%3===0)roadLamp(x,z,.74);
@@ -424,18 +470,42 @@ var BattleScenery=(function(){
       }
     });
     for(var front=0;front<7;front++){
-      var fx=(front-3)*(map.width+2)/6,fz=map.height/2+1.35+Math.sin(front*9+id)*.23;
+      var fx=(front-3)*(map.width+(compact?.9:2))/6;
+      var fz=map.height/2+(compact?.45:1.35)+Math.sin(front*9+id)*.23;
+      if(!edgeFree(fx,fz))continue;
       if(kind==='grave')grave(p,fx,fz,.44+(front%3)*.08,stone,front%2===0);
       else if(kind==='cave')p('ball',stone,fx,-.22,fz,.39,.33,.44,0,front,.28);
       else if(front%2===0)pumpkin(p,fx,-.32,fz,.38+(front%3)*.06);
       else roadLamp(fx,fz,.52);
     }
+    var island=terrain(map,id,land,prop),landmarks=[];
+    if(compact){
+      island.geometry.computeBoundingBox();
+      var rim=island.geometry.boundingBox,probe=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0);
+      var origin=new THREE.Vector3();
+      // Fill the remaining apron with batches of low props, not with more empty plots.
+      for(var z=Math.ceil(rim.min.z);z<=rim.max.z;z++)for(var x=Math.ceil(rim.min.x);x<=rim.max.x;x++){
+        if((Math.abs(x)<map.width/2&&Math.abs(z)<map.height/2)||!edgeFree(x,z))continue;
+        probe.set(origin.set(x,1,z),down);
+        var turf=probe.intersectObject(island,false)[0]?.point.y;
+        if(turf==null)continue;
+        landmarks.push({x,z});
+        var seed=(x+20)*41+(z+20)*31+id;
+        if(kind==='grave')grave(p,x,z,.34+noise(seed)*.18,stone,seed%2===0,turf);
+        else if(kind==='cave')p('fieldstone',stone,x,turf+.07,z,.54,.20,.39,0,seed,.25);
+        else pumpkin(p,x,turf,z,.19+noise(seed)*.13);
+        for(var leaf=0;leaf<4;leaf++){
+          var a=leaf*Math.PI/2,h=.13+noise(seed+leaf)*.17;
+          p('roof',leaf%2?0x74794b:0x4e6548,x+.28*Math.sin(a),turf+h/2,z+.28*Math.cos(a),.052,h,.046,0,a,.31);
+        }
+      }
+    }
     var group=paint.finish();
-    var ground=[terrain(map,id,land),ribbon('Road verge',samples,id,.54,-.091,shoulder),
-      ribbon('Battle path',samples,id,.40,-.038,road)];
+    var ground=[island,ribbon('Road verge',samples,id,.66,-.091,shoulder),
+      ribbon('Battle path',samples,id,.52,-.038,road)];
     group.add(...ground,monsterHouse(kind,stone,light,prop,start));
     if(lighting)lampEffects(group,beams,lighting,ground);
-    group.userData.plot=plot;
+    group.userData.plot=plot;group.userData.landmarks=landmarks;
     return group;
   }
   function dispose(group){
@@ -497,6 +567,6 @@ var BattleScenery=(function(){
     }
     return draw;
   }
-  return {build:build,destructible:destructible,lampHeading:lampHeading,character:character,
+  return {build:build,destructible:destructible,lampHeading:lampHeading,character:character,residentBadge:residentBadge,
     atlasReady:atlasReady,dispose:dispose,home:home};
 })();

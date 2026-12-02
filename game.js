@@ -164,7 +164,7 @@ function saveGame(){
     shelf:shelf.map(function(s){return s?s.tier:null;}),
     shelfFunding:shelf.map(function(s){return s?.paid?TD.funding(s):null;}),
     shelfSize:shelfSize, unlockCost:unlockCost, shelfExpandCost:shelfExpandCost,
-    lockedCells:Array.from(lockedCells), battlefieldVersion:1,workshop:structuredClone(workshop),trayQueue:trayQueue.slice(),
+    lockedCells:Array.from(lockedCells), battlefieldVersion:2,workshop:structuredClone(workshop),trayQueue:trayQueue.slice(),
     heroHp:hero.hp,heroEnergy:hero.energy,battleMapId:battleMap.id,battleEnded:defeatedShopkeeper,canRushWave:endlessWaveCleared,
     preparedOffering:preparedOffering,
     structureProgress:structureProgress,salvage:salvage,
@@ -239,7 +239,8 @@ function restoreEndless(data){
   if(TD.classicMaps[data.battleMapId]&&Array.isArray(data.lockedCells)){
     var eligible=new Set(buildPlots().map(plotKey));
     lockedCells=new Set(data.lockedCells.filter(key=>eligible.has(key)));
-    if(!data.battlefieldVersion)for(var cell of battleMap.expansion)lockedCells.add(plotKey(cell));
+    if(!(data.battlefieldVersion>=2))for(var cell of battleMap.expansion)
+      if(!data.battlefieldVersion||rowOf(cell)>=battleMap.legacyHeight)lockedCells.add(plotKey(cell));
   }else{
     var remaining=Array.isArray(data.lockedCells)?Math.min(6,data.lockedCells.length):6;
     setPlotLocks(remaining);
@@ -1116,15 +1117,17 @@ function loadStructures(cooldowns){
   clearSelection();
   buildTargets.replaceChildren();
   lockButtons.clear();
-  var outskirts=TD.residentRoutes(battleMap,true).filter(function(node){
-    var pos=cellPos(node.r,node.c);node.x=pos.x;node.z=pos.z;
-    return node.r===-1||node.r===battleMap.height||node.c===-1||node.c===battleMap.width;
-  });
+  var gardens=TD.residentGardens(battleMap);
   residents=TD.residentPlan(battleMap).map(function(spec,i){
-    var start=outskirts[Math.floor(outskirts.length*(i?.65:.15))],delay=cooldowns?.[spec.kind];
+    var garden=gardens[i],delay=cooldowns?.[spec.kind];
+    for(var node of garden){
+      var pos=cellPos(node.r,node.c);
+      node.x=pos.x;node.z=pos.z;node.neighbors=garden.filter(other=>other!==node);
+    }
+    var start=garden[0];
     delay=Number.isFinite(delay)?Math.min(45,Math.max(0,delay)):0;
     return {...spec,id:++battleEntityId,type:'resident',resident:true,maxHp:spec.hp,hp:delay?0:spec.hp,
-      start:start,at:start,x:start.x,z:start.z,respawnAt:battleTime+delay,fleeUntil:0,paceOffset:i*.11,life:0};
+      garden:garden,start:start,at:start,x:start.x,z:start.z,respawnAt:battleTime+delay,fleeUntil:0,paceOffset:i*.11,life:0};
   });
   structures=battleMap.structures.map(function(spec){
     var pos=plotPos(spec.cell),saved=structureProgress[battleMap.id]?.[spec.cell];
@@ -1158,6 +1161,7 @@ function mountActor(site){
   var rig=site.rig=ClassicArt.actor(site.kind),{footprint,bottom,top}=rig.size;
   var root=site.actor=new THREE.Group();
   root.visible=false;root.add(rig.model);scene.add(root);
+  if(site.resident)root.add(BattleScenery.residentBadge(top+.16));
   mountTargetHit(site,root,Math.max(.47,footprint*.86),top-bottom+.05,bottom);
   if(site.kind==='boss'){
     var aura=new THREE.Mesh(bossAuraGeometry,bossAuraMaterial);
@@ -1683,13 +1687,12 @@ function drawBattle(){
     }
   }
   var furthest=0,moving=[];
-  function residentCanStand(r,c){
-    var row=Math.round(r+(battleMap.height-1)/2),col=Math.round(c+(battleMap.width-1)/2);
-    return row<0||col<0||row>=battleMap.height||col>=battleMap.width||!battleMap.pathIndex.has(row*battleMap.width+col);
-  }
   function addBody(site,x,z,heading){
+    var r0=(battleMap.height-1)/2,c0=(battleMap.width-1)/2;
     moving.push({id:site.id,r:z/CELL,c:x/CELL,heading:heading,
-      radius:Math.max(.235,site.rig.size.footprint*.47),canStand:site.resident?residentCanStand:null});
+      radius:Math.max(.235,site.rig.size.footprint*.47),canStand:site.resident?
+        (r,c)=>TD.inGarden(r+r0,c+c0,site.garden):
+        (r,c)=>TD.onRoad(battleMap,site.progress,r+r0,c+c0)});
   }
   for(var imp of raidImps){
     if(imp.el.hidden)continue;
@@ -1716,7 +1719,7 @@ function drawBattle(){
     npc.vitals.hidden=!(spot&&(focusTarget===npc||now-npc.lastHit<1800));
     if(!npc.vitals.hidden){
       vitals(npc.vitals,npc);
-      at(npc.vitals,npc.actor.position.x,npc.actor.position.y+npc.rig.size.top+.07,npc.actor.position.z,false);
+      at(npc.vitals,npc.actor.position.x,npc.actor.position.y+npc.rig.size.top+.30,npc.actor.position.z,false);
     }
   }
   for(var site of structures){

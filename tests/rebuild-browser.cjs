@@ -152,6 +152,126 @@ async function mergePair(p){
       }
       await p.locator(canvasSelector).waitFor();
     }
+    if(process.env.CLASSIC_MAP_SPACE_ONLY){
+      const baseline=process.env.MAP_BASELINE;
+      for(const [width,height,mobile] of [[1440,900,false],[844,390,true]]){
+        const p=await open({width,height},legacy,mobile);
+        if(baseline){
+          for(const file of ['td.js','battle-scenery.js','game.js']){
+            const body=require('node:child_process').execFileSync('git',['show',`${baseline}:${file}`],{cwd:root,encoding:'utf8'});
+            await p.route(`**/${file}`,route=>route.fulfill({contentType:'text/javascript',body}));
+          }
+          await p.reload();await p.waitForFunction(()=>window.actorFrames?.customer&&window.renderer);
+        }
+        await p.emulateMedia({reducedMotion:'reduce'});
+        await endless(p);
+        const records=[];
+        for(let id=0;id<12;id++){
+          const metrics=await p.evaluate(id=>{
+            resetRaid(Infinity);itemGroup.clear();
+            battleMap=TD.classicMaps[id];board=newBoard();loadStructures();enterBoard();
+            const terrain=scenery.getObjectByName('Terrain island'),ribbon=scenery.getObjectByName('Battle path');
+            const island=new THREE.Box3().setFromObject(terrain),road=new THREE.Box3().setFromObject(ribbon);
+            const ratio=['x','z'].map(d=>(road.max[d]-road.min[d])/(island.max[d]-island.min[d]));
+            const ray=new THREE.Raycaster(),origin=new THREE.Vector3(),down=new THREE.Vector3(0,-1,0);
+            const hits=(mesh,x,z)=>{ray.set(origin.set(x,2,z),down);return ray.intersectObject(mesh,false).length>0;};
+            const sill=entranceProp(),start=plotPos(battleMap.path[0]);
+            const samples=Array.from({length:33},(_,i)=>sill.clone().lerp(start,i/32));
+            const pathClear=samples.every(pos=>hits(ribbon,pos.x,pos.z));
+            const landmarks=scenery.userData.landmarks||[], gardens=TD.residentGardens?.(battleMap)||[];
+            const covered=(x,z)=>{
+              if(hits(ribbon,x,z)||Math.hypot(x-sill.x,z-sill.z)<1.10)return true;
+              const r=Math.round(z+(battleMap.height-1)/2),c=Math.round(x+(battleMap.width-1)/2);
+              if(r>=0&&r<battleMap.height&&c>=0&&c<battleMap.width)return true;
+              return landmarks.some(p=>Math.hypot(x-p.x,z-p.z)<.76)||gardens.some(g=>
+                g.some(p=>Math.hypot(c-p.c,r-p.r)<1.01));
+            };
+            const vacant=new Set();
+            for(let z=Math.ceil(island.min.z);z<=island.max.z;z++)for(let x=Math.ceil(island.min.x);x<=island.max.x;x++)
+              if(hits(terrain,x,z)&&!covered(x,z))vacant.add(`${x},${z}`);
+            let gaps=0;
+            for(const key of vacant){
+              const [x,z]=key.split(',').map(Number);
+              for(const [w,h] of [[2,3],[3,2]]){
+                if(Array.from({length:w*h},(_,i)=>vacant.has(`${x+i%w},${z+Math.floor(i/w)}`)).every(Boolean))gaps++;
+              }
+            }
+            const friends=residents.every(unit=>unit.actor.getObjectByName('Garden resident badge'));
+            const stays=gardens.length&&Array.from({length:60},()=>{
+              tickRaid(.05,combatNow,false);drawBattle();
+              return residents.every((unit,i)=>{
+                const {x,z}=unit.actor.position;
+                return unit.actor.visible&&TD.inGarden(z+(battleMap.height-1)/2,x+(battleMap.width-1)/2,gardens[i]);
+              });
+            }).every(Boolean);
+            let roadBound=true,observed=0;
+            if(gardens.length){
+              startRaidWave();
+              for(let j=0;j<170;j++){
+                tickRaid(.05,combatNow,false);drawBattle();
+                for(const unit of raidImps.filter(e=>e.actor.visible)){
+                  const {x,z}=unit.actor.position;
+                  roadBound&&=hits(ribbon,x,z);observed++;
+                }
+              }
+            }
+            return {id,path:battleMap.path.length,build:battleMap.build.length,sites:structures.length,ratio,pathClear,gaps,friends,stays,
+              roadBound,observed};
+          },id);
+          if(!baseline){
+            assert.ok(metrics.ratio[0]>=.70&&metrics.ratio[1]>=.60&&metrics.pathClear&&metrics.gaps===0&&
+              metrics.friends&&metrics.stays&&metrics.roadBound&&metrics.observed>200,JSON.stringify(metrics));
+            await houseFrame(p);await frame(p);
+            if([0,1,9].includes(id)){
+              const shot=await p.locator(canvasSelector).screenshot({path:path.join(output,`shore-${width}-${id}.png`)});
+              assert.ok(palette(shot)>45);
+            }
+          }
+          records.push(metrics);
+        }
+        await p.context().close();
+        console.log(`${width}x${height} ${baseline||'shoreline'}: ${JSON.stringify(records)}`);
+      }
+      assert.deepEqual(errors,[]);
+      console.log(`Classic 12-map matrix: zero errors; screenshots ${output}`);
+      return;
+    }
+    if(process.env.CLASSIC_OPENING_ONLY){
+      const {placement,summarize}=require('./opening-replay.cjs');
+      const p=await open({width:1366,height:768});
+      await p.emulateMedia({reducedMotion:'reduce'});
+      await p.addInitScript(`window.openingPlacement=${placement.toString()}`);
+      await p.reload();
+      await p.waitForFunction(()=>actorFrames.customer&&renderer);
+      const rows=await p.evaluate(()=>{
+        const rows=[];
+        for(let seed=0;seed<27;seed++){
+          lastLevelMaps=[];
+          let n=seed+1;
+          Math.random=()=>((n=Math.imul(n,1664525)+1013904223|0)>>>0)/2**32;
+          const rng=Math.random;
+          Math.random=()=>seed%3/3+.05;
+          startChallenge(1);
+          Math.random=rng;
+          finishMapTransition();
+          buyItem();
+          for(let i=workshop.free;i>0;i--){
+            ensureTray();
+            const reach=TrialCombat.rules[trayQueue[0]].reach;
+            const cell=openingPlacement(seed,freePlots(),battleMap.path,reach,(cell,path,radius)=>
+              path.reduce((n,q)=>n+Number(Math.hypot(rowOf(cell)-rowOf(q),colOf(cell)-colOf(q))<=radius),0));
+            placeTrayItem(rowOf(cell),colOf(cell));
+          }
+          for(let i=0;i<4000&&!run.done&&run.cleared===0;i++)stepCombat(50);
+          rows.push({advanced:run.cleared===1&&hero.hp>0,perfect:hero.hp===10,hp:hero.hp,kills:hero.hp-5});
+          backToModes();
+        }
+        return rows;
+      });
+      assert.deepEqual(errors,[]);
+      console.log('Classic L1 W1:',summarize(rows));
+      return;
+    }
     if(process.env.CLASSIC_ECONOMY_ONLY){
       for(const [viewport,mobile] of [[{width:1366,height:768},false],[{width:390,height:844},true],[{width:320,height:568},true]]){
         const p=await open(viewport,{...legacy,coins:351,inventory:{rainbow:2}},mobile);
@@ -462,22 +582,16 @@ async function mergePair(p){
         const traffic=await p.evaluate(()=>{
           resetRaid(Infinity);startRaidWave();
           raid.batches=[['heavy','imp']];spawnRaidBatch({cadence:1});
-          const [a,b]=raidImps, [npc,other]=residents;
-          const patrons=residents.map(({at,next,x,z})=>({at,next,x,z}));
+          const [a,b]=raidImps;
           for(const actor of raidImps)Object.assign(actor,{spawnsAt:0,arrivesAt:0,speed:0});
           showArrivals();
-          const entry=TD.routePoint(battleMap,-battleMap.leadIn),start=TD.routePoint(battleMap,0);
-          const dc=(start.c-entry.c)/battleMap.leadIn,dr=(start.r-entry.r)/battleMap.leadIn;
           let margin=Infinity, visible=true, crossing=false, offRoad=true;
           for(let i=0;i<=100;i++){
             battleTime+=.05;
             a.progress=-1.35+i/300; b.progress=-1.35-i/700;
             pathPosition(a);pathPosition(b);
-            if(!i)for(const unit of residents)Object.assign(unit,{at:{groundY:0},next:null});
-            npc.x=a.x+dr*(i/50-.95);npc.z=a.z-dc*(i/50-.95);
-            other.x=a.x-dr*(i/50-.95);other.z=a.z+dc*(i/50-.95);
             drawBattle();
-            const cast=[a,b,npc,other];
+            const cast=[a,b,...residents];
             visible &&= cast.every(unit=>unit.actor.visible);
             offRoad &&= residents.every(({actor:{position:{x,z}}})=>!battleMap.path.some(cell=>{
               const road=plotPos(cell);
@@ -490,11 +604,10 @@ async function mergePair(p){
             }
             if(i===0)crossing=a.actor.position.distanceTo(b.actor.position)>.45;
           }
-          residents.forEach((unit,i)=>Object.assign(unit,patrons[i]));
           return {visible,margin,crossing,offRoad};
         });
         assert.ok(traffic.visible&&traffic.margin>=-.000002&&traffic.crossing&&traffic.offRoad,`classic traffic: ${JSON.stringify(traffic)}`);
-        console.log(`Classic ${viewport.width}x${viewport.height}: raiders and residents yield at crossings`);
+        console.log(`Classic ${viewport.width}x${viewport.height}: raiders keep their spacing, residents stay off the road`);
         await p.reload();await endless(p);
         await p.evaluate(()=>import('./trial-pixelfx.mjs').then(()=>true));
         const gust=await p.evaluate(()=>{

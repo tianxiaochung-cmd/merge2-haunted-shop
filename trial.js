@@ -18,15 +18,12 @@ var HauntedTrial = (function(TD){
     let id = 0, nextWave = 0, pending = [], waveStart = 0;
     let firstGift, crafted, recycled, usedShock = false, mark;
     const targetIds = new Set();
-    const paths = TD.residentRoutes(map).filter(p => p.neighbors.length);
+    const gardens = TD.residentGardens(map);
     const worldTargets = [
       ...map.structures.map(site => ({...site,type:'site',r:TD.row(site.cell,map),c:TD.col(site.cell,map)})),
       ...[['cat','ghost'],['scarecrow','skeleton'],['zombie','ghost']][level].map((kind,i) => {
-        const cell = spec.starters[i], r = TD.row(cell,map), c = TD.col(cell,map);
-        const dist = p => (p.r-r)**2 + (p.c-c)**2;
-        const from = paths.reduce((best,p) => dist(p) < dist(best) ? p : best);
-        const to = from.neighbors[i%from.neighbors.length];
-        return {kind,hp:kind === 'zombie' ? 36 : 24,type:'resident',r:from.r,c:from.c,from,to};
+        const [from,to] = gardens[i];
+        return {kind,hp:kind === 'zombie' ? 36 : 24,type:'resident',r:from.r,c:from.c,from,to,garden:gardens[i]};
       })
     ].map(e => ({...e,id:++id,maxHp:e.hp}));
     const tower = tier => ({tier,id:++id,ready:s.time,aim:null,lastFire:-Infinity});

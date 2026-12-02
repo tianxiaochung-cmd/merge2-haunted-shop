@@ -18,6 +18,12 @@ module.exports = { loadTrial };
 if (require.main === module) {
   const trial = loadTrial();
   const open = run => run.map.build.filter(cell => !run.board.has(cell));
+  test('the fixed opening budget can clear the first trial wave without card benefits or orders',()=>{
+    const {trialOpening}=require('./opening-replay.cjs');
+    const result=trialOpening(trial);
+    assert.equal(result.length,27);
+    assert.ok(result.every(row=>row.advanced&&row.perfect));
+  });
   test('fixed Castle replay gains a limited set of wins without changing the other maps', () => {
     const {matrix}=require('./step14-trial-replay.cjs');
     const rows=matrix(trial);
