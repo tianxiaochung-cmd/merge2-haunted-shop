@@ -601,12 +601,19 @@ function makeThumbnails(){
 function createItemMesh(tier){
   var mesh=new THREE.Group(),visual=tier===0?rainbowMesh():ShopVisuals.item(tier);
   if(tier!==0)ShopVisuals.skin(visual,pieceMaterial);
+  else visual.castShadow=true;
   var hit=new THREE.Mesh(itemHitGeometry,itemHitMaterial);
   hit.position.y=itemH(tier)/2;hit.scale.y=itemH(tier);
   var heading=new THREE.Group();heading.scale.setScalar(ClassicArt.towerScale);heading.add(visual);
   mesh.add(heading,hit);
   mesh.userData={type:'item',tier:tier,hit:hit,visual:visual,heading:heading,yaw:0,drop:0,pop:0,stretch:1,hover:1};
   return mesh;
+}
+function plotFloor(cell){return battleMap.high.includes(cell)?-.014:-.046;}
+function drawItemGround(mesh,floor){
+  var d=mesh.userData,lift=Math.max(0,mesh.position.y-BOARD_Y);
+  BattleScenery.seatTower(d.visual,floor+lift);
+  BattleScenery.placeShadow(d.shadow,floor-mesh.position.y,.30,lift,mesh.scale.x,mesh.scale.y);
 }
 
 function placeItemMesh(r,c,tier,animate,funding){
@@ -615,11 +622,13 @@ function placeItemMesh(r,c,tier,animate,funding){
   var pos=cellPos(r,c);
   mesh.position.copy(pos);
   mesh.userData.r=r;mesh.userData.c=c;
+  mesh.userData.shadow=BattleScenery.contactShadow(mesh);
   itemGroup.add(mesh);board[r][c]={tier:tier,mesh:mesh,id:++battleEntityId,ready:0,...TD.funding(funding)};
   if(animate&&!reducedMotion.matches){
     mesh.position.y=mesh.userData.drop=.84;
     addTween({duration:0.37,ease:'bounce',update:function(t){mesh.userData.drop=.84*(1-t);}});
   }
+  drawItemGround(mesh,plotFloor(plotIndex(r,c)));
   return mesh;
 }
 function removeFromScene(mesh){
@@ -648,7 +657,7 @@ function updateTileLockedVisuals(rebuild){
       var pad=tile.userData.pad,edge=tile.userData.edge;
       pad.material.color.set(plotColor(cell));
       edge.material.color.copy(plotEdgeColor(pad.material.color));
-      pad.position.y=battleMap.high.includes(cell)?-.074:-.106;
+      pad.position.y=plotFloor(cell)-.06;
       mark.position.y=pad.position.y+.07;
     }
     var type=blockedPlots.has(cell)?'crack':index!==undefined?
@@ -1166,7 +1175,7 @@ function mountActor(site){
   }
   mountTargetHit(site,root,Math.max(.47,footprint*.86),top-bottom+.05,bottom);
   if(site.kind==='boss'){
-    var aura=new THREE.Mesh(bossAuraGeometry,bossAuraMaterial);
+    var aura=site.aura=new THREE.Mesh(bossAuraGeometry,bossAuraMaterial);
     aura.rotation.x=-Math.PI/2;aura.position.y=.019;root.add(aura);
   }
 }
@@ -1787,10 +1796,14 @@ function drawActor(site,x,z,held,bite){
   }
   site.wasHeld=held;
   site.lastX=x;site.lastZ=z;
-  var ground=site.resident?BattleScenery.residentGround(scenery,x,z):0;
+  var pad=site.resident?tilesByPlot.get(plotIndex(Math.round(z/CELL+(battleMap.height-1)/2),
+    Math.round(x/CELL+(battleMap.width-1)/2)))?.userData.pad:null;
+  var ground=site.groundY=BattleScenery.groundAt(scenery,x,z,pad);
   actor.position.set(x,ground,z);
   if(!site.enemy||battleTime>=site.spawnsAt)actor.visible=true;
   ClassicArt.poseActor(rig,site.stride||0,battleTime,battleTime-(site.movedAt??-1)<.09,!reducedMotion.matches,bite);
+  TrialActors.ground(rig,actor,ground);
+  if(site.aura)site.aura.position.y=ground-actor.position.y+.019;
 }
 function sceneTargets(){return structures.concat(residents,raidImps);}
 function drawSelection(point,width,height){
@@ -1818,7 +1831,7 @@ function drawSelection(point,width,height){
   focusRing.visible=!!(target&&enabled&&!target.trafficWaiting);
   if(focusRing.visible){
     var pos=target.actor?.position||target;
-    focusRing.position.set(pos.x,(pos.y??-.16)+.028,pos.z);
+    focusRing.position.set(pos.x,(target.groundY??pos.y??-.16)+.028,pos.z);
     focusRing.scale.setScalar(target.kind==='boss'?1.3:1);
   }
   selectionInfo.hidden=!enabled||!(target?.structure||tower);
@@ -2304,6 +2317,8 @@ function doMerge(r1,c1,r2,c2){
       m1.position.lerpVectors(p1,p2,t);
       m1.position.y+=Math.sin(t*Math.PI)*.24;
       m1.scale.setScalar(1-t*.3);m2.scale.setScalar(1-t*.17);
+      drawItemGround(m1,lerp(plotFloor(plotIndex(r1,c1)),plotFloor(plotIndex(r2,c2)),t));
+      drawItemGround(m2,plotFloor(plotIndex(r2,c2)));
     },
     onDone:function(){
       removeFromScene(m1);removeFromScene(m2);
@@ -2347,6 +2362,7 @@ function tickIdle(dt,elapsed=dt){
       ShopVisuals.pose(d.visual,d.tier,idleT+(d.r*7+d.c)*.19,idleT,motion);
       if(d.tier===7)d.visual.userData.parts.skull.visible=!motion||!thrown.has(cell);
     }
+    drawItemGround(mesh,plotFloor(plotIndex(d.r,d.c)));
   });
   if(!reducedMotion.matches){
     if(selRing)selRing.scale.setScalar(1+Math.sin(idleT*4)*.023);
@@ -2597,11 +2613,7 @@ function initThree(){
   initShopAssets();
   scene.add(new THREE.HemisphereLight(0xffe5ce,0x514652,.66));
   var key=new THREE.DirectionalLight(0xffedcd,1.6);
-  key.position.set(5,10,6);key.castShadow=true;
-  key.shadow.mapSize.set(1024,1024);
-  key.shadow.camera.left=-8;key.shadow.camera.right=8;
-  key.shadow.camera.top=8;key.shadow.camera.bottom=-8;
-  key.shadow.camera.near=0.5;key.shadow.camera.far=40;
+  key.position.set(5,10,6);BattleScenery.sunShadows(key);
   scene.add(key);
   var pt=new THREE.PointLight(0xff995c,.94,15);pt.position.set(-3,2,2);scene.add(pt);
   var rim=new THREE.DirectionalLight(0x9c9bdf,.7);rim.name='boardRim';rim.position.set(-4,2,-5);scene.add(rim);

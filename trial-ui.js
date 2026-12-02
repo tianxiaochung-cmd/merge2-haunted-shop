@@ -293,6 +293,7 @@
     renderer = new THREE.WebGLRenderer({canvas:byId('battle'),antialias:true});
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
     renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x263237);
     scene.fog = new THREE.FogExp2(0x263237,.025);
@@ -311,6 +312,7 @@
     },(x1,y1,x2,y2)=>field?.selectBox(x1,y1,x2,y2));
     const light = new THREE.DirectionalLight(0xffd9b3,2.05);
     light.position.set(-5,9,6);
+    BattleScenery.sunShadows(light);
     scene.add(light,new THREE.HemisphereLight(0xc7e9ff,0x7e6451,1.20));
     BattleScenery.atlasReady.catch(()=>{});
   } else {
@@ -347,6 +349,7 @@
     map.build.forEach(cell=>{
       const pad=new THREE.Mesh(stone,matte(map.high.includes(cell)?0x87977d:0x567970));
       pad.position.copy(point(cell)); if (map.high.includes(cell)) pad.position.y = .1;
+      pad.receiveShadow=true;
       group.add(pad); pads.set(cell,pad);
     });
     const effects = TrialEffects.create(group,xy,camera,shot=>{
@@ -360,6 +363,10 @@
     icon.alt='';hostMarker.append(icon,countdown);targetLayer.append(hostMarker);
     const keeper=BattleScenery.character('ghost');
     keeper.position.copy(end); keeper.scale.setScalar(.93); group.add(keeper);
+    keeper.traverse(node=>{if(node.isMesh)node.castShadow=true;});
+    const keeperGround=BattleScenery.groundAt(scenery,end.x,end.z);
+    keeper.position.y+=keeperGround-new THREE.Box3().setFromObject(keeper,true).min.y;
+    BattleScenery.placeShadow(BattleScenery.contactShadow(keeper),keeperGround-keeper.position.y,.30,0,.93);
     const v = new THREE.Vector3();
     const hits = [...byId('plots').children].map(b=>{
       const cell=Number(b.dataset.cell), pos=point(cell);
@@ -412,9 +419,10 @@
           let model=towers.get(cell);
           if (!model){
             model=new THREE.Group(); model.add(ShopVisuals.item(p.tier)); group.add(model); towers.set(cell,model);
-            model.userData={id:p.id,tier:p.tier};
+            model.userData={id:p.id,tier:p.tier,shadow:BattleScenery.contactShadow(model)};
             model.position.copy(point(cell)); model.position.y=map.high.includes(cell) ? .17 : .08;
             model.scale.setScalar(.83);
+            BattleScenery.placeShadow(model.userData.shadow,pads.get(cell).position.y+.06-model.position.y,.32,0,.83);
           }
           const rig=model.children[0];
           ShopVisuals.strike(rig,p.lastFire/1000);
@@ -422,6 +430,7 @@
           if (p.tier===7) rig.userData.parts.skull.visible=!airborne.has(p);
           model.rotation.y = wind.get(p)??(['battle','paused'].includes(run.state) && p.aim && p.aim.hp > 0
             ? Math.atan2(p.aim.c-TD.col(cell,map),p.aim.r-TD.row(cell,map)) : 0);
+          BattleScenery.seatTower(rig,pads.get(cell).position.y+.06);
           model.visible=run.available(cell);
         }
         for (const [cell,pad] of pads) pad.material=matte(!run.available(cell)?0x533c69:run.marked(cell)?0x65a98f:map.high.includes(cell)?0x889879:0x567970);
@@ -474,12 +483,15 @@
             a.angle=Math.atan2(dc,dr);a.distance+=stride;a.movedAt=clock;
           }
           const x=spot.c-cx,z=spot.r-cz;
-          a.rig.model.position.set(x,e.type==='resident'?BattleScenery.residentGround(scenery,x,z):0,z);
+          const pad=e.type==='resident'?pads.get(TD.index(Math.round(spot.r),Math.round(spot.c),map)):null;
+          const ground=BattleScenery.groundAt(scenery,x,z,pad);
+          a.rig.model.position.set(x,ground,z);
           const held=possession?.host===e && possession.start!=null;
           a.rig.model.rotation.y=held ? a.heading : a.angle;
           const bite=held ? TrialActors.biteMotion(possession.biteAt,run.time) : 0;
           const poseActor=a.rig.frames?ClassicArt.poseActor:TrialActors.pose;
           poseActor(a.rig,a.distance,poseTime+e.id*.27,battling&&clock-(a.movedAt??-100)<90,motion,bite);
+          TrialActors.ground(a.rig,a.rig.model,ground);
         }
         for (const [site,model] of sites) model.visible = !!site.hp;
         const selectable = run.targets(), targetableIds = new Set(selectable.map(e=>e.id));
@@ -538,7 +550,7 @@
         hostMarker.hidden=!possession||!standing.has(possession.host.id);
         if (!hostMarker.hidden){
           const rig=actors.get(possession.host.id)?.rig;
-          v.copy(rig?.model.position || xy(possession.host));v.y=(rig?.height || .5)+.46;v.project(camera);
+          v.copy(rig?.model.position || xy(possession.host));v.y+=(rig?.height || .5)+.46;v.project(camera);
           hostMarker.hidden=Math.abs(v.x)>.96 || Math.abs(v.y)>.94;
           hostMarker.style.left=`${50+v.x*50}%`;hostMarker.style.top=`${50-v.y*50}%`;
           const remaining=possession.start==null ? '' : (Math.max(0,possession.until-run.time)/1000).toFixed(1);

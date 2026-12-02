@@ -73,7 +73,10 @@ async function walkFromHouse(p){
       return {pos:imp.actor.position.clone(),visible:!imp.el.hidden&&imp.actor.visible,
         active:activeEnemies().includes(imp),hasBar:!!imp.bar.getClientRects().length&&getComputedStyle(imp.bar).visibility==='visible'};
     };
-    const close=(sample,t)=>sample.pos.distanceTo(prop.clone().lerp(start,t))<.002;
+    const close=(sample,t)=>{
+      const expected=prop.clone().lerp(start,t);
+      return Math.hypot(sample.pos.x-expected.x,sample.pos.z-expected.z)<.002;
+    };
     const reduced=reducedMotion.matches;
     const cases=raidImps.map(imp=>{
       const door=sample(imp,0),first=sample(imp,.29),near=sample(imp,.90),arrived=sample(imp,1.001);

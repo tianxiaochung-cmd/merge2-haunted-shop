@@ -99,6 +99,7 @@ var ClassicArt=(function(){
     var frames=wingMeshes[kind],rig=TrialActors.create(frames?'ghost':kind==='specter'?'ghost':kind);
     if(frames){
       rig.body.clear();rig.frames=frames.map(mesh=>mesh.clone());
+      rig.frames.forEach(mesh=>{mesh.castShadow=true;});
       rig.body.add(...rig.frames);
     }else if(shades[kind])rig.body.traverse(function(mesh){
       if(!mesh.isMesh)return;

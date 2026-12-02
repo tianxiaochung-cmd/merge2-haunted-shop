@@ -375,12 +375,44 @@ var BattleScenery=(function(){
       mesh.material=friendly;
     });
   }
-  var groundRay=new THREE.Raycaster(),groundOrigin=new THREE.Vector3(),groundDown=new THREE.Vector3(0,-1,0);
-  function residentGround(scenery,x,z){
-    var ground=scenery?.getObjectByName('Terrain island');
-    if(!ground)return -.19;
-    groundRay.set(groundOrigin.set(x,1,z),groundDown);
-    return (groundRay.intersectObject(ground,false)[0]?.point.y??-.22)+.028;
+  var groundRay=new THREE.Raycaster(),groundOrigin=new THREE.Vector3(),groundDown=new THREE.Vector3(0,-1,0),groundHits=[];
+  function groundAt(scenery,x,z,pad){
+    groundRay.set(groundOrigin.set(x,2,z),groundDown);
+    groundHits.length=0;
+    if(pad)groundRay.intersectObject(pad,false,groundHits);
+    return groundRay.intersectObjects(scenery.userData.ground,false,groundHits)[0]?.point.y??-.22;
+  }
+  var shadowGeometry=new THREE.CircleGeometry(1,20),shadowColors=[];
+  for(var i=0;i<shadowGeometry.attributes.position.count;i++)shadowColors.push(1,1,1,i===0?1:0);
+  shadowGeometry.setAttribute('color',new THREE.Float32BufferAttribute(shadowColors,4));
+  var shadowInks=Array.from({length:12},(_,i)=>new THREE.MeshBasicMaterial({
+    color:0x121117,vertexColors:true,transparent:true,opacity:.50-i*.027,depthWrite:false
+  }));
+  function contactShadow(parent){
+    var shadow=new THREE.Mesh(shadowGeometry,shadowInks[0]);
+    shadow.name='Ground contact shadow';shadow.rotation.x=-Math.PI/2;
+    parent.add(shadow);
+    return shadow;
+  }
+  function placeShadow(shadow,offset,radius,height,scaleX=1,scaleY=scaleX){
+    var falloff=1/(1+height*1.35);
+    shadow.position.y=(offset+.009)/scaleY;
+    shadow.scale.set(radius*falloff/scaleX,radius*.84*falloff/scaleX,1);
+    shadow.material=shadowInks[Math.min(11,Math.round(height*25))];
+  }
+  function sunShadows(light){
+    light.castShadow=true;
+    light.shadow.mapSize.set(1024,1024);
+    Object.assign(light.shadow.camera,{left:-9,right:9,top:9,bottom:-9,near:.5,far:32});
+    light.shadow.normalBias=.018;
+    light.shadow.bias=-.00015;
+  }
+  var towerBounds=new THREE.Box3();
+  function seatTower(rig,floor){
+    // Use the solid base only; animated flames, wings and thrown parts do not support a tower.
+    rig.updateWorldMatrix(true,false);
+    towerBounds.setFromObject(rig.children[0]||rig,true);
+    rig.position.y+=(floor-towerBounds.min.y)/rig.parent.matrixWorld.elements[5];
   }
   function build(map,prop,point,lighting){
     var id=map.id,compact=!!map.legacyHeight;
@@ -507,7 +539,7 @@ var BattleScenery=(function(){
       ribbon('Battle path',samples,id,.52,-.038,road)];
     group.add(...ground,monsterHouse(kind,stone,light,prop,start));
     if(lighting)lampEffects(group,beams,lighting,ground);
-    group.userData.plot=plot;group.userData.landmarks=landmarks;
+    group.userData.plot=plot;group.userData.landmarks=landmarks;group.userData.ground=ground;
     return group;
   }
   function dispose(group){
@@ -570,6 +602,6 @@ var BattleScenery=(function(){
     return draw;
   }
   return {build:build,destructible:destructible,lampHeading:lampHeading,character:character,residentBadge:residentBadge,
-    tintResident:tintResident,residentGround:residentGround,
+    tintResident:tintResident,groundAt:groundAt,contactShadow:contactShadow,placeShadow:placeShadow,sunShadows:sunShadows,seatTower:seatTower,
     atlasReady:atlasReady,dispose:dispose,home:home};
 })();

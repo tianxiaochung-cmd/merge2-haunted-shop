@@ -1,8 +1,7 @@
 var TrialActors = (function(THREE, Scenery){
   const tau = Math.PI*2;
   const skins = {imp:'skeleton',heavy:'zombie',flying:'ghost',elite:'vampire',boss:'vampire',specter:'ghost'};
-  const cube = new THREE.BoxGeometry(1,1,1), disk = new THREE.CircleGeometry(1,16), inks = new Map();
-  const shade = new THREE.MeshBasicMaterial({color:0x121117,transparent:true,opacity:.37,depthWrite:false});
+  const cube = new THREE.BoxGeometry(1,1,1), inks = new Map();
   const ink = (color,lit) => {
     if (!inks.has(color)) inks.set(color,lit ? new THREE.MeshBasicMaterial({color}) : new THREE.MeshStandardMaterial({color,roughness:1}));
     return inks.get(color);
@@ -14,6 +13,7 @@ var TrialActors = (function(THREE, Scenery){
   }
   function box(parent,color,x,y,z,w,h,d,lit=false){
     const mesh=new THREE.Mesh(cube,ink(color,lit));
+    mesh.castShadow=!lit;
     mesh.position.set(x,y,z); mesh.scale.set(w,h,d); parent.add(mesh);
     return mesh;
   }
@@ -75,13 +75,9 @@ var TrialActors = (function(THREE, Scenery){
     return {body,head,arms};
   }
   function create(kind){
-    const model = new THREE.Group(), shadow = new THREE.Mesh(disk,shade);
+    const model = new THREE.Group(), shadow = Scenery.contactShadow(model);
     const skin=skins[kind] || kind, boss=kind==='boss', flying=kind==='flying';
     const body=pivot(model,'pose');
-    shadow.rotation.x=-Math.PI/2;
-    shadow.position.y=-.027;
-    shadow.scale.set(boss?.38:.24,boss?.28:.17,1);
-    model.add(shadow);
     if (skin==='cat' || skin==='scarecrow'){
       const parts=(skin==='cat'?cat:scarecrow)(body);
       return {model,body,shadow,skin,parts,height:skin==='cat'?.21:.32};
@@ -89,11 +85,26 @@ var TrialActors = (function(THREE, Scenery){
     const mesh=Scenery.character(skin);
     const scale=boss?1.64:kind==='heavy'?.92:.74;
     mesh.scale.setScalar(scale);
+    mesh.traverse(node=>{if(node.isMesh)node.castShadow=true;});
     body.add(mesh);
     const part = name => mesh.getObjectByName(name);
     const torso=part('torso'), head=part('head'), arms=['left','right'].map(side=>part('arm-'+side));
     const legs=['left','right'].map(side=>part('leg-'+side));
     return {model,body,shadow,skin,torso,head,arms,legs,scale,flying,boss,height:boss?.72:flying?.69:.28};
+  }
+  const sole=new THREE.Box3();
+  function ground(rig,root,surface){
+    const feet=rig.parts?.legs||rig.legs?.filter(Boolean), scale=rig.model.scale.y;
+    const airborne=rig.flying||rig.frames;
+    const lift=airborne||rig.skin==='scarecrow'?Math.max(0,rig.body.position.y*scale):0;
+    rig.body.updateWorldMatrix(true,true);
+    sole.makeEmpty();
+    if(feet?.length)feet.forEach(foot=>sole.expandByObject(foot,true));
+    else sole.expandByObject(rig.frames?.find(mesh=>mesh.visible)||rig.body,true);
+    // Measure the planted sole in the current pose. Keep actual jumps and winged flight above it.
+    root.position.y+=surface+lift-sole.min.y;
+    Scenery.placeShadow(rig.shadow,surface-root.position.y,
+      rig.size?.footprint ? Math.max(.28,rig.size.footprint*.52) : rig.boss?.60:.34,lift,scale);
   }
   function step(phase){
     const p=phase-Math.floor(phase), swing=.36;
@@ -106,7 +117,7 @@ var TrialActors = (function(THREE, Scenery){
     return phase>=0 && phase<1 ? Math.sin(Math.PI*(.12+.88*phase)) : 0;
   }
   function pose(rig,distance,time,moving,motion,bite=0){
-    const {body,skin,shadow,parts}=rig;
+    const {body,skin,parts}=rig;
     const idle=motion ? Math.sin(time*3.4) : 0;
     const lunge=motion ? bite : 0;
     let rise=0;
@@ -162,8 +173,6 @@ var TrialActors = (function(THREE, Scenery){
     }
     body.position.y=rise;
     body.position.z=lunge*.15;
-    shadow.scale.x=(rig.boss?.38:skin==='cat'?.30:.24)*(1-Math.max(0,rise)*.75);
-    shadow.scale.y=(rig.boss?.28:skin==='cat'?.23:.17)*(1-Math.max(0,rise)*.75);
   }
-  return {create,pose,biteMotion};
+  return {create,pose,ground,biteMotion};
 })(THREE,BattleScenery);
