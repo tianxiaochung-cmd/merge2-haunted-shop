@@ -29,7 +29,7 @@
     cat:['Black cat','黑猫'], scarecrow:['Scarecrow','稻草人'],
     raven:['Raven','乌鸦'], specter:['Specter','游魂'], vampire:['Vampire','吸血鬼'],
     possessed:['Possessed host','附身宿主'], reserving:['Possession windup','附身蓄势'],
-    crossed:['Bypasses the blockade','可穿过堵路'], wasHost:['Immune to possession this wave','本波不会再附身'],
+    wasHost:['Immune to possession this wave','本波不会再附身'],
     wasted:['No eligible tower: this card has no effect.','没有可受益的塔：此卡无效果。']
   };
   const attack = [
@@ -442,7 +442,6 @@
         const poseTime=run.state==='prep' ? now : clock/1000;
         const bodies=moving.map(e=>{
           let a=actors.get(e.id);
-          const pose=e.progress<0?TD.routePoint(map,e.progress*(1+.98/map.leadIn)):e;
           if (!a){
             const rig=e.kind==='raven'?ClassicArt.actor(e.kind):TrialActors.create(e.kind);
             if(rig.size)rig.height=rig.size.top;
@@ -452,12 +451,13 @@
             }
             const next=e.type ? e.next||e.at.neighbors[0] : TD.routePoint(map,e.progress+.08);
             const heading=Math.atan2(next.c-e.c,next.r-e.r);
-            a={rig,r:pose.r,c:pose.c,fromR:pose.r,fromC:pose.c,heading,angle:heading,distance:0,sample:run.time};
+            a={rig,r:e.r,c:e.c,fromR:e.r,fromC:e.c,
+              heading,angle:heading,distance:0,sample:run.time};
             group.add(rig.model); actors.set(e.id,a);
           }
           if (a.sample!==run.time){
             a.fromR=a.r; a.fromC=a.c;
-            a.r=pose.r; a.c=pose.c; a.sample=run.time;
+            a.r=e.r; a.c=e.c; a.sample=run.time;
             const dr=a.r-a.fromR, dc=a.c-a.fromC;
             if(e.type && Math.hypot(dr,dc)>.0001)a.heading=Math.atan2(dc,dr);
           }
@@ -467,11 +467,17 @@
             a.heading=Math.atan2(next.c-e.c,next.r-e.r);
           }
           const mix=battling ? alpha : 1;
+          if(!e.type){
+            const from=e.previousProgress??e.progress;
+            const progress=Math.abs(e.progress-from)>.25?e.progress:THREE.MathUtils.lerp(from,e.progress,mix);
+            return TD.routePoint(map,progress);
+          }
           return {id:e.id,r:THREE.MathUtils.lerp(a.fromR,a.r,mix),c:THREE.MathUtils.lerp(a.fromC,a.c,mix),
-            heading:a.heading,radius:e.kind==='boss'?.50:['elite','heavy'].includes(e.kind)?.32:e.kind==='cat'?.24:.28,
-            canStand:e.type?(r,c)=>TD.residentCanStand(map,r,c):(r,c)=>TD.onRoad(map,e.progress,r,c)};
+            heading:a.heading,radius:TD.raidRadius(e),
+            canStand:(r,c)=>TD.residentCanStand(map,r,c)};
         });
-        const standing=traffic(bodies,(clock-trafficAt)/1000);
+        const standing=traffic(bodies.filter((_,i)=>moving[i].type),(clock-trafficAt)/1000);
+        moving.forEach((e,i)=>{if(!e.type)standing.set(e.id,bodies[i]);});
         trafficAt=clock;
         for(const e of moving){
           const a=actors.get(e.id), spot=standing.get(e.id);
@@ -515,8 +521,7 @@
           const canSelect=targetableIds.has(e.id);
           if(!canSelect && b===document.activeElement)byId('target-box').focus({preventScroll:true});
           b.disabled=!canSelect;
-          const status=possession?.host===e && possession.start!=null ? 'possessed' : e.possessed ? 'wasHost' : possession?.start!=null &&
-            (e.kind==='flying'||e.kind==='boss') ? 'crossed' : '';
+          const status=possession?.host===e && possession.start!=null ? 'possessed' : e.possessed ? 'wasHost' : '';
           b.dataset.status=status;
           const label = `${t(e.kind)} · ${Math.ceil(e.hp)}/${e.maxHp} ${t('hp')}${status ? ' · '+t(status) : ''}`;
           if (b.title !== label){

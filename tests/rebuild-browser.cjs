@@ -67,37 +67,35 @@ async function walkFromHouse(p){
     startRaidWave();
     raid.batches[0]=['imp','flying','boss'];
     spawnRaidBatch({cadence:1});
-    const prop=entranceProp(),entry=TD.routePoint(battleMap,-battleMap.leadIn),start=cellPos(entry.r,entry.c);
-    const sample=(imp,t)=>{
-      battleTime=imp.arrivesAt+t*.9;showArrivals();drawBattle();
-      return {pos:imp.actor.position.clone(),visible:!imp.el.hidden&&imp.actor.visible,
-        active:activeEnemies().includes(imp),hasBar:!!imp.bar.getClientRects().length&&getComputedStyle(imp.bar).visibility==='visible'};
-    };
-    const close=(sample,t)=>{
-      const expected=prop.clone().lerp(start,t);
-      return Math.hypot(sample.pos.x-expected.x,sample.pos.z-expected.z)<.002;
-    };
-    const reduced=reducedMotion.matches;
-    const cases=raidImps.map(imp=>{
-      const door=sample(imp,0),first=sample(imp,.29),near=sample(imp,.90),arrived=sample(imp,1.001);
-      return {kind:imp.kind,visible:[door.visible,first.visible,near.visible,arrived.visible],
-        active:[door.active,first.active,near.active,arrived.active],bar:[first.hasBar,arrived.hasBar],
-        grounded:(reduced||close(door,-.23)&&close(first,-.23+1.23*.29)&&close(near,-.23+1.23*.90))&&close(arrived,1),
-        timing:Math.abs(imp.spawnsAt-imp.arrivesAt-.9)<.0001};
-    });
+    raid.batches.length=1;
+    const reduced=reducedMotion.matches, seen=new Map();
+    const ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0),road=scenery.getObjectByName('Battle path');
+    for(let i=0;i<60;i++){
+      tickRaid(.05,combatNow,false);drawBattle();
+      for(const imp of raidImps){
+        const samples=seen.get(imp.kind)||{kind:imp.kind,walk:false,active:false,dirt:true};
+        const visible=imp.actor.visible;
+        if(visible){
+          const {x,z}=imp.actor.position;
+          ray.set(new THREE.Vector3(x,1,z),down);
+          samples.dirt&&=ray.intersectObject(road,false).length>0;
+          samples.walk||=imp.progress < -battleMap.leadIn && !activeEnemy(imp);
+          samples.active||=activeEnemy(imp);
+        }
+        seen.set(imp.kind,samples);
+      }
+    }
     updateRaidHud();
     const bossBar=!bossHud.hidden&&document.getElementById('boss-health').value===800;
     const clean=!document.querySelector('.arrival-shadow,#raid-portal');
     resetRaid(Infinity);
-    return {cases,reduced,bossBar,clean};
+    return {cases:[...seen.values()],reduced,bossBar,clean};
   });
   assert.ok(proof.bossBar&&proof.clean,JSON.stringify(proof));
   assert.deepEqual(proof.cases.map(item=>item.kind),['imp','flying','boss']);
   for(const item of proof.cases){
-    assert.deepEqual(item.visible,[false,!proof.reduced,!proof.reduced,true]);
-    assert.deepEqual(item.active,[false,false,false,true]);
-    assert.deepEqual(item.bar,item.kind==='boss'?[false,false]:[!proof.reduced,true]);
-    assert.ok(item.timing&&item.grounded,JSON.stringify(item));
+    assert.ok(item.active&&item.dirt,JSON.stringify(item));
+    assert.equal(item.walk,!proof.reduced);
   }
 }
 async function seeded(p,fn){
@@ -157,14 +155,14 @@ async function mergePair(p){
     }
     async function useBaseline(p,ref){
       if(!ref)return;
-      for(const file of ['td.js','battle-scenery.js','game.js']){
+      for(const file of ['td.js','battle-scenery.js','game.js','trial-actors.js','trial-combat.js']){
         const body=require('node:child_process').execFileSync('git',['show',`${ref}:${file}`],{cwd:root,encoding:'utf8'});
         await p.route(`**/${file}`,route=>route.fulfill({contentType:'text/javascript',body}));
       }
       await p.reload();await p.waitForFunction(()=>window.actorFrames?.customer&&window.renderer);
     }
     if(process.env.CLASSIC_PACE_ONLY){
-      for(const ref of ['70f2652',null]){
+      for(const ref of ['4d7c61f',null]){
         const p=await open({width:1366,height:768});
         await useBaseline(p,ref);
         await p.emulateMedia({reducedMotion:'reduce'});await endless(p);
@@ -705,26 +703,22 @@ async function mergePair(p){
           resetRaid(Infinity);startRaidWave();
           raid.batches=[['heavy','imp']];spawnRaidBatch({cadence:1});
           const [a,b]=raidImps;
-          for(const actor of raidImps)Object.assign(actor,{spawnsAt:0,arrivesAt:0,speed:0});
-          showArrivals();
+          a.speed=.95;b.speed=2;
           let margin=Infinity, visible=true, crossing=false, offRoad=true;
           for(let i=0;i<=100;i++){
-            battleTime+=.05;
-            a.progress=-1.35+i/300; b.progress=-1.35-i/700;
-            pathPosition(a);pathPosition(b);
+            tickRaid(.05,combatNow,false);
             drawBattle();
-            const cast=[a,b,...residents];
-            visible &&= cast.every(unit=>unit.actor.visible);
+            const cast=[a,b,...residents].filter(unit=>unit.actor.visible);
+            if(!a.queued&&!b.queued){visible &&= a.actor.visible&&b.actor.visible;crossing ||= a.progress>b.progress;}
             offRoad &&= residents.every(({actor:{position:{x,z}}})=>!battleMap.path.some(cell=>{
               const road=plotPos(cell);
               return Math.abs(z-road.z)<.5&&Math.abs(x-road.x)<.5;
             }));
             for(let j=0;j<cast.length;j++)for(let k=j+1;k<cast.length;k++){
               const one=cast[j],two=cast[k],p=one.actor.position,q=two.actor.position;
-              const r=unit=>Math.max(.235,unit.rig.size.footprint*.47);
+              const r=TD.raidRadius;
               margin=Math.min(margin,Math.hypot(p.x-q.x,p.z-q.z)-r(one)-r(two));
             }
-            if(i===0)crossing=a.actor.position.distanceTo(b.actor.position)>.45;
           }
           return {visible,margin,crossing,offRoad};
         });

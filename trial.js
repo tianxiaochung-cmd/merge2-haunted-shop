@@ -50,7 +50,9 @@ var HauntedTrial = (function(TD){
     const available = cell => map.buildSet.has(cell) && !sealed(cell);
     const active = cell => available(cell) ? s.board.get(cell) : undefined;
     Object.assign(s,{targetIds,worldTargets});
-    const combat = TrialCombat.create(s,active,combatProfile);
+    const door=-map.leadIn-.98;
+    const combat = TrialCombat.create(s,active,{...combatProfile,queue:true,
+      entrySpeed:e=>e.progress<0?e.speed*(-door/map.leadIn):null});
     const open = cell => available(cell) && !s.board.has(cell);
     const actions = () => s.card && (s.state === 'prep' || s.state === 'battle');
     const swapBuy = () => s.phase === 1 && s.card === 'business' && s.paid === 0 && s.queue.length > 1;
@@ -104,16 +106,19 @@ var HauntedTrial = (function(TD){
         TD.walkResident(e,step/1000,s.time/1000);
       }
       while (pending.length && waveStart+pending[0].at <= s.time){
-        const {kind} = pending.shift(), e = TD.enemy(kind, s.wave, 1, map);
+        const {kind} = pending[0], e = TD.enemy(kind, s.wave, 1, map);
+        if(!TD.raidEntryOpen(s.enemies,e,door))break;
+        pending.shift();
         if (kind !== 'boss') {
           // Trial packs use fixed authored durability and cadence, not endless escalation.
           const hp = {imp:23,heavy:62,flying:29,elite:111}[kind];
           e.hp = e.maxHp = Math.round(hp*(1+.065*(s.wave-1)));
         } else {
           s.bossHp = s.bossMaxHp = e.hp;
-          e.speed = .47;
+          // A single-file boss also sets the escort pace on the final Castle wave.
+          e.speed = .58;
         }
-        e.progress = -map.leadIn;
+        e.progress = door;
         if (level === 2) e.speed *= s.wave >= 5 ? 1.26 : 1.16;
         Object.assign(e,TD.routePoint(map,e.progress),{id:++id});
         s.enemies.push(e);
@@ -264,11 +269,11 @@ var HauntedTrial = (function(TD){
           combat.hit(e,60);
           if (e.hp){
             const boss = e.kind === 'boss';
-            e.progress = Math.max(0,e.progress-(boss ? .5 : 1));
-            Object.assign(e,TD.routePoint(map,e.progress));
             combat.slows(e,boss ? .25 : .5,duration);
           }
         }
+        const push=new Set(targets);
+        TD.raidKnockback(map,s.enemies.filter(e=>e.hp),e=>push.has(e)?(e.kind==='boss'?.5:1):0,0);
         s.enemies = s.enemies.filter(e => e.hp);
         return true;
       }

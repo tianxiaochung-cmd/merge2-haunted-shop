@@ -1272,7 +1272,7 @@ function closeWorkshopAccount(){
   hideWorkshop(false);
 }
 
-var raidActors=document.getElementById('imp-container'),RAID_ENTRY_SECONDS=.9;
+var raidActors=document.getElementById('imp-container');
 var raidHud=document.getElementById('raid-hud'),bossHud=document.getElementById('boss-hud');
 var battleSpeedControls=document.getElementById('battle-speed');
 var raidFlash=document.getElementById('raid-screen');
@@ -1429,8 +1429,9 @@ function spawnRaidBatch(pace){
     imp.possessionBadge=el.querySelector('.imp-possession');
     imp.possessionBadge.firstElementChild.src=pieceIcon(3);
     imp.arrivesAt=battleTime+i*.46/pace.cadence;
-    imp.spawnsAt=imp.arrivesAt+RAID_ENTRY_SECONDS;
-    imp.progress=-battleMap.leadIn;pathPosition(imp);
+    imp.spawnsAt=Infinity;
+    imp.queued=true;
+    imp.progress=-battleMap.leadIn-1.10;pathPosition(imp);
     el.dataset.arrival='house';
     el.hidden=true;raidActors.appendChild(el);raidImps.push(imp);
     mountActor(imp);mountTarget(imp);
@@ -1453,10 +1454,15 @@ function worldPosition(imp){
 function showArrivals(){
   for(var imp of raidImps){
     if(battleTime<imp.arrivesAt)continue;
-    if(battleTime<imp.spawnsAt){
+    if(imp.queued){
+      if(!TD.raidEntryOpen(raidImps.filter(e=>!e.queued),imp,imp.progress))break;
+      imp.queued=false;
+    }
+    if(imp.progress < -battleMap.leadIn+1e-7 && battleTime<imp.spawnsAt){
       imp.el.hidden=reducedMotion.matches;
       continue;
     }
+    if(imp.spawnsAt===Infinity)imp.spawnsAt=battleTime;
     imp.el.hidden=false;
     if(imp.el.dataset.arrival)delete imp.el.dataset.arrival;
   }
@@ -1547,6 +1553,8 @@ function syncClassicCombat(){
       available:cell=>!!classicTower(cell),range:classicAttackRange};
     state.combat=TrialCombat.create(state,classicTower,{
       arrived:imp=>!!imp.el&&imp.spawnsAt<=battleTime+1e-7,
+      queue:true,moving:imp=>!imp.queued||imp.spawnsAt<=battleTime,
+      entrySpeed:imp=>imp.spawnsAt===Infinity?Math.max(1.45,imp.speed):null,
       pace:()=>state.pace,
       worldTiming:spec=>({interval:1000/spec.rate,travel:spec.type==='beam'||spec.type==='gold'?0:spec.type==='homing'?360:240}),
       damage:applyTowerDamage
@@ -1658,7 +1666,7 @@ function endWave(deadline=false){
   if(!deadline)advanceWorkshop(qualified);
   persistRaid();
 }
-function drawBattle(){
+function drawBattle(alpha=1){
   camera.updateMatrixWorld();
   var combat=classicCombat?.map===battleMap?classicCombat:syncClassicCombat();
   var possession=combat.combat.possession,now=Math.round(battleTime*1000);
@@ -1668,7 +1676,7 @@ function drawBattle(){
     point.set(x,y,z).project(camera);
     el.style.transform='translate3d('+((point.x+1)*width/2)+'px,'+((1-point.y)*height/2)+'px,0) translate(-50%,'+(feet?'-87%':'-50%')+')';
   }
-  var finish=plotPos(battleMap.path.at(-1)),prop=entranceProp();
+  var finish=plotPos(battleMap.path.at(-1));
   at(heroButton,finish.x,.42,finish.z,true);
   for(var [cell,button] of lockButtons){
     var plot=plotPos(cell);
@@ -1696,21 +1704,7 @@ function drawBattle(){
   function addBody(site,x,z,heading){
     var r0=(battleMap.height-1)/2,c0=(battleMap.width-1)/2;
     moving.push({id:site.id,r:z/CELL,c:x/CELL,heading:heading,
-      radius:Math.max(.235,site.rig.size.footprint*.47),canStand:site.resident?
-        (r,c)=>TD.residentCanStand(battleMap,r+r0,c+c0):
-        (r,c)=>TD.onRoad(battleMap,site.progress,r+r0,c+c0)});
-  }
-  for(var imp of raidImps){
-    if(imp.el.hidden)continue;
-    var x=imp.x,z=imp.z;
-    if(battleTime<imp.spawnsAt){
-      var t=Math.min(1,(battleTime-imp.arrivesAt)/RAID_ENTRY_SECONDS),step=lerp(-.23,1,t);
-      if(step<=.014)continue;
-      x=lerp(prop.x,x,step);z=lerp(prop.z,z,step);
-    }else furthest=Math.max(furthest,imp.progress);
-    var rear=possession?.host===imp&&possession.start!=null;
-    var ahead=TD.routePoint(battleMap,imp.progress+(rear?-.08:.08));
-    addBody(imp,x,z,Math.atan2(ahead.c-imp.c,ahead.r-imp.r));
+      radius:TD.raidRadius(site),canStand:(r,c)=>TD.residentCanStand(battleMap,r+r0,c+c0)});
   }
   for(var npc of residents)if(npc.hp){
     addBody(npc,npc.x,npc.z,npc.next?Math.atan2(npc.next.c-npc.c,npc.next.r-npc.r):npc.rig.model.rotation.y);
@@ -1737,12 +1731,12 @@ function drawBattle(){
     }
   }
   raidImps.forEach(function(imp){
-    var spot=standing.get(imp.id);
-    imp.trafficWaiting=!spot;
-    imp.actor.visible=!!spot;
-    imp.el.style.visibility=spot?'':'hidden';
-    if(!spot)return;
-    var x=spot.c*CELL,z=spot.r*CELL;
+    imp.actor.visible=!imp.el.hidden;
+    if(!imp.actor.visible)return;
+    if(battleTime>=imp.spawnsAt)furthest=Math.max(furthest,imp.progress);
+    var spot=imp.previousProgress!=null&&Math.abs(imp.progress-imp.previousProgress)<.25?
+      TD.routePoint(battleMap,lerp(imp.previousProgress,imp.progress,alpha)):imp;
+    var x=(spot.c-(battleMap.width-1)/2)*CELL,z=(spot.r-(battleMap.height-1)/2)*CELL;
     var held=possession?.host===imp&&possession.start!=null;
     var bite=held?TrialActors.biteMotion(possession.biteAt,now):0;
     drawActor(imp,x,z,held,bite);
@@ -1820,8 +1814,7 @@ function drawSelection(point,width,height){
     if(site.button.hidden)continue;
     var label=site.enemy?raidEnemyName(site.kind):text(site.kind);
     if(site.button.textContent!==label)site.button.textContent=label;
-    var status=site.possessed?'hostImmune':
-      site.enemy&&classicCombat?.combat.possession?.start!=null&&['flying','boss'].includes(site.combatKind)?'hostBypass':'';
+    var status=site.possessed?'hostImmune':'';
     site.button.dataset.combatStatus=status;
     var full=label+' · '+describe(site)+(status?' · '+text(status):'');
     if(site.button.getAttribute('aria-label')!==full)site.button.setAttribute('aria-label',full);
@@ -2013,11 +2006,14 @@ function pumpkinShock(){
   if(!canPlay()||hero.energy!==100||!activeEnemies().length)return;
   hero.energy=0;
   var state=syncClassicCombat();
-  activeEnemies().forEach(function(imp){
+  var targets=new Set(activeEnemies());
+  targets.forEach(function(imp){
     if(!reducedMotion.matches)spawnParticles(imp.x,.36,imp.z,0xffcc60,7,'star_04');
-    imp.progress=Math.max(-battleMap.leadIn,imp.progress-1);pathPosition(imp);
     state.combat.slows(imp,.5,3000);state.combat.hit(imp,60);
   });
+  var moving=raidImps.filter(e=>!e.queued&&e.hp);
+  TD.raidKnockback(battleMap,moving,e=>targets.has(e)?1:0,-battleMap.leadIn);
+  moving.forEach(worldPosition);
   if(!reducedMotion.matches)raidBurst(centerOf(heroButton),true);
   showToast('shockCast');playSound('merge');shakeRaid(true);persistRaid();drawBattle();
 }
@@ -2414,7 +2410,7 @@ function animate(now){
     if(!run?.done)updateRaidHud(finalRush((run?.deadline??Infinity)-combatNow));
   }
   tickIdle(idleT-beforeIdle,0);
-  drawBattle();
+  drawBattle(Math.min(1,combatRemainder/COMBAT_STEP));
   renderer.render(scene,camera);
 }
 
@@ -3286,7 +3282,7 @@ Object.assign(GAME_COPY.en,{
   selectionLabel:'Selection',clearSelection:'Clear selection',selectionRange:n=>`Range: ${n.toFixed(2).replace(/\.?0+$/,'')} tiles`,
   attackCooldown:n=>`${n}s cooldown`,possessionTiming:'5s hold · 7s skill cooldown · 1.6s peck',
   possessedHost:'Possessed host',possessionWindup:'Possession windup',
-  hostImmune:'Cannot be possessed again this wave',hostBypass:'Bypasses the blockade',
+  hostImmune:'Cannot be possessed again this wave',
   salvageTool:name=>`${name} ×1`,salvagePlot:'New build plot',structureHP:(n,max)=>`${n} / ${max} HP`,
   lamppost:'Lamppost',pumpkins:'Pumpkin pile',graves:'Gravestones',crate:'Supply crate',altar:'Ritual altar',cabin:'Abandoned cabin',
   tree:'Twisted tree',rocks:'Fieldstones',bush:'Thicket',
@@ -3335,7 +3331,7 @@ Object.assign(GAME_COPY.zh,{
   selectionLabel:'当前选择',clearSelection:'取消选择',selectionRange:n=>`射程：${n.toFixed(2).replace(/\.?0+$/,'')} 格`,
   attackCooldown:n=>`冷却 ${n} 秒`,possessionTiming:'附身 5 秒 · 技能冷却 7 秒 · 啄击 1.6 秒',
   possessedHost:'附身宿主',possessionWindup:'附身蓄势',
-  hostImmune:'本波不会再次被附身',hostBypass:'可穿过堵路',
+  hostImmune:'本波不会再次被附身',
   salvageTool:name=>`${name} ×1`,salvagePlot:'新增建造格',structureHP:(n,max)=>`${n} / ${max} 生命`,
   lamppost:'灯柱',pumpkins:'南瓜堆',graves:'墓碑堆',crate:'补给木箱',altar:'仪式祭坛',cabin:'废弃小屋',
   tree:'枯树',rocks:'乱石堆',bush:'灌木丛',

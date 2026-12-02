@@ -414,7 +414,8 @@ async function combatCheck(p,touch,w,h){
         const add=(id,kind,progress,speed=0)=>({id,kind,progress,hp:500,maxHp:500,slow:[],speed,damage:1,
           ...HauntedDefense.routePoint(run.map,progress)});
         run.enemies.push(add(-100,'heavy',7.4,qa.tier===3?.9:0),
-          add(-99,'imp',qa.tier===3?6.65:6.9,qa.tier===3?.05:0),add(-98,'flying',6.6));
+          add(-99,'imp',qa.tier===3?6.65:qa.tier===2?6.62:6.9,qa.tier===3?.05:0),
+          add(-98,'flying',qa.tier===2?5.83:6.6));
         return true;
       };
       return run;

@@ -156,6 +156,8 @@ var TrialCombat = (function(TD){
       return Math.min(next,Math.max(e.progress,block.progress-.35));
     }
     function speed(e){
+      const entrySpeed = profile.entrySpeed?.(e);
+      if (entrySpeed != null) return entrySpeed;
       const field = e.progress>=0 && map.slow.includes(map.path[Math.floor(e.progress)]) ? .2 : 0;
       const wind = e.wind?.until > s.time ? e.wind.amount : 0;
       // The terminal tick expires movement drag, but the damage still runs at that time.
@@ -170,13 +172,17 @@ var TrialCombat = (function(TD){
     }
     function retreat(host){
       // Use the same spacing as the forward queue; never push a follower or the host to make room.
-      let limit=0;
+      let limit=0, follower=null;
       for (const e of s.enemies){
-        if (!enemy(e) || !blockers(e) || e.progress<0) continue;
+        if (!enemy(e) || (!profile.queue && !blockers(e)) || e.progress<0) continue;
         const gap=host.progress-e.progress;
-        if (gap>epsilon || Math.abs(gap)<=epsilon && e.id>host.id) limit=Math.max(limit,e.progress+.35);
+        if (gap>epsilon || Math.abs(gap)<=epsilon && e.id>host.id){
+          limit=Math.max(limit,e.progress+.35);
+          if(!follower||order(e,follower)<0)follower=e;
+        }
       }
-      return Math.min(host.progress,Math.max(limit,host.progress-speed(host)*.15*step/1000));
+      const desired=Math.min(host.progress,Math.max(limit,host.progress-speed(host)*.15*step/1000));
+      return profile.queue&&follower?TD.raidRetreat(map,host,desired,follower,follower.progress):desired;
     }
     function direct(shot,e,damage,bonus=false){
       return hit(e,damage*(bonus && shot.gate && e.progress >= end-3 ? 1.25 : 1),shot.tier);
@@ -246,12 +252,12 @@ var TrialCombat = (function(TD){
             inside(origin,contact,reach)) return {e,time:a+(b-a)*mix,progress:e.progress+delta*(a+(b-a)*mix)};
       }
     }
-    function ray(shot,block){
+    function ray(shot,movement){
       const distance = rules[4].speed*step/1000;
       const from = (s.time-shot.start-step)*distance/step, to = from+distance;
       const fraction = Math.min(1,(shot.reach-from)/distance);
       const hits = living().filter(e => !shot.hit.has(e.id))
-        .map(e => intersect(shot,e,advance(e,block),from,to,fraction))
+        .map(e => intersect(shot,e,movement.get(e),from,to,fraction))
         .filter(Boolean).sort((a,b) => a.time-b.time || a.e.id-b.e.id);
       for (const {e,progress} of hits){
         shot.hit.add(e.id);
@@ -273,19 +279,32 @@ var TrialCombat = (function(TD){
         immune:s.time+f.duration+2000};
       const block = hold?.start != null ? frameBlock(hold.host,retreat(hold.host)) :
         before && s.enemies.some(e => e.id === before.id && e.hp) ? before : null;
+      const moving = s.enemies.filter(e => e.hp && !e.escaped &&
+        (profile.moving ? profile.moving(e) : !profile.arrived || arrived(e))).sort(order);
+      const movement = new Map();
+      let leader;
+      for (const e of moving){
+        let next=advance(e,block);
+        if(profile.queue && leader && next>e.progress && movement.get(leader)<end){
+          next=TD.raidFollow(map,e,next,leader,movement.get(leader),step/1000);
+        }
+        movement.set(e,next);
+        leader=e;
+      }
       for (const shot of effects.slice()){
-        if (shot.kind === 'ray' ? ray(shot,block) : shot.at <= s.time){
+        if (shot.kind === 'ray' ? ray(shot,movement) : shot.at <= s.time){
           const index=effects.indexOf(shot);
           if (index>=0) effects.splice(index,1);
         }
       }
-      for (const e of s.enemies) if (e.hp && !e.escaped && (!profile.arrived || arrived(e))){
+      for (const e of moving) if (e.hp && !e.escaped){
         e.slow = e.slow.filter(f => f.until > s.time);
-        const next = advance(e,block);
+        const next = movement.get(e);
         if (block && e.id !== block.id && next < e.progress+speed(e)*step/1000-epsilon){
           stats.followerMs += step;
           if (lastBlockTick !== s.time){stats.blockedMs += step;lastBlockTick = s.time;}
         }
+        e.previousProgress=e.progress;
         if (next !== e.progress){
           e.progress = next;
           Object.assign(e,TD.routePoint(map,Math.min(end,next)));

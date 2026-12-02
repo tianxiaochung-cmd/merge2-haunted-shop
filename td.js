@@ -259,22 +259,57 @@ var HauntedDefense = (function(){
   function classicRaidSpeed(kind,speed,map,wave){
     if(kind==='boss')return speed;
     var distance=map.path.length-1+map.leadIn;
-    var relative=Math.max(.65,Math.min(1.18,speed/1.21));
-    return Math.max(speed,distance/(wave===1?22:20.5)*relative);
+    var relative=1+Math.max(-.06,Math.min(.06,(speed/1.21-1)*.16));
+    return distance/(wave===1?21.5:20)*relative;
   }
-  function onRoad(map,progress,r,c){
-    var first=Math.max(0,Math.floor(progress)-2),last=Math.min(map.path.length-1,Math.ceil(progress)+2);
-    var prev=routePoint(map,first||-map.leadIn-1.12);
-    for(var i=first;i<=last;i++){
-      var next=routePoint(map,i);
-      if(roadDistance(r,c,prev,next)<=.30)return true;
-      prev=next;
+  function raidRadius(unit){
+    return unit.kind==='boss'?.50:['heavy','elite','zombie','vampire'].includes(unit.kind)?.32:unit.kind==='cat'?.24:.28;
+  }
+  function raidGap(a,b){return raidRadius(a)+raidRadius(b)+.01;}
+  function raidEntryOpen(units,unit,entry){
+    return units.every(other=>!other.hp||other.escaped||other.progress-entry>=raidGap(unit,other));
+  }
+  function raidFollow(map,unit,desired,leader,leaderNext,seconds){
+    var start=unit.progress,gap=raidGap(unit,leader);
+    var remaining=Math.max(0,leader.progress-start-gap);
+    // Match the leader's own step near the following distance; close larger gaps gradually.
+    var limit=Math.min(desired,start+Math.max(0,leaderNext-leader.progress)+remaining*seconds*5,leaderNext-gap);
+    if(limit<=start)return start;
+    return raidClearStep(map,start,limit,leaderNext,gap);
+  }
+  function raidClearStep(map,start,limit,other,gap){
+    var point=routePoint(map,other),mid;
+    function clear(progress){
+      var p=routePoint(map,progress);
+      return (p.r-point.r)**2+(p.c-point.c)**2>=gap*gap-1e-8;
     }
-    return false;
+    if(clear(limit))return limit;
+    // At a bend, axial spacing can look wide enough while the actual bodies touch.
+    var hi=limit,lo=start;
+    for(var i=0;i<12;i++){
+      mid=(lo+hi)/2;
+      if(clear(mid))lo=mid;else hi=mid;
+    }
+    return lo;
   }
-  // Battle rules use route progress; bodies share a continuous ground plane for locomotion.
+  function raidRetreat(map,unit,desired,follower,followerNext){
+    var start=unit.progress,gap=raidGap(unit,follower);
+    var limit=Math.max(desired,followerNext+gap);
+    return limit<start?raidClearStep(map,start,limit,followerNext,gap):start;
+  }
+  function raidKnockback(map,units,shift,floor){
+    var follower;
+    for(var unit of units.slice().sort((a,b)=>a.progress-b.progress||b.id-a.id)){
+      var desired=Math.min(unit.progress,Math.max(floor,unit.progress-shift(unit)));
+      unit.progress=follower?raidRetreat(map,unit,desired,follower,follower.progress):desired;
+      unit.previousProgress=unit.progress;
+      Object.assign(unit,routePoint(map,unit.progress));
+      follower=unit;
+    }
+  }
+  // Off-road residents yield or detour around each other. Raiders use the road queue instead.
   function actorTraffic(){
-    var last=new Map();
+    var last=new Map(),preferences=new Map();
     var turns=[0,.52,-.52,1.05,-1.05,1.57,-1.57,2.09,-2.09];
     var options=[[0,0],[0,.28],[0,-.28],[0,.58],[0,-.58],[-.6,0],[.6,0],
       [-.48,.63],[-.48,-.63],[.48,.63],[.48,-.63],[0,.91],[0,-.91],[-1,0],[1,0]];
@@ -292,15 +327,24 @@ var HauntedDefense = (function(){
     }
     return function(actors,dt){
       var bodies=actors.map(body=>({...body,from:last.get(body.id)}));
-      var reserved=[];
+      var reserved=[],nextPreferences=new Map();
       for(var b of bodies){
         var angle=b.heading,dr=Math.cos(angle),dc=Math.sin(angle);
-        for(var [ahead,side] of options){
+        var prior=preferences.get(b.id),ordered=prior?[prior,...options.filter(option=>option!==prior)]:options;
+        // Keep a detour while it is needed, then return to the intended path once clear.
+        if(prior&&b.from&&free(b,b.from,b,bodies)&&free(b,b,b,reserved))ordered=options;
+        for(var option of ordered){
+          var [ahead,side]=option;
           var goal={r:b.r+ahead*dr-side*dc,c:b.c+ahead*dc+side*dr};
           if(!b.from&&!free(b,goal,goal,bodies))continue;
-          if(free(b,goal,goal,reserved)){b.goal=goal;reserved.push({radius:b.radius,from:goal});break;}
+          if(free(b,goal,goal,reserved)){
+            b.goal=goal;reserved.push({radius:b.radius,from:goal});
+            if(ahead||side)nextPreferences.set(b.id,option);
+            break;
+          }
         }
       }
+      preferences=nextPreferences;
       var result=new Map(),budget=Math.max(0,Math.min(.18,dt))*3.8;
       for(var b of bodies){
         var from=b.from,goal=b.goal;
@@ -448,9 +492,10 @@ var HauntedDefense = (function(){
   return {maps:maps,classicMaps:classicMaps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
     routePoint:routePoint,speedCap:speedCap,funding:funding,recycleValue:recycleValue,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
-    enemy:enemy,wavePlan:wavePlan,classicRaidSpeed:classicRaidSpeed,residentPlan:residentPlan,residentRespawn:residentRespawn,
+    enemy:enemy,wavePlan:wavePlan,classicRaidSpeed:classicRaidSpeed,raidRadius:raidRadius,raidEntryOpen:raidEntryOpen,
+    raidFollow:raidFollow,raidRetreat:raidRetreat,raidKnockback:raidKnockback,residentPlan:residentPlan,residentRespawn:residentRespawn,
     residentSpec:residentSpec,residentRebirth:residentRebirth,residentRoutes:residentRoutes,residentCanStand:residentCanStand,
-    residentStarts:residentStarts,spawnResident:spawnResident,residentReturn:residentReturn,walkResident:walkResident,onRoad:onRoad,actorTraffic:actorTraffic,
+    residentStarts:residentStarts,spawnResident:spawnResident,residentReturn:residentReturn,walkResident:walkResident,actorTraffic:actorTraffic,
     waveSettlement:waveSettlement,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
     attackRange:attackRange,inRange:inRange,towerTarget:towerTarget,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();
