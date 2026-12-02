@@ -3,7 +3,7 @@ const {matrix,replay}=require('./step14-trial-replay.cjs');
 
 const engine=loadTrial();
 const variants={
-  baseline:matrix(loadTrial({},'a59dbbe')),
+  baseline:matrix(loadTrial({},'a59dbbe'),undefined,false),
   draft:matrix(engine,{hold:2000,pulse:5000,throwHead:false}),
   bat:matrix(engine,{pulse:5000,throwHead:false}),
   lantern:matrix(engine,{hold:2000,throwHead:false}),

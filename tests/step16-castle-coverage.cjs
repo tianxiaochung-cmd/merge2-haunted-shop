@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
 const {loadTrial} = require('./step14-trial.test.cjs');
 
 const globals = {};
@@ -10,6 +11,7 @@ const layout = TD.maps[trial.stages[1].map];
 const seals = trial.stages[1].seals;
 const road = Array.from({length:layout.path.length*8-7},(_,i)=>TD.routePoint(layout,i/8));
 const family = ['spread','t4','t5','t6'];
+const historicalRevision = '28c0a49';
 
 // Shared by the VM and the local browser test. The shipped trial never loads this fixture.
 function relaxedCastleSource(source){
@@ -30,11 +32,11 @@ function castleEngine(arm){
   assert.ok(['fixed','relaxed'].includes(arm),`Unknown Castle economy arm: ${arm}`);
   return arm==='fixed'?trial:(relaxed??=historicalCastleEngine('relaxed'));
 }
+function historicalSource(file){
+  return execFileSync('git',['show',`${historicalRevision}:${file}`],{cwd:__dirname,encoding:'utf8'});
+}
 function historicalCastleEngine(arm='fixed'){
-  const ctx={};
-  const engine=loadTrial(ctx,undefined,arm==='relaxed'?relaxedCastleSource:undefined);
-  delete ctx.HauntedDefense.maps[engine.stages[1].map].bossHp;
-  return engine;
+  return loadTrial({},historicalRevision,arm==='relaxed'?relaxedCastleSource:undefined);
 }
 
 function random(seed){
@@ -69,8 +71,8 @@ function coverage(cell,tier,reach,focus){
   },0)/8;
 }
 
-function replay(sequence,policy,engine=trial){
-  const run=engine.create(1), phases=[], damage=[0,0,0], actions=[];
+function replay(sequence,policy,engine=trial,profile){
+  const run=engine.create(1,profile), phases=[], damage=[0,0,0], actions=[];
   const initialSupply=run.queue.length;
   let marked=false, maxTier=2;
   function act(method,...args){
@@ -120,7 +122,7 @@ function replay(sequence,policy,engine=trial){
     };
     if(run.swapBuy() && p.buy<.5) buy('second');
     for(let n=0;n<21 && run.queue.length;n++){
-      if(buy('free') || buy('buy')) continue;
+      if((run.free && buy('free')) || buy('buy')) continue;
       if(run.paid<run.cap && run.coins<trial.price && sell()) continue;
       if(n===0 || !layout.build.some(run.open)){
         const before=run.board.size;
@@ -183,9 +185,10 @@ function replay(sequence,policy,engine=trial){
   assert.ok(run.ledger.filter(e=>e.kind==='buy').every(e=>e.delta===-12));
   assert.ok(phases.every(p=>p.paid<=p.cap));
   assert.ok(deployments.filter(([, , method])=>method==='free').length<=9);
-  return {sequence,style:policy.style,seed:policy.seed,state:run.state,cleared:run.cleared,
+  return {level:1,sequence,style:policy.style,seed:policy.seed,state:run.state,cleared:run.cleared,
     boss:run.bossHp,hp:run.hp,time:run.time,damage,maxTier,phases,ledger:run.ledger,actions,
-    waves:run.waveResults};
+    waves:run.waveResults,waveResults:run.waveResults,bossHp:run.bossHp,reason:run.reason,coins:run.coins,
+    leaks:run.leaks,kills:run.kills,combat:run.combat.stats,unresolved:run.unresolved()};
 }
 
 function compare(a,b){
@@ -197,6 +200,9 @@ const castlePlan={...plan(26,'t4'),uiMarks:[37,37,19],aimAt:.12};
 const castleSequence=['business','ritual','defense'];
 const castleHighPlotPlan={...castlePlan,highPlot:true};
 const castleRelaxedCase=[['defense','business','defense'],{...plan(1,'t4'),uiMarks:castlePlan.uiMarks}];
+// Same route-coverage policy for all 27 card sequences in the paid-only workshop.
+const workshopCastlePlan=plan(10,'t4');
+const workshopCastleSequence=['defense','defense','business'];
 
 function armMatrix(policies,arm){
   const engine=historicalCastleEngine(arm);
@@ -276,4 +282,5 @@ else if(require.main===module){
   }
 }
 module.exports={plan,replay,sequences,compare,castlePlan,castleHighPlotPlan,castleSequence,
-  castleRelaxedCase,castleEngine,historicalCastleEngine,relaxedCastleSource};
+  castleRelaxedCase,castleEngine,historicalCastleEngine,historicalSource,relaxedCastleSource,
+  workshopCastlePlan,workshopCastleSequence};

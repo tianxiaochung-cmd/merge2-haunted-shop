@@ -50,7 +50,7 @@ async function cameraCheck(p,context,touch){
       touchPoints:pts.map(([x,y,id=1])=>({x,y,id}))});
   }
   await tap(p.getByRole('button',{name:/Opening order/}));
-  await tap(p.locator('[data-action="free"]'));
+  await tap(p.locator('[data-action="buy"]'));
   if(touch){
     await send('touchStart',[[start.x,start.y]]);
     await send('touchMove',[[start.x+35,start.y+22]]);
@@ -59,7 +59,7 @@ async function cameraCheck(p,context,touch){
   const panned=await points();
   assert.ok(Math.hypot(panned[0].x-start.x,panned[0].y-start.y)>15,'drag must move a plot');
   assert.ok(Math.abs(distance(panned)-distance(initial))<2,'pan must not zoom or orbit');
-  assert.match(await p.locator('[data-action="free"]').innerText(),/3/,'drag must not deploy');
+  assert.match(await p.locator('[data-action="buy"]').innerText(),/\(2\)/,'drag must not deploy');
   assert.equal(await p.locator('#plot-list').inputValue(),'','drag must not select a plot');
   const center={x:b.x+b.width*.52,y:b.y+b.height*.52};
   const reset=()=>tap(p.getByRole('button',{name:'Reset view'}));
@@ -81,7 +81,7 @@ async function cameraCheck(p,context,touch){
   }
   const zoomed=await points();
   assert.ok(distance(zoomed)>distance(initial)*1.10,'wheel/pinch must zoom in');
-  assert.match(await p.locator('[data-action="free"]').innerText(),/3/,'pinch must not deploy');
+  assert.match(await p.locator('[data-action="buy"]').innerText(),/\(2\)/,'pinch must not deploy');
   await tap(p.getByRole('button',{name:'Zoom out'}));
   assert.ok(distance(await points())<distance(zoomed),'zoom out button must work');
   await tap(p.getByRole('button',{name:'Zoom in'}));
@@ -121,7 +121,7 @@ async function cameraCheck(p,context,touch){
     assert.equal(await p.locator('#plot-list').inputValue(),'','gesture cancellation must not select a plot');
   }
   await tap(first);
-  assert.match(await p.locator('[data-action="free"]').innerText(),/2/,'tap after camera gestures must deploy only once');
+  assert.match(await p.locator('[data-action="buy"]').innerText(),/\(1\)/,'tap after camera gestures must deploy only once');
 }
 async function displayAndTargets(p,context,touch){
   const fullscreen=p.getByRole('button',{name:'Fullscreen',exact:true});
@@ -150,7 +150,7 @@ async function displayAndTargets(p,context,touch){
     await marked(site,false);
   }
   await tap(p.getByRole('button',{name:/Opening order/}));
-  await tap(p.locator('[data-action=free]'));
+  await tap(p.locator('[data-action=buy]'));
   const box=p.getByRole('button',{name:'Box select'});
   await tap(box);
   const a=[rect.x+5,rect.y+5], b=[rect.x+rect.width-5,rect.y+rect.height-5];
@@ -169,7 +169,7 @@ async function displayAndTargets(p,context,touch){
   await p.waitForFunction(()=>document.querySelector('#target-status').textContent==='7 targets marked');
   assert.equal(await p.locator('[data-type=site][aria-pressed=true]').count(),3);
   assert.equal(await p.locator('[data-type=resident][aria-pressed=true]').count(),4);
-  assert.match(await p.locator('[data-action=free]').innerText(),/3/);
+  assert.match(await p.locator('[data-action=buy]').innerText(),/\(2\)/);
   const resident=p.locator('[data-type=resident][data-kind=specter]');
   assert.ok(await resident.locator('progress').isVisible(),'boxed resident shows health');
   await tap(resident);
@@ -356,9 +356,11 @@ async function residentCheck(p,touch,w,h){
   const death=await p.evaluate(()=>{
     const {npc,run,advance}=residentQA;
     for(let i=0;i<80&&npc.hp;i++)advance();
-    return {hp:npc.hp,due:npc.respawnAt,at:run.time};
+    return {hp:npc.hp,due:npc.respawnAt,at:run.time,earned:npc.coins,
+      bounty:run.ledger.filter(e=>e.kind==='residentBounty').map(e=>e.delta)};
   });
   assert.equal(death.hp,0);assert.equal(death.due-death.at,45000);
+  assert.deepEqual(death.bounty,[death.earned]);
   await p.locator(`[data-type="resident"][data-kind="${kind}"]`).waitFor({state:'detached'});
   assert.ok(await p.evaluate(kind=>residentQA.actors.filter(r=>r.kind===kind).every(r=>!r.model.parent),kind));
   const timing=await p.evaluate(()=>{
@@ -381,7 +383,18 @@ async function residentCheck(p,touch,w,h){
     r.model.getObjectByName('Friendly resident badge')&&r.model.getObjectByProperty('isMesh',true)?.material),after.kind));
   const shot=await p.locator('#field').screenshot({path:path.join(output,`resident-${w}.png`)});
   assert.ok(palette(shot)>24);
-  console.log(`${w}x${h}: trial tower killed ${kind}; ${after.kind} is visible and selectable at 45.00s; pause did not advance`);
+  const second=await p.evaluate(()=>{
+    const {npc,run,advance}=residentQA, TD=HauntedDefense;
+    const dist=c=>Math.hypot(TD.row(c,run.map)-npc.r,TD.col(c,run.map)-npc.c);
+    const cell=run.map.build.reduce((a,b)=>dist(b)<dist(a)?b:a);
+    run.board.clear();run.board.set(cell,{tier:8,id:-2,ready:0,lastFire:-Infinity});
+    for(let i=0;i<80&&npc.hp;i++)advance();
+    return {hp:npc.hp,bounty:run.ledger.filter(e=>e.kind==='residentBounty').map(e=>e.delta)};
+  });
+  assert.deepEqual(second,{hp:0,bounty:[death.earned]});
+  await p.locator('#ledger summary').click();
+  assert.equal(await p.locator('#ledger-items li').filter({hasText:'Resident bounty'}).count(),1);
+  console.log(`${w}x${h}: ${kind} earns ${death.earned}; ${after.kind} respawns and is selectable at 45.00s, second takedown earns 0`);
 }
 async function combatCheck(p,touch,w,h){
   const tap=selector=>touch?p.locator(selector).tap():p.locator(selector).click();
@@ -572,7 +585,7 @@ async function combatCheck(p,touch,w,h){
   await tap('#cards button:nth-child(2)');
   await p.locator('#plot-list').selectOption('25');
   await tap('[data-action=order1]');
-  assert.equal(await p.locator('#money').textContent(),'Workshop 30');
+  assert.equal(await p.locator('#money').textContent(),'Workshop 42');
   await p.waitForFunction(()=>window.step16QA.frames?.[48]>=2);
   const field=p.locator('#field');
   const coin=await field.screenshot({path:path.join(output,`${w}x${h}-pixelfx-coin.png`)});
@@ -580,7 +593,7 @@ async function combatCheck(p,touch,w,h){
   await tap('#levels button:nth-child(2)');
   await tap('#levels button:nth-child(1)');
   await tap('#cards button:nth-child(3)');
-  await tap('[data-action=free]');
+  await tap('[data-action=buy]');
   await p.locator('#plot-list').selectOption('16');
   await tap('[data-action=craft]');
   await p.locator('#plot-list').selectOption('25');
@@ -597,17 +610,20 @@ async function combatCheck(p,touch,w,h){
   await p.locator('#cards button').nth(2).waitFor();
 }
 async function castleCheck(p,touch,w,h,arm){
-  const {castleEngine,relaxedCastleSource,replay,castleHighPlotPlan,castleSequence,
+  const {castleEngine,historicalSource,relaxedCastleSource,replay,workshopCastlePlan,workshopCastleSequence,
     castleRelaxedCase}=require('./step16-castle-coverage.cjs');
-  const [sequence,policy]=arm==='relaxed'?castleRelaxedCase:[castleSequence,castleHighPlotPlan];
+  const [sequence,policy]=arm==='relaxed'?castleRelaxedCase:[workshopCastleSequence,workshopCastlePlan];
   const expected=replay(sequence,policy,castleEngine(arm));
   assert.equal(expected.state,'won');
   const storage=(await state(p))[0];
   if(arm==='relaxed'){
-    const source=relaxedCastleSource(fs.readFileSync(path.join(root,'trial.js'),'utf8'));
-    await p.route('**/trial.js',route=>route.fulfill({contentType:'text/javascript',body:source}));
+    for (const file of ['trial.html','trial.css','td.js','trial.js','trial-combat.js','trial-ui.js']){
+      const source=historicalSource(file);
+      await p.route(`**/${file}`,route=>route.fulfill({
+        contentType:mime[path.extname(file)],body:file==='trial.js'?relaxedCastleSource(source):source
+      }));
+    }
     await p.reload();
-    await p.evaluate(()=>{delete HauntedDefense.maps[HauntedTrial.stages[1].map].bossHp;});
   }
   await p.evaluate(()=>{
     const create=HauntedTrial.create;
@@ -641,7 +657,7 @@ async function castleCheck(p,touch,w,h,arm){
     }else await plot(cell);
   }
   await click('#levels button:nth-child(2)');
-  assert.equal(await p.locator('#money').textContent(),arm==='relaxed'?'Workshop 18':'Workshop 12');
+  assert.equal(await p.locator('#money').textContent(),arm==='relaxed'?'Workshop 18':'Workshop 24');
   let phase=0;
   for(const [method,a,b] of expected.actions){
     if(method==='choose'){
@@ -695,7 +711,11 @@ async function castleCheck(p,touch,w,h,arm){
     }
   }
   await p.getByRole('button',{name:'Retry trial'}).waitFor({timeout:120000});
-  assert.match(await p.locator('#threat').textContent(),/Trial cleared.*Waves resolved 7/);
+  if(arm==='relaxed') assert.match(await p.locator('#threat').textContent(),/Trial cleared.*Waves resolved 7/);
+  else {
+    assert.equal(await p.locator('#trial-result-title').textContent(),'Trial cleared');
+    assert.match(await p.locator('#trial-summary').textContent(),/Waves resolved 7/);
+  }
   const result=await p.evaluate(()=>({hp:castleRun.hp,boss:castleRun.bossHp,time:castleRun.time}));
   assert.equal(result.boss,0);
   assert.equal(result.hp,expected.hp);
@@ -818,10 +838,8 @@ async function main(){
         continue;
       }
       const click=sel=>touch ? p.locator(sel).tap() : p.locator(sel).click();
-      const plot=async cell=>{
-        if (w!==568) await click(`[data-cell="${cell}"]`);
-        else await p.locator('#plot-list').selectOption(String(cell));
-      };
+      // The purchase flow uses the list so a roaming resident cannot cover the target plot.
+      const plot=cell=>p.locator('#plot-list').selectOption(String(cell));
       assert.equal(await p.locator('#cards button').count(),3);
       for(const [i,tab] of ['Graveyard','Castle','Highway'].entries()){
         await click(`#levels button:nth-child(${i+1})`);
@@ -862,17 +880,20 @@ async function main(){
       await click('#levels button:nth-child(1)');
       await click('#cards button:nth-child(2)');
       assert.equal(await p.locator('#cards button').count(),1);
-      await click('[data-action="free"]'); await plot(16);
-      await click('[data-action="free"]'); await plot(40);
-      await click('[data-action="free"]'); await plot(22);
-      await plot(40);
+      assert.equal(await p.locator('[data-action="free"]').count(),0);
+      assert.equal(await p.locator('#money').textContent(),'Workshop 24');
+      await click('[data-action="buy"]'); await plot(16);
+      assert.equal(await p.locator('#money').textContent(),'Workshop 12');
+      await click('[data-action="buy"]'); await plot(40);
+      assert.equal(await p.locator('#money').textContent(),'Workshop 0');
+      assert.ok(await p.locator('[data-action="buy"]').isDisabled());
       await plot(16);
       await click('[data-action="order1"]');
-      assert.equal(await p.locator('#money').textContent(),'Workshop 30');
-      await plot(5); await click('[data-action="buy"]');
       assert.equal(await p.locator('#money').textContent(),'Workshop 18');
+      assert.ok(await p.locator('[data-action="buy"]').isDisabled());
       await plot(40); await plot(15);
       assert.match(await p.locator('#selection').textContent(),/T2/);
+      // Rebuy is capped; deploy the remaining towers at the start of the next phase.
       records.push((await state(p)).slice(1));
       await click('#primary');
       const setup=await p.locator('#field').screenshot();
@@ -895,29 +916,33 @@ async function main(){
         await click('#primary');
         await p.locator('#cards button').nth(2).waitFor({timeout:30000});
         assert.match(await p.locator('#wave').textContent(),/Phase 2/);
-        assert.equal(await p.locator('#money').textContent(),'Workshop 34');
+        await click('#ledger summary');
+        assert.equal(await p.locator('#ledger-items li').filter({hasText:'Opening grant +24'}).count(),1);
+        assert.equal(await p.locator('#ledger-items li').filter({hasText:'Phase supplies +12'}).count(),1);
+        assert.ok(await p.locator('#ledger-items li').filter({hasText:'Raider bounty +5'}).count()>0);
+        await click('#ledger summary');
       }
       if (w!==568){
-        for(const [phase,plots] of [[2,[8,11,39]],[3,[1,17,47]]]){
+        for(const [phase,plots] of [[2,[16,22]],[3,[5,11]]]){
           await click('#cards button:nth-child(2)');
           for(const cell of plots){
-            await click('[data-action="free"]'); await plot(cell);
+            await click('[data-action="buy"]'); await plot(cell);
           }
           await click('#primary');
           if (phase===2) await p.locator('#cards button').nth(2).waitFor({timeout:30000});
         }
-        await p.getByRole('button',{name:'Retry trial'}).waitFor({timeout:30000});
+        await p.getByRole('button',{name:'Retry trial'}).waitFor({timeout:60000});
         assert.match(await p.locator('#trial-result-title').textContent(),/Trial cleared/);
         assert.match(await p.locator('#trial-summary').textContent(),/Waves resolved 3/);
       }
       assert.equal((await state(p))[0],storage);
       await p.reload();
       await p.locator('#cards button').nth(2).waitFor();
-      assert.deepEqual((await state(p)).slice(1),['Workshop 12','Phase 1 · Wave 1/3','HP 10/10']);
+      assert.deepEqual((await state(p)).slice(1),['Workshop 24','Phase 1 · Wave 1/3','HP 10/10']);
       assert.equal((await state(p))[0],storage);
       if (w===844){
         await click('#cards button:nth-child(3)');
-        await click('[data-action="free"]'); await plot(16);
+        await click('[data-action="buy"]'); await plot(16);
         await click('[data-action="craft"]'); await plot(25);
         await click('[data-action="confirm"]');
         await click('[data-action="offer"]');

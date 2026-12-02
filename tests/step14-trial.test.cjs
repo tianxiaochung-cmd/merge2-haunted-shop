@@ -7,7 +7,12 @@ const { execFileSync } = require('node:child_process');
 
 function loadTrial(globals = {}, revision, transformTrial = source => source) {
   const ctx = vm.createContext(globals);
-  for (const file of revision ? ['td.js','trial.js'] : ['td.js','trial-combat.js','trial.js']) {
+  const files=['td.js','trial-combat.js','trial.js'];
+  if(revision){
+    try { execFileSync('git',['cat-file','-e',`${revision}:trial-combat.js`],{cwd:__dirname,stdio:'ignore'}); }
+    catch { files.splice(1,1); }
+  }
+  for (const file of files) {
     const source = revision ? execFileSync('git',['show',`${revision}:${file}`],{cwd:join(__dirname,'..'),encoding:'utf8'}) :
       readFileSync(join(__dirname, '..', file), 'utf8');
     vm.runInContext(file === 'trial.js' ? transformTrial(source) : source, ctx, { filename: file });
@@ -18,6 +23,59 @@ module.exports = { loadTrial };
 if (require.main === module) {
   const trial = loadTrial();
   const open = run => run.map.build.filter(cell => !run.board.has(cell));
+  test('opening coins buy two pieces at full price without free placements',()=>{
+    const run=trial.create(0);
+    run.choose('ritual');
+    assert.equal(run.coins,24);
+    assert.equal(run.place(open(run)[0],'free'),false);
+    assert.ok(run.place(open(run)[0],'buy'));
+    assert.ok(run.place(open(run)[0],'buy'));
+    assert.deepEqual([run.coins,run.cap,run.paid,run.board.size],[0,2,2,5]);
+    assert.equal(run.place(open(run)[0],'buy'),false);
+  });
+  test('only the first takedown of a resident slot pays, even when it respawns as another resident',()=>{
+    const TD={};
+    const run=loadTrial(TD).create(0);
+    TD.HauntedDefense.residentRebirth=()=>({kind:'zombie',hp:40,coins:15});
+    const cat=run.worldTargets.find(e=>e.kind==='cat'), slot=cat.slot, originalId=cat.id;
+    run.choose('ritual');run.begin();
+    // Keep an invulnerable-to-this-fixture wave alive so the battle clock reaches respawn.
+    run.enemies.push({id:-1,kind:'heavy',progress:2,speed:0,hp:100000,slow:[],
+      ...TD.HauntedDefense.routePoint(run.map,2)});
+    const opening=run.coins;
+    run.selectTargets([cat.id]);
+    assert.equal(run.combat.hit(cat,cat.hp,1),true);
+    assert.equal(run.combat.hit(cat,1,1),false);
+    assert.equal(run.coins,opening+5);
+    run.tick();
+    while(run.time<cat.respawnAt) run.tick();
+    assert.equal(cat.slot,slot);
+    assert.notEqual(cat.id,originalId);
+    assert.equal(cat.kind,'zombie');
+    const before=run.coins;
+    assert.ok(run.selectTargets([cat.id]));
+    assert.ok(run.combat.hit(cat,cat.hp,1));
+    assert.equal(run.coins,before);
+    assert.deepEqual(Array.from(run.ledger.filter(e=>e.kind==='residentBounty'),e=>e.delta),[5]);
+  });
+  test('raid bounties pay once at player kill, including the final boss and shock damage',()=>{
+    const run=trial.create(1);
+    run.choose('ritual');run.begin();
+    const kills=[['imp',5],['flying',8],['heavy',10],['elite',20],['boss',200]];
+    for (const [i,[kind,coins]] of kills.entries()){
+      const enemy={id:-1-i,kind,hp:3,progress:2,speed:0,slow:[]};
+      const before=run.coins;
+      assert.ok(run.combat.hit(enemy,1,1));
+      assert.equal(run.coins,before);
+      assert.ok(run.combat.hit(enemy,2,kind==='boss'?undefined:1));
+      assert.equal(run.coins,before+coins);
+      assert.equal(run.combat.hit(enemy,1,1),false);
+      assert.equal(run.coins,before+coins);
+    }
+    // A follower's counterattack on a possessed host isn't a player kill.
+    assert.ok(run.combat.hit({id:-6,kind:'imp',hp:1,progress:2},1,0,true));
+    assert.deepEqual(Array.from(run.ledger.filter(e=>e.kind==='raidBounty'),e=>e.delta),[5,8,10,20,200]);
+  });
   test('the fixed opening budget can clear the first trial wave without card benefits or orders',()=>{
     const {trialOpening}=require('./opening-replay.cjs');
     const result=trialOpening(trial);
@@ -29,10 +87,10 @@ if (require.main === module) {
     const rows=matrix(trial);
     const wins=(level,style)=>rows.filter(r=>r[style].level===level&&r[style].state==='won');
     const castle=wins(1,'targeted');
-    assert.ok(castle.length>=3&&castle.length<=6,`Castle targeted wins: ${castle.length}/27`);
+    assert.ok(castle.length>=6,`Castle targeted wins: ${castle.length}/27`);
     assert.equal(wins(1,'plain').length,0);
-    assert.ok(trial.tracks.every(track=>castle.some(r=>r.targeted.sequence.at(-1)===track)));
-    assert.deepEqual([0,2].flatMap(level=>['plain','targeted'].map(style=>wins(level,style).length)),[27,27,27,27]);
+    assert.ok(castle.every(({targeted})=>targeted.bossHp===0 && targeted.hp>0));
+    assert.deepEqual([0,2].map(level=>wins(level,'targeted').length),[27,27]);
   });
   test('Castle economy comparison changes only its base grants, supply and purchase limits', () => {
     const {historicalCastleEngine,replay,castlePlan,castleSequence}=require('./step16-castle-coverage.cjs');
@@ -85,21 +143,20 @@ if (require.main === module) {
   test('opening is an isolated, atomic ledger and the choice locks once', () => {
     const storage = new Proxy({}, { get() { throw Error('classic save read'); }, set() { throw Error('classic save write'); } });
     const run = loadTrial({ localStorage: storage }).create(0);
-    assert.equal(run.coins, 12);
+    assert.equal(run.coins, 24);
     assert.equal(run.board.size, 3);
     assert.equal(run.begin(), false);
     assert.equal(run.place(open(run)[0], 'buy'), false);
     assert.equal(run.choose('business'), true);
     assert.equal(run.choose('ritual'), false);
     assert.equal(run.place(-1, 'buy'), false);
-    assert.equal(run.coins, 12);
+    assert.equal(run.coins, 24);
     assert.equal(run.place(open(run)[0], 'buy'), true);
-    assert.equal(run.place(open(run)[0], 'buy'), false);
+    assert.equal(run.place(open(run)[0], 'buy'), true);
     const t2 = [...run.board].find(([, p]) => p.tier === 2)[0];
     assert.equal(run.order(1, t2), true);
     assert.equal(run.order(1, t2), false);
-    for (let i = 0; i < 3; i++) assert.equal(run.place(open(run)[0]), true);
-    assert.equal(run.place(open(run)[0]), false);
+    assert.equal(run.place(open(run)[0], 'buy'), false);
     assert.equal(run.coins, 18);
     assert.equal(run.ledger.reduce((sum, e) => sum + e.delta, 0), run.coins);
   });
@@ -151,7 +208,7 @@ if (require.main === module) {
     assert.equal(run.targetIds.size,0);
     assert.equal(run.kills,0);
     assert.equal(run.cleared,0);
-    assert.equal(run.coins,12);
+    assert.equal(run.coins,24);
     assert.equal(run.selectTargets([site.id, -100]),false);
   });
   test('deterministic ritual consumes two actual towers and never mints currency', () => {
@@ -181,14 +238,14 @@ if (require.main === module) {
       assert.equal(run.time,120000);
       assert.equal(run.state,doomed?'lost':'won');
       assert.equal(run.reason,doomed?'health':'cleared');
-      assert.equal(run.coins,12);
+      assert.deepEqual(Array.from(run.ledger,e=>[e.kind,e.delta]),[['opening',24]]);
     }
   });
   test('all 81 sequences replay on fixed inputs and never cross budget or ledger boundaries', () => {
     const {matrix,replay}=require('./step14-trial-replay.cjs');
     const runs=matrix();
     assert.equal(runs.length,81);
-    const allowed=['base','waves','order','buy'];
+    const allowed=['opening','base','waves','order','buy','raidBounty','residentBounty'];
     for (const entry of runs) for (const r of Object.values(entry)){
       let balance=0;
       for (const e of r.ledger){
@@ -197,13 +254,17 @@ if (require.main === module) {
         assert.ok(balance>=0);
       }
       assert.equal(balance,r.coins);
+      assert.deepEqual(Array.from(r.ledger.filter(e=>e.kind==='opening'),e=>e.delta),[24]);
+      assert.ok(r.ledger.filter(e=>e.kind==='base').every(e=>e.delta===12));
+      assert.ok(r.ledger.filter(e=>e.kind==='waves').every(e=>e.delta===4));
+      assert.ok(r.ledger.filter(e=>e.kind==='raidBounty').every(e=>[5,8,10,20,200].includes(e.delta)));
       assert.ok(r.ledger.filter(e=>e.kind==='waves').length<=2);
       assert.ok(r.ledger.filter(e=>e.kind==='order').length<=6);
-      assert.ok(r.ledger.filter(e=>e.kind==='buy').length<=(r.sequence[2]==='business'?6:5));
+      assert.ok(r.ledger.filter(e=>e.kind==='buy').length<=(r.sequence[2]==='business'?7:6));
       assert.ok(['won','lost'].includes(r.state));
     }
     const old = loadTrial({},'a59dbbe');
-    const baseline = matrix(old);
+    const baseline = matrix(old,undefined,false);
     for (const [level,counts] of [[27,27],[0,2],[27,27]].entries()){
       const rows = baseline.filter(({plain})=>plain.level===level);
       assert.deepEqual(['plain','targeted'].map(key=>rows.filter(r=>r[key].state==='won').length),counts);

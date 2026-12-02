@@ -1,4 +1,5 @@
 const {loadTrial} = require('./step14-trial.test.cjs');
+const {replay:castleReplay,workshopCastlePlan} = require('./step16-castle-coverage.cjs');
 const trial = loadTrial();
 const preferred = [
   [24,16,40,22,5,11,25,15,39,8,47,1,4,9,17,35,36,37,38,45],
@@ -34,7 +35,7 @@ function replay(level,sequence,style='targeted',engine=trial,profile,variant={})
       if (cell == null) break;
       if (style === 'targeted' && track === 'business' && run.phase === 1 && run.queue[1] === 3 &&
           run.place(cell,'second')) continue;
-      if (run.place(cell) || run.place(cell,'buy')) continue;
+      if ((run.free && run.place(cell,'free')) || run.place(cell,'buy')) continue;
       if (style === 'targeted' && track === 'business' && run.paid < run.cap){
         const sold=run.orders.some((o,i)=>{
           const site=plots.slice().reverse().find(c=>run.board.get(c)?.tier === o.tier && run.available(c));
@@ -47,7 +48,7 @@ function replay(level,sequence,style='targeted',engine=trial,profile,variant={})
     if (style === 'blind') {
       for (const b of plots) for (const a of plots) run.merge(a,b);
     } else if (style === 'targeted'){
-      if (track === 'ritual' && run.phase < 2 && run.energy < 100) {pair();run.deliver();}
+      if (track === 'ritual' && run.phase < 2 && variant.offer!==false && run.energy < 100) {pair();run.deliver();}
       if (track === 'defense' && level === 1){
         if (run.phase === 1 && run.board.has(37)) {
           const safe=[40,60,61,55,57].find(run.open);
@@ -89,9 +90,11 @@ function replay(level,sequence,style='targeted',engine=trial,profile,variant={})
   return {level,sequence,style,state,reason,time,hp,leaks,kills,cleared,bossHp,coins,ledger,phases,shock,
     combat:run.combat?.stats,waveResults:run.waveResults,unresolved:run.unresolved?.()};
 }
-function matrix(engine=trial,profile){
+function matrix(engine=trial,profile,workshop=true){
   return preferred.flatMap((_,level)=>sequences.map(sequence=>({
-    plain:replay(level,sequence,'plain',engine,profile), targeted:replay(level,sequence,'targeted',engine,profile)
+    plain:replay(level,sequence,'plain',engine,profile),
+    targeted:workshop && level===1 ? castleReplay(sequence,workshopCastlePlan,engine,profile) :
+      replay(level,sequence,'targeted',engine,profile,{offer:!workshop || level!==2})
   })));
 }
 if (require.main === module){

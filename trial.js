@@ -1,5 +1,6 @@
 var HauntedTrial = (function(TD){
-  const step = 50, price = 12;
+  const step = 50, price = 12, openingGrant = 24, phaseGrant = 12;
+  const bounty = {imp:5,flying:8,heavy:10,elite:20,boss:200};
   const tracks = ['defense', 'business', 'ritual'];
   const supply = [2,1,2,3,1,2,2,1,3,2,1,2,2,3,1];
   // Each string is a spawn batch: imp, heavy, flying, elite, Boss.
@@ -13,7 +14,7 @@ var HauntedTrial = (function(TD){
   ];
   function create(level,combatProfile){
     const spec = stages[level], map = TD.maps[spec.map], end = map.path.length - 1;
-    const s = {spec,map,time:0,phase:-1,wave:0,cleared:0,state:'prep',hp:10,energy:0,coins:0,free:0,
+    const s = {spec,map,time:0,phase:-1,wave:0,cleared:0,state:'prep',hp:10,energy:0,coins:0,
       queue:supply.slice(),board:new Map(),ledger:[],enemies:[],shots:[],kills:0,leaks:0,phases:[]};
     let id = 0, nextWave = 0, pending = [], waveStart = 0;
     let firstGift, crafted, recycled, usedShock = false, mark;
@@ -30,20 +31,30 @@ var HauntedTrial = (function(TD){
     const tower = tier => ({tier,id:++id,ready:s.time,aim:null,lastFire:-Infinity});
     spec.starters.forEach((cell,i) => s.board.set(cell,tower(i === 2 ? 2 : 1)));
     const credit = (kind, delta) => { s.coins += delta; s.ledger.push({kind,delta,phase:s.phase+1,time:s.time}); };
+    const paidResidents = new Set();
+    function damage(target,amount,tier){
+      target.hp -= amount;
+      if (target.type && amount > 0) target.lastHit = s.time;
+      if (target.hp || s.state !== 'battle' || tier === 0) return;
+      if (!target.type && bounty[target.kind]) credit('raidBounty',bounty[target.kind]);
+      if (target.type === 'resident' && !paidResidents.has(target.slot)){
+        paidResidents.add(target.slot);
+        credit('residentBounty',target.coins);
+      }
+    }
     function prepare(){
       s.phase++;
       s.state = 'prep';
       s.card = null;
       targetIds.clear();
       mark = null;
-      s.free += 3;
       s.paid = 0;
-      s.cap = s.phase ? 2 : 1;
+      s.cap = s.phase ? 2 : openingGrant / price;
       firstGift = crafted = recycled = false;
       s.orders = (s.phase ? [[2,12],[3,18]] : [[1,6],[2,12]])
         .map(([tier,coins]) => ({tier,coins,done:false}));
       s.phases.push({time:s.time,wave:s.cleared+1,hp:s.hp,coins:s.coins});
-      credit('base',12);
+      credit(s.phase ? 'base' : 'opening',s.phase ? phaseGrant : openingGrant);
       if (s.phase && s.cleared > spec.ends[s.phase-1]-1) credit('waves',4);
     }
     const sealed = cell => spec.seals?.includes(cell) && s.wave === 6;
@@ -51,7 +62,7 @@ var HauntedTrial = (function(TD){
     const active = cell => available(cell) ? s.board.get(cell) : undefined;
     Object.assign(s,{targetIds,worldTargets});
     const door=-map.leadIn-.98;
-    const combat = TrialCombat.create(s,active,{...combatProfile,queue:true,
+    const combat = TrialCombat.create(s,active,{...combatProfile,queue:true,damage,
       entrySpeed:e=>e.progress<0?e.speed*(-door/map.leadIn):null});
     const open = cell => available(cell) && !s.board.has(cell);
     const actions = () => s.card && (s.state === 'prep' || s.state === 'battle');
@@ -193,13 +204,13 @@ var HauntedTrial = (function(TD){
         else return false;
         return true;
       },
-      place(cell,method='free'){
-        if (!actions() || !open(cell) || !s.queue.length || !['free','buy','second'].includes(method)) return false;
-        if (method === 'free' ? !s.free : s.paid >= s.cap || s.coins < price || (method === 'second' && !swapBuy())) return false;
+      place(cell,method='buy'){
+        if (!actions() || !open(cell) || !s.queue.length || !['buy','second'].includes(method)) return false;
+        if (s.paid >= s.cap || s.coins < price || (method === 'second' && !swapBuy())) return false;
         const [tier] = s.queue.splice(method === 'second' ? 1 : 0,1);
         s.board.set(cell,tower(tier));
-        if (method === 'free') s.free--;
-        else { s.paid++; credit('buy',-price); }
+        s.paid++;
+        credit('buy',-price);
         return true;
       },
       merge(a,b){

@@ -11,13 +11,13 @@ function trialOpening(engine=loadTrial()){
     const run=engine.create(0), {map}=run, path=map.path;
     // The production UI mandates a card. Ritual grants no combat bonus without a delivery.
     run.choose('ritual');
-    for(const method of ['buy',...Array(run.free).fill('free')]){
+    for(let i=0;i<run.cap;i++){
       const reach=run.queue[0]===2?2:1.5;
       const cell=placement(seed,map.build.filter(run.open),path,reach,(cell,road,radius)=>{
         const r=Math.floor(cell/map.width),c=cell%map.width;
         return road.reduce((n,p)=>n+Number(Math.hypot(r-Math.floor(p/map.width),c-p%map.width)<=radius),0);
       });
-      run.place(cell,method);
+      if(!run.place(cell,'buy'))throw Error(`Opening purchase ${i+1} failed for seed ${seed}`);
     }
     if(!run.begin())throw Error('Opening could not begin');
     while(run.state==='battle')run.tick();

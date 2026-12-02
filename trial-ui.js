@@ -9,12 +9,13 @@
     resultMenu:['Back to menu','返回菜单'], nextTrial:['Next trial','下一场试炼'], lost:['Trial failed','试炼失败'],
     won:['Trial cleared','试炼通关'], health:['The keeper fell','店主生命耗尽'], deadline:['Time expired before Wave 5 was resolved','时间耗尽，第 5 波尚未处理完'],
     bossLoss:['The Boss reached the shop','首领闯入了店铺'], tier:['T','T'], empty:['Empty','空位'], high:['High ground','高台'],
-    sealed:['Dormant in Wave 6','第 6 波休眠'], pick:['Select a plot','选择塔位'], free:['Deploy','免费部署'],
+    sealed:['Dormant in Wave 6','第 6 波休眠'], pick:['Select a plot','选择塔位'],
     buy:['Buy','采购'], second:['Buy second','采购候补'], order:['Fill order','交单'], filled:['Filled','已交'],
     supply:['Queue','供货'], recycle:['Recycle · no refund','回收 · 不返币'], craft:['Make offering','合制供品'],
     offer:['Deliver','上供'], confirm:['Confirm','确认'], cancel:['Cancel','取消'],
     pair:['Select a second matching tower','选择另一座同阶塔'], blocked:['Action unavailable','此操作不可用'],
-    base:['Phase supplies','阶段配给'], waves:['Wave supplies','波次补给'],
+    opening:['Opening grant','开局配给'], base:['Phase supplies','阶段配给'], waves:['Wave supplies','波次补给'],
+    raidBounty:['Raider bounty','入侵赏金'], residentBounty:['Resident bounty','居民赏金'],
     webgl:['3D unavailable. Select tower plots from the list.','3D 不可用，请从列表选塔位。'],
     cleared:['Waves resolved','已处理波次'], kills:['Defeated','击杀'], leaks:['Escaped','漏怪'],
     chooseLanguage:['Switch to Chinese','切换到英文'], camera:['Camera controls','镜头控制'],
@@ -78,7 +79,7 @@
       else if (type === 'craft'){
         if (run.canCraft(source,cell)) pending = {type:'confirmGift',source,cell};
         else note = 'pair';
-      } else if (['free','buy','second'].includes(type)){
+      } else if (['buy','second'].includes(type)){
         if (run.place(cell,type)) pending = null;
         else note = 'blocked';
       }
@@ -125,7 +126,7 @@
       bar.value = run.bossHp;
       put('boss-text',`${t('boss')} · ${Math.ceil(run.bossHp)}/${run.bossMaxHp}`);
     }
-    const key = JSON.stringify([level,lang,run.phase,run.state,run.card,run.hp,run.free,run.coins,run.paid,run.queue,
+    const key = JSON.stringify([level,lang,run.phase,run.state,run.card,run.hp,run.coins,run.paid,run.queue,
       run.orders,run.energy,run.gift,run.enemies.some(run.combat.enemy),[...run.board].map(([c,p])=>[c,p.tier]),
       selected,pending,note,wave,run.ledger.length]);
     if (key === actionKey) return;
@@ -206,9 +207,8 @@
         if (run.open(selected) && run.place(selected,type)) pending = null;
         else pending = {type};
       };
-      if (!pending || ['free','buy','second'].includes(pending.type)) {
+      if (!pending || ['buy','second'].includes(pending.type)) {
         const packed = !run.map.build.some(run.open);
-        add('free',`${t('free')} ${run.free}`,()=>start('free'),!valid || !run.free || !run.queue.length || packed);
         add('buy',`${t('buy')} T${run.queue[0] || '–'} · ${Trial.price} (${run.cap-run.paid})`,()=>start('buy'),
           !valid || !run.queue.length || run.paid >= run.cap || run.coins < Trial.price || packed);
         if (run.swapBuy()) add('second',`${t('second')} T${run.queue[1]} · ${Trial.price}`,()=>start('second'),!valid || run.coins < Trial.price || packed);
@@ -237,7 +237,7 @@
       }
     }
     if (focused) list.querySelector(`[data-action="${focused}"]:not(:disabled)`)?.focus({preventScroll:true});
-    const hint = {mark:'mark',craft:'pair',confirmGift:'craft',recycle:'recycle',free:'pick',buy:'pick',second:'pick'};
+    const hint = {mark:'mark',craft:'pair',confirmGift:'craft',recycle:'recycle',buy:'pick',second:'pick'};
     put('selection',end || !run.card ? '' : `${t('supply')}: ${queue}${tile ? ` · T${tile.tier} / ${run.range(selected).toFixed(2)}` : ''}`);
     const emptyGate = run.state==='prep' && run.phase===2 && run.card==='defense' && !run.map.build.some(run.canMark);
     put('notice', note ? t(note) : pending ? t(hint[pending.type]) : emptyGate ? t('wasted') :
