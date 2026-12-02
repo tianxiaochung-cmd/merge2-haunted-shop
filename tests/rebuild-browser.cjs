@@ -459,6 +459,43 @@ async function mergePair(p){
       for(const [viewport,mobile] of [[{width:1440,height:900},false],[{width:844,height:390},true]]){
         const p=await open(viewport,legacy,mobile);
         await endless(p);
+        const traffic=await p.evaluate(()=>{
+          resetRaid(Infinity);startRaidWave();
+          raid.batches=[['heavy','imp']];spawnRaidBatch({cadence:1});
+          const [a,b]=raidImps, [npc,other]=residents;
+          const patrons=residents.map(({at,next,x,z})=>({at,next,x,z}));
+          for(const actor of raidImps)Object.assign(actor,{spawnsAt:0,arrivesAt:0,speed:0});
+          showArrivals();
+          const entry=TD.routePoint(battleMap,-battleMap.leadIn),start=TD.routePoint(battleMap,0);
+          const dc=(start.c-entry.c)/battleMap.leadIn,dr=(start.r-entry.r)/battleMap.leadIn;
+          let margin=Infinity, visible=true, crossing=false, offRoad=true;
+          for(let i=0;i<=100;i++){
+            battleTime+=.05;
+            a.progress=-1.35+i/300; b.progress=-1.35-i/700;
+            pathPosition(a);pathPosition(b);
+            if(!i)for(const unit of residents)Object.assign(unit,{at:{groundY:0},next:null});
+            npc.x=a.x+dr*(i/50-.95);npc.z=a.z-dc*(i/50-.95);
+            other.x=a.x-dr*(i/50-.95);other.z=a.z+dc*(i/50-.95);
+            drawBattle();
+            const cast=[a,b,npc,other];
+            visible &&= cast.every(unit=>unit.actor.visible);
+            offRoad &&= residents.every(({actor:{position:{x,z}}})=>!battleMap.path.some(cell=>{
+              const road=plotPos(cell);
+              return Math.abs(z-road.z)<.5&&Math.abs(x-road.x)<.5;
+            }));
+            for(let j=0;j<cast.length;j++)for(let k=j+1;k<cast.length;k++){
+              const one=cast[j],two=cast[k],p=one.actor.position,q=two.actor.position;
+              const r=unit=>Math.max(.235,unit.rig.size.footprint*.47);
+              margin=Math.min(margin,Math.hypot(p.x-q.x,p.z-q.z)-r(one)-r(two));
+            }
+            if(i===0)crossing=a.actor.position.distanceTo(b.actor.position)>.45;
+          }
+          residents.forEach((unit,i)=>Object.assign(unit,patrons[i]));
+          return {visible,margin,crossing,offRoad};
+        });
+        assert.ok(traffic.visible&&traffic.margin>=-.000002&&traffic.crossing&&traffic.offRoad,`classic traffic: ${JSON.stringify(traffic)}`);
+        console.log(`Classic ${viewport.width}x${viewport.height}: raiders and residents yield at crossings`);
+        await p.reload();await endless(p);
         await p.evaluate(()=>import('./trial-pixelfx.mjs').then(()=>true));
         const gust=await p.evaluate(()=>{
           resetRaid(Infinity);

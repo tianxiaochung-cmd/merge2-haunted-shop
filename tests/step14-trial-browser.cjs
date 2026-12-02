@@ -319,6 +319,7 @@ async function combatCheck(p,touch,w,h){
     TrialActors.create=function(kind){
       const rig=makeActor(kind);
       if(qa.tier===3 && kind==='heavy' && !qa.rig) qa.rig=rig;
+      if(qa.tier===2) qa.trafficRigs.push({rig,kind});
       return rig;
     };
     TrialActors.pose=(rig,distance,time,moving,motion,bite)=>{
@@ -341,6 +342,15 @@ async function combatCheck(p,touch,w,h){
           ...HauntedDefense.routePoint(run.map,progress)});
         run.enemies.push(add(-100,'heavy',7.4,qa.tier===3?.9:0),
           add(-99,'imp',qa.tier===3?6.65:6.9,qa.tier===3?.05:0),add(-98,'flying',6.6));
+        if(qa.tier===2){
+          const {r,c}=run.enemies[0];
+          const locals=run.worldTargets.filter(e=>e.type==='resident');
+          locals.forEach((e,i)=>{
+            e.from={r:r+(i?0:-.8),c:c+(i?-.8:0)};
+            e.to={r:r+(i?0:.8),c:c+(i?.8:0)};
+            Object.assign(e,e.from);
+          });
+        }
         return true;
       };
       return run;
@@ -361,6 +371,17 @@ async function combatCheck(p,touch,w,h){
         qa.frames=Object.fromEntries([...seen].map(([width,set])=>[width,set.size]));
         qa.clock=run.time;
         qa.motion=motion;
+        if(qa.tier===2&&qa.run===run){
+          const active=qa.trafficRigs.filter(({rig})=>rig.model.visible&&rig.model.parent);
+          const size=kind=>kind==='boss'?.5:['heavy','elite'].includes(kind)?.32:kind==='cat'?.24:.28;
+          const held=active.find(({kind})=>kind==='heavy');
+          for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++){
+            const a=active[i],b=active[j],p=a.rig.model.position,q=b.rig.model.position;
+            qa.trafficMargin=Math.min(qa.trafficMargin,Math.hypot(p.x-q.x,p.z-q.z)-size(a.kind)-size(b.kind));
+          }
+          if(held&&active.some(({rig,kind})=>kind==='cat'&&rig.model.position.distanceTo(held.rig.model.position)<1))
+            qa.trafficCrossing=true;
+        }
         qa.host=run.combat.possession?.start!=null;
         if(qa.tier===3 && qa.host && qa.rig){
           const {host}=run.combat.possession, mark=document.querySelector('.host-marker');
@@ -405,7 +426,8 @@ async function combatCheck(p,touch,w,h){
     await p.evaluate((tier)=>{
       const qa=window.step16QA;qa.tier=tier;qa.hits=0;qa.names=[];qa.batPose=[];qa.host=false;
       Object.assign(qa,{rig:null,run:null,startAt:null,markerAt:null,reverse:false,walking:false,
-        strike:false,rearFacing:false,markStrike:false,slow:false,wind:false});
+        strike:false,rearFacing:false,markStrike:false,slow:false,wind:false,
+        trafficRigs:[],trafficMargin:Infinity,trafficCrossing:false});
     },tier);
     await tap('#levels button:nth-child(2)');
     await tap('#levels button:nth-child(1)');
@@ -419,6 +441,11 @@ async function combatCheck(p,touch,w,h){
     // Effects can expire sooner than a screenshot (especially on software GL).
     await p.waitForFunction(kind=>window.step16QA.names.includes(`Attack FX: ${kind}`),expected[tier]);
     if(tier===2||tier===8) await p.waitForFunction(()=>window.step16QA.wind);
+    if(tier===2){
+      await p.waitForFunction(()=>window.step16QA.trafficCrossing);
+      assert.ok(await p.evaluate(()=>window.step16QA.trafficMargin>=-.000002),'trial raiders and residents cannot overlap at crossings');
+      console.log(`${w}x${h}: trial raiders and residents yield at crossings`);
+    }
     if (tier===3){
       const marker=p.locator('.host-marker:not([hidden])');
       await marker.waitFor();

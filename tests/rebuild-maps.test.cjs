@@ -10,6 +10,43 @@ function load(name,symbol){
 }
 const TD=load('td.js','HauntedDefense');
 
+test('moving bodies detour or yield without crossing between frames',()=>{
+  const unit=(id,r,c,heading,radius=.26)=>({id,r,c,heading,radius});
+  for(const [name,goals] of [
+    ['opposite road traffic',t=>[unit(1,0,-2+t,Math.PI/2),unit(2,0,2-t,-Math.PI/2)]],
+    ['resident crosses a raider',t=>[unit(1,0,-2+t,Math.PI/2,.34),unit(2,-2+t,0,0)]],
+    ['fast raider catches a boss',t=>[unit(1,0,-.7+.4*t,Math.PI/2,.50),unit(2,0,-2+t,Math.PI/2)]]
+  ]){
+    const update=TD.actorTraffic();
+    let last, min=Infinity, offset=0;
+    for(let i=0;i<=180;i++){
+      const [a,b]=goals(i/30), actual=update([a,b],1/30),p=actual.get(1),q=actual.get(2);
+      assert.equal(actual.size,2,name);
+      if(last)for(let s=0;s<=1;s+=.1){
+        const r=last[0].r+(p.r-last[0].r)*s-last[1].r-(q.r-last[1].r)*s;
+        const c=last[0].c+(p.c-last[0].c)*s-last[1].c-(q.c-last[1].c)*s;
+        min=Math.min(min,Math.hypot(r,c));
+      }
+      assert.ok(min>=a.radius+b.radius-.000002,`${name}: ${min}`);
+      offset=Math.max(offset,Math.abs(a.r-p.r),Math.abs(b.r-q.r),Math.abs(a.c-p.c),Math.abs(b.c-q.c));
+      last=[p,q];
+    }
+    assert.ok(offset>.1,`${name}: no detour or wait`);
+    goals(6).forEach((end,i)=>assert.ok(Math.hypot(last[i].r-end.r,last[i].c-end.c)<.3,`${name}: blocked`));
+  }
+});
+
+test('a crowded entrance queues extra actors and frees space when actors leave',()=>{
+  const update=TD.actorTraffic();
+  const bodies=Array.from({length:20},(_,i)=>({id:i,r:0,c:0,heading:0,radius:.5}));
+  const initial=update(bodies,0);
+  assert.equal(initial.size>1&&initial.size<bodies.length,true);
+  const waiting=bodies.find(body=>!initial.has(body.id));
+  const after=update([waiting],.1);
+  assert.equal(after.get(waiting.id).c,0);
+  assert.equal(after.get(waiting.id).r,0);
+});
+
 test('classic roads add winding, walkable legs and reserve every off-road cell for building',()=>{
   const directions=new Set(), kinds=new Set();
   for(const map of TD.classicMaps){

@@ -102,6 +102,7 @@ var CAM_THETA   = 0.59;
 //  GAME STATE
 // ═══════════════════════════════════════════════════════════
 var TD=HauntedDefense,battleMap=TD.classicMaps[0],lastLevelMaps=[],hero=TD.vitals({}),defeatedShopkeeper=false;
+var actorTraffic=TD.actorTraffic(),trafficAt=0;
 var coins           = 0;
 var board           = newBoard();
 var lockedCells     = new Set();
@@ -1104,9 +1105,10 @@ function chooseTarget(site){
   drawBattle();
 }
 function targetAvailable(site){
-  return site.hp>0&&(!site.enemy||activeEnemy(site));
+  return site.hp>0&&!site.trafficWaiting&&(!site.enemy||activeEnemy(site));
 }
 function loadStructures(cooldowns){
+  actorTraffic=TD.actorTraffic();trafficAt=battleTime;
   structures.forEach(function(site){
     if(site.model){site.hit.removeFromParent();BattleScenery.dispose(site.model);}
   });
@@ -1309,6 +1311,7 @@ function animateCombatEffect(el,frames,options){
 
 function resetRaid(firstAt){
   clearClassicCombat();
+  actorTraffic=TD.actorTraffic();trafficAt=0;
   raidImps.forEach(function(imp){imp.actor?.removeFromParent();imp.button?.remove();});
   focusTarget=null;
   raid=null;raidImps=[];raidWarning=false;raidNextAt=firstAt;raidBannerUntil=0;
@@ -1679,12 +1682,41 @@ function drawBattle(){
       if(name.textContent!==title)name.textContent=title;
     }
   }
+  var furthest=0,moving=[];
+  function residentCanStand(r,c){
+    var row=Math.round(r+(battleMap.height-1)/2),col=Math.round(c+(battleMap.width-1)/2);
+    return row<0||col<0||row>=battleMap.height||col>=battleMap.width||!battleMap.pathIndex.has(row*battleMap.width+col);
+  }
+  function addBody(site,x,z,heading){
+    moving.push({id:site.id,r:z/CELL,c:x/CELL,heading:heading,
+      radius:Math.max(.235,site.rig.size.footprint*.47),canStand:site.resident?residentCanStand:null});
+  }
+  for(var imp of raidImps){
+    if(imp.el.hidden)continue;
+    var x=imp.x,z=imp.z;
+    if(battleTime<imp.spawnsAt){
+      var t=Math.min(1,(battleTime-imp.arrivesAt)/RAID_ENTRY_SECONDS),step=lerp(-.23,1,t);
+      if(step<=.014)continue;
+      x=lerp(prop.x,x,step);z=lerp(prop.z,z,step);
+    }else furthest=Math.max(furthest,imp.progress);
+    var rear=possession?.host===imp&&possession.start!=null;
+    var ahead=TD.routePoint(battleMap,imp.progress+(rear?-.08:.08));
+    addBody(imp,x,z,Math.atan2(ahead.c-imp.c,ahead.r-imp.r));
+  }
+  for(var npc of residents)if(npc.hp){
+    addBody(npc,npc.x,npc.z,npc.next?Math.atan2(npc.next.x-npc.x,npc.next.z-npc.z):npc.rig.model.rotation.y);
+  }
+  var standing=actorTraffic(moving,battleTime-trafficAt);
+  trafficAt=battleTime;
   for(var npc of residents){
-    if(npc.hp)drawActor(npc,npc.x,npc.z);
-    npc.vitals.hidden=!(npc.hp&&(focusTarget===npc||now-npc.lastHit<1800));
+    var spot=standing.get(npc.id);
+    npc.trafficWaiting=!spot;
+    if(spot)drawActor(npc,spot.c*CELL,spot.r*CELL);
+    else npc.actor.visible=false;
+    npc.vitals.hidden=!(spot&&(focusTarget===npc||now-npc.lastHit<1800));
     if(!npc.vitals.hidden){
       vitals(npc.vitals,npc);
-      at(npc.vitals,npc.x,npc.actor.position.y+npc.rig.size.top+.07,npc.z,false);
+      at(npc.vitals,npc.actor.position.x,npc.actor.position.y+npc.rig.size.top+.07,npc.actor.position.z,false);
     }
   }
   for(var site of structures){
@@ -1695,17 +1727,13 @@ function drawBattle(){
       at(site.vitals,site.x,site.hit.position.y+site.hit.scale.y*.5+.04,site.z,false);
     }
   }
-  var furthest=0;
   raidImps.forEach(function(imp){
-    if(imp.el.hidden)return;
-    var x=imp.x,z=imp.z;
-    if(battleTime<imp.spawnsAt){
-      var t=Math.min(1,(battleTime-imp.arrivesAt)/RAID_ENTRY_SECONDS),step=lerp(-.23,1,t);
-      x=lerp(prop.x,x,step);z=lerp(prop.z,z,step);
-      imp.actor.visible=step>.014;
-    }else{
-      furthest=Math.max(furthest,imp.progress);
-    }
+    var spot=standing.get(imp.id);
+    imp.trafficWaiting=!spot;
+    imp.actor.visible=!!spot;
+    imp.el.style.visibility=spot?'':'hidden';
+    if(!spot)return;
+    var x=spot.c*CELL,z=spot.r*CELL;
     var held=possession?.host===imp&&possession.start!=null;
     var bite=held?TrialActors.biteMotion(possession.biteAt,now):0;
     drawActor(imp,x,z,held,bite);
@@ -1800,7 +1828,7 @@ function drawSelection(point,width,height){
     site.button.setAttribute('aria-pressed',String(target===site));
     site.button.style.transform=`translate3d(${(point.x+1)*width*.5}px,${(1-point.y)*height*.5}px,0) translate(-50%,-50%)`;
   }
-  focusRing.visible=!!(target&&enabled);
+  focusRing.visible=!!(target&&enabled&&!target.trafficWaiting);
   if(focusRing.visible){
     var pos=target.actor?.position||target;
     focusRing.position.set(pos.x,(pos.y??-.16)+.028,pos.z);

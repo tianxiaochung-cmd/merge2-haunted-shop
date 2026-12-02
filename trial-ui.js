@@ -318,6 +318,8 @@
   }
   function landscape(map){
     const group = new THREE.Group(), actors = new Map(), towers = new Map(), mats = new Map();
+    const traffic=TD.actorTraffic();
+    let trafficAt=0;
     const targetLayer = byId('targets'), targetButtons = new Map(), sites = new Map();
     const owned = [];
     const point = cell => new THREE.Vector3(TD.col(cell,map)-(map.width-1)/2,0,TD.row(cell,map)-(map.height-1)/2);
@@ -422,44 +424,57 @@
           model.visible=run.available(cell);
         }
         for (const [cell,pad] of pads) pad.material=matte(!run.available(cell)?0x533c69:run.marked(cell)?0x65a98f:map.high.includes(cell)?0x889879:0x567970);
-        const moving=[...run.enemies,...run.worldTargets.filter(e=>e.type==='resident' && e.hp)];
+        const moving=[...run.enemies].sort((a,b)=>a.id-b.id)
+          .concat(run.worldTargets.filter(e=>e.type==='resident' && e.hp));
         const active=new Set(moving.map(e=>e.id));
         for (const [id,actor] of actors) if (!active.has(id)) {group.remove(actor.rig.model); actors.delete(id);}
-        const poseTime=run.state==='prep' ? now : seconds-(battling ? (1-alpha)*Trial.step/1000 : 0);
-        for (const e of moving){
+        const clock=Math.max(0,run.time-(battling ? (1-alpha)*Trial.step : 0));
+        const poseTime=run.state==='prep' ? now : clock/1000;
+        const bodies=moving.map(e=>{
           let a=actors.get(e.id);
           if (!a){
             const rig=TrialActors.create(e.kind);
             const next=e.type ? e.to : TD.routePoint(map,e.progress+.08);
-            const angle=Math.atan2(next.c-e.c,next.r-e.r);
-            a={rig,r:e.r,c:e.c,fromR:e.r,fromC:e.c,angle,fromAngle:angle,distance:0,stride:0,sample:run.time};
+            const heading=Math.atan2(next.c-e.c,next.r-e.r);
+            a={rig,r:e.r,c:e.c,fromR:e.r,fromC:e.c,heading,angle:heading,distance:0,sample:run.time};
             group.add(rig.model); actors.set(e.id,a);
           }
           if (a.sample!==run.time){
             a.fromR=a.r; a.fromC=a.c;
-            a.r=e.r; a.c=e.c; a.distance+=a.stride;
+            a.r=e.r; a.c=e.c; a.sample=run.time;
             const dr=e.r-a.fromR, dc=e.c-a.fromC;
-            a.stride=Math.hypot(dr,dc); a.sample=run.time;
-            a.fromAngle=a.angle;
-            if (a.stride>.0001){
-              const next=e.type ? e : TD.routePoint(map,e.progress+.08);
-              const facing=e.type ? Math.atan2(dc,dr) : Math.atan2(next.c-e.c,next.r-e.r);
-              const turn=facing-a.angle;
-              a.angle+=Math.atan2(Math.sin(turn),Math.cos(turn));
-            }
+            if(e.type && Math.hypot(dr,dc)>.0001)a.heading=Math.atan2(dc,dr);
+          }
+          const held=possession?.host===e && possession.start!=null;
+          if(!e.type){
+            const next=TD.routePoint(map,e.progress+(held?-.08:.08));
+            a.heading=Math.atan2(next.c-e.c,next.r-e.r);
           }
           const mix=battling ? alpha : 1;
-          a.rig.model.position.set(THREE.MathUtils.lerp(a.fromC,a.c,mix)-cx,0,THREE.MathUtils.lerp(a.fromR,a.r,mix)-cz);
+          return {id:e.id,r:THREE.MathUtils.lerp(a.fromR,a.r,mix),c:THREE.MathUtils.lerp(a.fromC,a.c,mix),
+            heading:a.heading,radius:e.kind==='boss'?.50:['elite','heavy'].includes(e.kind)?.32:e.kind==='cat'?.24:.28};
+        });
+        const standing=traffic(bodies,(clock-trafficAt)/1000);
+        trafficAt=clock;
+        for(const e of moving){
+          const a=actors.get(e.id), spot=standing.get(e.id);
+          a.rig.model.visible=!!spot;
+          if(!spot)continue;
+          const prev=a.spot||spot, dc=spot.c-prev.c, dr=spot.r-prev.r,stride=Math.hypot(dr,dc);
+          a.spot=spot;
+          if(stride>.0001){
+            a.angle=Math.atan2(dc,dr);a.distance+=stride;a.movedAt=clock;
+          }
+          a.rig.model.position.set(spot.c-cx,0,spot.r-cz);
           const held=possession?.host===e && possession.start!=null;
-          const back=held && TD.routePoint(map,e.progress-.08);
-          a.rig.model.rotation.y=held ? Math.atan2(back.c-e.c,back.r-e.r) :
-            THREE.MathUtils.lerp(a.fromAngle,a.angle,mix);
+          a.rig.model.rotation.y=held ? a.heading : a.angle;
           const bite=held ? TrialActors.biteMotion(possession.biteAt,run.time) : 0;
-          TrialActors.pose(a.rig,a.distance+a.stride*mix,poseTime+e.id*.27,battling&&a.stride>.0002,motion,bite);
+          TrialActors.pose(a.rig,a.distance,poseTime+e.id*.27,battling&&clock-(a.movedAt??-100)<90,motion,bite);
         }
         for (const [site,model] of sites) model.visible = !!site.hp;
         const selectable = run.targets(), targetableIds = new Set(selectable.map(e=>e.id));
-        const candidates = [...selectable,...run.enemies.filter(e=>e.hp>0&&!targetableIds.has(e.id))];
+        const candidates = [...selectable,...run.enemies.filter(e=>e.hp>0&&!targetableIds.has(e.id))]
+          .filter(e=>e.type==='site'||standing.has(e.id));
         const ids = new Set(candidates.map(e=>e.id));
         for (const [id,b] of targetButtons) if (!ids.has(id)){
           if (b === document.activeElement) byId('target-box').focus({preventScroll:true});
@@ -510,8 +525,8 @@
           b.style.width = `${size}px`; b.style.height = `${size}px`;
           b.style.left = `${50+v.x*50}%`; b.style.top = `${50-v.y*50}%`;
         }
-        hostMarker.hidden=!possession;
-        if (possession){
+        hostMarker.hidden=!possession||!standing.has(possession.host.id);
+        if (!hostMarker.hidden){
           const rig=actors.get(possession.host.id)?.rig;
           v.copy(rig?.model.position || xy(possession.host));v.y=(rig?.height || .5)+.46;v.project(camera);
           hostMarker.hidden=Math.abs(v.x)>.96 || Math.abs(v.y)>.94;

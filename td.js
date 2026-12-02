@@ -176,6 +176,61 @@ var HauntedDefense = (function(){
     for(var point of connected)for(var next of point.neighbors)connected.add(next);
     return Array.from(connected);
   }
+  // Battle rules use route progress; bodies share a continuous ground plane for locomotion.
+  function actorTraffic(){
+    var last=new Map();
+    var turns=[0,.52,-.52,1.05,-1.05,1.57,-1.57,2.09,-2.09];
+    var options=[[0,0],[0,.58],[0,-.58],[-.6,0],[.6,0],
+      [-.48,.63],[-.48,-.63],[.48,.63],[.48,-.63],[0,.91],[0,-.91],[-1,0],[1,0]];
+    function free(body,from,to,others){
+      if(body.canStand&&(!body.canStand(to.r,to.c)||!body.canStand((from.r+to.r)/2,(from.c+to.c)/2)))return false;
+      for(var other of others){
+        if(other===body||!other.from)continue;
+        // Closest separation during this step, not just at its endpoints.
+        var p=other.from,q=other.to||p,r=from.r-p.r,c=from.c-p.c;
+        var dr=to.r-from.r-q.r+p.r,dc=to.c-from.c-q.c+p.c;
+        var v=dr*dr+dc*dc,t=v?Math.max(0,Math.min(1,-(r*dr+c*dc)/v)):0;
+        if((r+dr*t)**2+(c+dc*t)**2<(body.radius+other.radius-1e-6)**2)return false;
+      }
+      return true;
+    }
+    return function(actors,dt){
+      var bodies=actors.map(body=>({...body,from:last.get(body.id)}));
+      var reserved=[];
+      for(var b of bodies){
+        var angle=b.heading,dr=Math.cos(angle),dc=Math.sin(angle);
+        for(var [ahead,side] of options){
+          var goal={r:b.r+ahead*dr-side*dc,c:b.c+ahead*dc+side*dr};
+          if(!b.from&&!free(b,goal,goal,bodies))continue;
+          if(free(b,goal,goal,reserved)){b.goal=goal;reserved.push({radius:b.radius,from:goal});break;}
+        }
+      }
+      var result=new Map(),budget=Math.max(0,Math.min(.18,dt))*3.8;
+      for(var b of bodies){
+        var from=b.from,goal=b.goal;
+        if(!from){
+          if(!goal||!free(b,goal,goal,bodies))continue;
+          b.from=b.to=goal;
+        }else{
+          b.to=from;
+          if(goal&&budget&&(goal.r!==from.r||goal.c!==from.c)){
+            var distance=Math.hypot(goal.r-from.r,goal.c-from.c);
+            var step=Math.min(budget,distance),heading=Math.atan2(goal.c-from.c,goal.r-from.r);
+            var best=Infinity;
+            for(var turn of turns){
+              var next={r:from.r+step*Math.cos(heading+turn),c:from.c+step*Math.sin(heading+turn)};
+              if(!free(b,from,next,bodies))continue;
+              var score=Math.hypot(goal.r-next.r,goal.c-next.c);
+              if(score<best){best=score;b.to=next;}
+              if(!turn)break;
+            }
+          }
+        }
+        result.set(b.id,b.to);
+      }
+      return last=result;
+    };
+  }
   var rankHealth=[0,5,12,22];
   function enemy(kind,wave,rank=1,map){
     var [hp,speed,coins,damage]=enemies[kind];
@@ -297,7 +352,7 @@ var HauntedDefense = (function(){
   return {maps:maps,classicMaps:classicMaps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
     routePoint:routePoint,speedCap:speedCap,funding:funding,recycleValue:recycleValue,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
-    enemy:enemy,wavePlan:wavePlan,residentPlan:residentPlan,residentRoutes:residentRoutes,
+    enemy:enemy,wavePlan:wavePlan,residentPlan:residentPlan,residentRoutes:residentRoutes,actorTraffic:actorTraffic,
     waveSettlement:waveSettlement,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
     attackRange:attackRange,inRange:inRange,towerTarget:towerTarget,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();
