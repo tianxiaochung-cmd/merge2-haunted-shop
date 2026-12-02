@@ -1122,11 +1122,8 @@ async function mergePair(p){
       entry.on('pageerror',e=>errors.push(e.message));
       await entry.goto(`http://127.0.0.1:${server.address().port}/index.html`);
       await entry.waitForURL('**/classic.html');
-      const trials=entry.getByRole('link',{name:/Workshop Trials/});
-      await trials.focus();
-      await entry.keyboard.press('Enter');
-      await entry.waitForURL('**/trial.html');
-      await entry.locator('#cards button').first().waitFor();
+      await entry.locator('#mode-levels').waitFor();
+      assert.equal(await entry.locator('.mode-card').count(),3);
       await entry.context().close();
       assert.deepEqual(errors,[]);
       console.log(`Classic art: zero browser errors (${output})`);

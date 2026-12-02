@@ -50,7 +50,7 @@ python3 -m http.server 8080
 ```
 
 **Option B — double-click:**  
-Open `index.html` in Chrome or Safari to enter the classic menu. Choose Workshop Trials there to play the three trial maps. Engine, textures and audio are bundled locally in `vendor/`.
+Open `index.html` in Chrome or Safari to play Classic: Endless, Levels, or Blitz. Engine, textures and audio are bundled locally in `vendor/`.
 
 ---
 

@@ -5,9 +5,9 @@ const {join} = require('node:path');
 const vm = require('node:vm');
 
 const ctx = vm.createContext({});
-for (const file of ['td.js','trial-combat.js','trial.js'])
+for (const file of ['td.js','trial-combat.js'])
   vm.runInContext(readFileSync(join(__dirname,'..',file),'utf8'),ctx);
-const {HauntedDefense:TD,TrialCombat:C,HauntedTrial:Trial} = ctx;
+const {HauntedDefense:TD,TrialCombat:C} = ctx;
 const path = Array.from({length:16},(_,i)=>i);
 function fight(profile,map={width:20,path,slow:[]}){
   const s = {map,time:0,enemies:[],worldTargets:[],targetIds:new Set(),board:new Map(),kills:0,shots:[]};
@@ -251,33 +251,10 @@ test('world targets use only the old single-target cooldown and never proc',()=>
   f.s.targetIds.clear(); f.until(p.ready-50);assert.equal(f.combat.effects.length,0);
 });
 
-test('only eligible direct hits receive Last Stand; Crossfire and high plots do not enlarge each other',()=>{
+test('only the direct hit receives the gate damage bonus',()=>{
   const f=fight();f.tower(7,11,0,{radius:.25,gate:true});
   const main=f.add('elite',13), edge=f.add('elite',12,100,0,{r:1.39,c:13});
   f.s.targetIds.add(main.id);
   f.start();f.until(350,false);
   assert.deepEqual([main.hp,edge.hp],[66.25,85]);
-  const run=Trial.create(1);
-  run.choose('defense');
-  const high=run.map.high.find(run.available);
-  assert.ok(!run.canMark(high));
-});
-
-test('pause, shock immunity, deadline and restart use the actual trial clock',()=>{
-  const run=Trial.create(2);run.choose('ritual');run.begin();
-  run.board.clear();const cell=run.map.build[0];
-  run.board.set(cell,{tier:3,id:-1,ready:0});
-  const at={r:TD.row(cell,run.map),c:TD.col(cell,run.map)};
-  const add=(id,progress)=>({id,kind:'heavy',progress,hp:200,speed:0,slow:[],...at});
-  const host=add(100,3), rear=add(101,2);
-  run.enemies.push(host,rear);for(let i=0;i<6;i++) run.tick();
-  assert.equal(run.combat.possession.host,host);
-  run.pause();for(let i=0;i<20;i++) run.tick();assert.equal(run.time,300);run.pause();
-  run.energy=100;
-  for(const e of run.enemies) if(e!==host)e.hp=0;
-  assert.equal(run.shock(),false);assert.equal(run.energy,100);assert.equal(host.hp,200);
-  run.time=119950;run.cleared=4;run.tick();
-  assert.equal(run.reason,'deadline');assert.ok(!run.combat.possession);
-  assert.equal(run.combat.effects.length,0);
-  assert.equal(Trial.create(2).combat.gapUntil,0);
 });

@@ -85,48 +85,43 @@ async function main(){
   const browser=await chromium.launch({channel:'chrome',args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   try{
     const errors=[];
-    for(const mode of ['trial','classic']) for(const [width,height,touch] of [[1366,768,false],[844,390,true],[568,320,true]]){
+    for(const [width,height,touch] of [[1366,768,false],[844,390,true],[568,320,true]]){
       const p=await browser.newPage({viewport:{width,height},hasTouch:touch,isMobile:touch,deviceScaleFactor:1});
       p.on('pageerror',e=>errors.push(e.message));
       p.on('console',m=>{if(m.type()==='error')errors.push(`${m.text()} ${m.location().url}`);});
       await p.addInitScript(installCapture);
       const press=el=>touch?el.tap():el.click();
       const base=process.env.QA_FILE?`file://${root}`:`http://127.0.0.1:${server.address().port}`;
-      await p.goto(`${base}/${mode==='trial'?'index':mode}.html`);
-      const canvas=p.locator(mode==='trial'?'#battle':'#canvas-wrapper canvas');
-      if(mode==='trial'){
-        const link=p.getByRole('link',{name:/Workshop Trials/});
-        await link.waitFor();
-        const bounds=await link.locator('strong').boundingBox();
-        assert.ok(bounds && bounds.y>=0 && bounds.y+bounds.height<=height,'Trial title is visible without scrolling');
-        await p.screenshot({path:path.join(output,`menu-${width}x${height}.png`),fullPage:true});
-        await press(p.locator('#language-switch'));
-        assert.ok(await p.getByRole('link',{name:/工坊试炼/}).isVisible());
-        await press(p.locator('#language-switch'));
-        if(touch)await link.tap();
-        else{await link.focus();await p.keyboard.press('Enter');}
-        await p.waitForURL('**/trial.html');
-        await press(p.locator('#cards button').nth(2));
-        await press(p.locator('#primary'));
-      }else{
-        await press(p.locator('#mode-levels'));
-        await press(p.locator('[data-level="1"]'));
-        await press(p.locator('#challenge-actions .btn-primary'));
+      await p.goto(`${base}/index.html`);
+      await p.waitForURL('**/classic.html');
+      await p.locator('#mode-levels').waitFor();
+      assert.deepEqual(await p.locator('.mode-card').evaluateAll(cards=>cards.map(card=>card.id)),
+        ['mode-endless','mode-levels','mode-blitz']);
+      assert.equal(await p.locator('a[href*="trial.html"]').count(),0);
+      if(!process.env.QA_FILE)assert.equal((await p.request.get(`${base}/trial.html`)).status(),404);
+      for(const card of await p.locator('.mode-card').all()){
+        const bounds=await card.boundingBox();
+        assert.ok(bounds && bounds.y>=0 && bounds.y+bounds.height<=height,'All modes fit without scrolling');
       }
+      await p.screenshot({path:path.join(output,`menu-${width}x${height}.png`),fullPage:true});
+      const canvas=p.locator('#canvas-wrapper canvas');
+      await press(p.locator('#mode-levels'));
+      await press(p.locator('[data-level="1"]'));
+      await press(p.locator('#challenge-actions .btn-primary'));
       const evidence=[];
       for(let cast=0;cast<2;cast++){
         await p.waitForFunction(n=>window.tornadoQA.frames.length>n,cast,{timeout:45000,polling:100}).catch(async error=>{
-          console.log(mode,width,await p.evaluate(()=>window.tornadoQA.seen));throw error;
+          console.log(width,await p.evaluate(()=>window.tornadoQA.seen));throw error;
         });
         const frame=await p.evaluate(n=>window.tornadoQA.frames[n],cast);
-        const name=`${mode}-${width}x${height}-cast-${cast+1}.png`;
+        const name=`classic-${width}x${height}-cast-${cast+1}.png`;
         const buffer=await canvas.screenshot({path:path.join(output,name),scale:'css'});
         evidence.push({...frame,ink:windPixels(buffer,frame)});
         await p.evaluate(()=>window.tornadoQA.resume());
       }
-      console.log(mode,width,height,JSON.stringify(evidence));
+      console.log('classic',width,height,JSON.stringify(evidence));
       if(!process.env.TORNADO_DIAGNOSTIC)for(const {texture,ink} of evidence){
-        assert.ok(texture&&ink.count>=105&&ink.height>=23,`${mode} ${width}: ${JSON.stringify(ink)}`);
+        assert.ok(texture&&ink.count>=105&&ink.height>=23,`classic ${width}: ${JSON.stringify(ink)}`);
       }
       await p.close();
     }

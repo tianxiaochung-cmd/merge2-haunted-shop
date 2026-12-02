@@ -117,89 +117,21 @@ async function classic(p,tap){
   return rows;
 }
 
-async function trial(p,tap){
-  await p.goto(url('trial'));
-  await p.locator('#cards button').first().waitFor();
-  await p.evaluate(()=>{
-    const create=HauntedTrial.create, actor=TrialActors.create, classicActor=ClassicArt.actor,
-      item=ShopVisuals.item, build=BattleScenery.build;
-    const camera=TrialCamera.create,qa=window.groundQA={rigs:[],towers:new Map()};
-    TrialCamera.create=(...args)=>{
-      qa.camera=args[0];
-      return qa.view=camera(...args);
-    };
-    TrialActors.create=kind=>{const rig=actor(kind);qa.rigs.push({kind,rig});return rig;};
-    ClassicArt.actor=kind=>{const rig=classicActor(kind);qa.rigs.push({kind,rig});return rig;};
-    ShopVisuals.item=tier=>{const rig=item(tier);qa.towers.set(tier,rig);return rig;};
-    BattleScenery.build=(...args)=>{qa.scenery=build(...args);return qa.scenery;};
-    HauntedTrial.create=level=>{
-      const run=create(level), begin=run.begin;
-      qa.run=run;
-      run.begin=()=>{
-        if(!begin())return false;
-        run.tick=()=>{};
-        ['imp','flying','heavy','elite','boss'].forEach((kind,i)=>{
-          const progress=2+i*1.4;
-          run.enemies.push({id:1000+i,kind,progress,speed:0,hp:100,maxHp:100,slow:[],
-            ...HauntedDefense.routePoint(run.map,progress)});
-        });
-        qa.cells=run.map.build.filter(run.available).slice(0,8);
-        qa.cells.forEach((cell,i)=>run.board.set(cell,{id:2000+i,tier:i+1,lastFire:-Infinity}));
-        return true;
-      };
-      return run;
-    };
-  });
-  await tap('#levels button:nth-child(2)');
-  await tap('#cards button:has-text("Opening order")');
-  await tap('#primary');
-  await p.waitForFunction(()=>groundQA.towers.has(8)&&groundQA.rigs.some(a=>a.kind==='boss'));
-  const {rows,flight}=await p.evaluate(({inspectSource,flightSource})=>{
-    const read=(0,eval)(inspectSource);
-    const {scenery,rigs,towers,cells,run}=groundQA;
-    const actors=rigs.filter(({rig})=>rig.model.parent&&rig.model.visible);
-    const pads=scenery.parent.children.filter(mesh=>mesh.geometry?.type==='CylinderGeometry');
-    const rows=read(actors.map(({kind,rig})=>({kind,body:rig.body,shadow:rig.shadow,
-      resident:rig.model.children.some(child=>child.name==='Friendly resident badge'),
-      flying:['raven','flying'].includes(kind)||rig.frames})),scenery,pads);
-    const towerRows=read([...towers].filter(([tier,body])=>body.parent?.visible&&cells[tier-1]!==undefined).map(([tier,body])=>{
-      const cell=cells[tier-1];
-      return {kind:`T${tier}`,body,geometry:body.children[0],shadow:body.parent.getObjectByName('Ground contact shadow'),
-        ground:run.map.high.includes(cell)?.16:.06};
-    }),scenery);
-    const {rig}=actors.find(a=>a.kind==='flying');
-    return {rows:rows.concat(towerRows),flight:(0,eval)(flightSource)(rig,rig.model,scenery,TrialActors.pose,read)};
-  },{inspectSource:`(${inspect})`,flightSource:`(${flightFalloff})`});
-  check(rows);
-  checkFlight(flight);
-  return rows;
-}
-
-async function closeup(p,mode,rows,filename){
+async function closeup(p,rows,filename){
   const {x,z}=rows.find(r=>r.kind==='flying');
-  await p.evaluate(({mode,x,z})=>{
-    if(mode==='classic'){
-      camX=camTargetX=x;camZ=camTargetZ=z;
-      camRadius=camTargetRadius=4.7;camTheta=camTargetTheta=.86;camPhi=camTargetPhi=-.17;
-      setCameraFromSpherical();
-    }else{
-      const {view,camera}=groundQA;
-      view.zoom(.54);
-      const field=document.getElementById('field'),unit=camera.top*2/camera.zoom/field.clientHeight;
-      const pitch=Math.atan2(9.1,field.clientHeight<420?19:16);
-      const center=camera.position.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()),21);
-      view.pan((center.x-x)/unit,(center.z-z)/unit*Math.cos(pitch));
-      view.orbit(21,-47);
-    }
-  },{mode,x,z});
-  const canvas=p.locator(mode==='classic'?'#canvas-wrapper canvas':'#battle');
+  await p.evaluate(({x,z})=>{
+    camX=camTargetX=x;camZ=camTargetZ=z;
+    camRadius=camTargetRadius=4.7;camTheta=camTargetTheta=.86;camPhi=camTargetPhi=-.17;
+    setCameraFromSpherical();
+  },{x,z});
+  const canvas=p.locator('#canvas-wrapper canvas');
   const pixels=PNG.sync.read(await canvas.screenshot({path:filename}));
   const colors=new Set();
   for(let i=0;i<pixels.data.length;i+=40){
     const [r,g,b]=pixels.data.subarray(i,i+3);
     colors.add(`${r>>3}.${g>>3}.${b>>3}`);
   }
-  assert.ok(colors.size>50,`${mode} close-up canvas is blank`);
+  assert.ok(colors.size>50,'Classic close-up canvas is blank');
 }
 
 (async()=>{
@@ -207,22 +139,20 @@ async function closeup(p,mode,rows,filename){
   let browser;
   try{
     browser=await chromium.launch({channel:'chrome',headless:true});
-    for(const [mode,run] of [['classic',classic],['trial',trial]]){
-      for(const [width,height,hasTouch] of [[1440,900,false],[844,390,true]]){
-        const context=await browser.newContext({viewport:{width,height},hasTouch,isMobile:hasTouch,reducedMotion:'reduce'});
-        const p=await context.newPage(),errors=[];
-        try{
-          p.on('pageerror',e=>errors.push(e.message));
-          p.on('console',m=>{if(m.type()==='error')errors.push(`${m.text()} ${m.location().url}`);});
-          p.on('response',r=>{if(r.status()>=400)errors.push(`${r.status()} ${r.url()}`);});
-          const tap=selector=>hasTouch?p.locator(selector).tap():p.locator(selector).click();
-          const rows=await run(p,tap);
-          await p.screenshot({path:path.join(output,`${mode}-${width}x${height}.png`)});
-          await closeup(p,mode,rows,path.join(output,`${mode}-${width}x${height}-close.png`));
-          assert.deepEqual(errors,[]);
-          console.log(`${mode} ${width}x${height}: ${rows.length} world-space checks, 0 console errors`);
-        }finally{await context.close();}
-      }
+    for(const [width,height,hasTouch] of [[1440,900,false],[844,390,true]]){
+      const context=await browser.newContext({viewport:{width,height},hasTouch,isMobile:hasTouch,reducedMotion:'reduce'});
+      const p=await context.newPage(),errors=[];
+      try{
+        p.on('pageerror',e=>errors.push(e.message));
+        p.on('console',m=>{if(m.type()==='error')errors.push(`${m.text()} ${m.location().url}`);});
+        p.on('response',r=>{if(r.status()>=400)errors.push(`${r.status()} ${r.url()}`);});
+        const tap=selector=>hasTouch?p.locator(selector).tap():p.locator(selector).click();
+        const rows=await classic(p,tap);
+        await p.screenshot({path:path.join(output,`classic-${width}x${height}.png`)});
+        await closeup(p,rows,path.join(output,`classic-${width}x${height}-close.png`));
+        assert.deepEqual(errors,[]);
+        console.log(`classic ${width}x${height}: ${rows.length} world-space checks, 0 console errors`);
+      }finally{await context.close();}
     }
     console.log(`Screenshots: ${output}`);
   }finally{await browser?.close();server.close();}
