@@ -1,4 +1,4 @@
-/* Classic-only asset preparation. All source art is bundled locally. */
+/* Asset preparation. All source art is bundled locally. */
 var ClassicArt=(function(){
   var guestFrames=[],surfaces=[],wingMeshes={},actorScales={},lampTexture;
   var names=['candle','pumpkin','bat-candy','ghost-cookie','witch-potion','haunted-lantern','skull-cake','golden-pumpkin'];
@@ -67,21 +67,26 @@ var ClassicArt=(function(){
   }
   async function prepare(){
     var assets=window.SHOP_ASSETS;
-    var [items,bats,guests,raven,flare]=await Promise.all([
+    var [items,bats,guests,flare]=await Promise.all([
       Promise.all(names.map(name=>decode(assets.sprites[name]))),
       Promise.all(assets.actors.imp.map(decode)),
       Promise.all(assets.actors.customer.map(decode)),
-      decode('data:image/png;base64,'+HAUNTED_SCENERY.sheets.raven),
       decode(assets.particles.flare_01),
+      prepareRaven(),
       ...Object.values(sheets).map(decode)
     ]);
     surfaces=items.map(surface);
     guestFrames=guests;
     wingMeshes.flying=bats.map(image=>relief(image,[],[0x231f39,0x674769,0xb870a0,0xf7c797]));
-    wingMeshes.raven=[1,2,3,4,5,6].map(i=>relief(raven,[i%3*32+4,Math.floor(i/3)*32+7,24,16],
-      [0x202235,0x4d5373,0x8796b2,0xe9cf99]));
     lampTexture=new THREE.Texture(flare);lampTexture.needsUpdate=true;
     lampTexture.encoding=THREE.sRGBEncoding;lampTexture.magFilter=THREE.NearestFilter;
+  }
+  var ravenReady;
+  function prepareRaven(){
+    return ravenReady??=decode('data:image/png;base64,'+HAUNTED_SCENERY.sheets.raven).then(raven=>{
+      wingMeshes.raven=[1,2,3,4,5,6].map(i=>relief(raven,[i%3*32+4,Math.floor(i/3)*32+7,24,16],
+        [0x202235,0x4d5373,0x8796b2,0xe9cf99]));
+    });
   }
   function cast(capture){
     return {customer:guestFrames.map(function(image){
@@ -152,6 +157,6 @@ var ClassicArt=(function(){
     var motion=animate(el,frames,{duration:duration});
     motion.finished.then(()=>el.remove(),()=>el.remove());
   }
-  return {prepare:prepare,cast:cast,surface:tier=>surfaces[tier-1],lampTexture:()=>lampTexture,
+  return {prepare:prepare,prepareRaven:prepareRaven,cast:cast,surface:tier=>surfaces[tier-1],lampTexture:()=>lampTexture,
     actor:actor,poseActor:poseActor,enemySpans:enemySpans,towerScale:towerScale,effect:effect};
 })();

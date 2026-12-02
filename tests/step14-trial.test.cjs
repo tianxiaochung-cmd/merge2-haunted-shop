@@ -74,7 +74,7 @@ if (require.main === module) {
       const run = trial.create(level);
       const resident = run.worldTargets.find(e=>e.kind===kind && e.type==='resident');
       assert.ok(resident,`${kind} should appear on trial ${level+1}`);
-      assert.equal(run.worldTargets.filter(e=>e.type==='resident').length,2);
+      assert.equal(run.worldTargets.filter(e=>e.type==='resident').length,4);
       assert.equal(run.enemies.length,0);
       const before = [resident.r,resident.c];
       run.choose('business'); run.begin();

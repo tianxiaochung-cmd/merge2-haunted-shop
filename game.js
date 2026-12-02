@@ -168,8 +168,8 @@ function saveGame(){
     heroHp:hero.hp,heroEnergy:hero.energy,battleMapId:battleMap.id,battleEnded:defeatedShopkeeper,canRushWave:endlessWaveCleared,
     preparedOffering:preparedOffering,
     structureProgress:structureProgress,salvage:salvage,
-    residentCooldowns:Object.fromEntries(residents.filter(n=>!n.hp)
-      .map(n=>[n.kind,Math.max(0,n.respawnAt-battleTime)])),
+    residentCooldowns:Object.fromEntries(residents.map((n,i)=>
+      [i,{kind:n.kind,remaining:n.hp?0:Math.max(0,n.respawnAt-battleTime)}])),
     decree:decree, decreeDateKey:decreeDateKey,
   };
   persistGame();
@@ -1117,17 +1117,18 @@ function loadStructures(cooldowns){
   clearSelection();
   buildTargets.replaceChildren();
   lockButtons.clear();
-  var gardens=TD.residentGardens(battleMap);
+  var gardens=TD.residentGardens(battleMap).map(garden=>garden.map(node=>({...node})));
+  for(var garden of gardens)garden.forEach(function(node,j){
+    Object.assign(node,cellPos(node.r,node.c));
+    node.neighbors=[garden[(j+1)%garden.length],garden[(j+garden.length-1)%garden.length]];
+  });
   residents=TD.residentPlan(battleMap).map(function(spec,i){
-    var garden=gardens[i],delay=cooldowns?.[spec.kind];
-    for(var node of garden){
-      var pos=cellPos(node.r,node.c);
-      node.x=pos.x;node.z=pos.z;node.neighbors=garden.filter(other=>other!==node);
-    }
-    var start=garden[0];
-    delay=Number.isFinite(delay)?Math.min(45,Math.max(0,delay)):0;
+    var garden=gardens[Math.floor(i/2)],saved=cooldowns?.[i];
+    var delay=saved?.remaining??cooldowns?.[spec.kind],start=garden[(i%2)*3];
+    spec=TD.residentSpec(saved?.kind)||spec;
+    delay=Number.isFinite(delay)?Math.min(TD.residentRespawn,Math.max(0,delay)):0;
     return {...spec,id:++battleEntityId,type:'resident',resident:true,maxHp:spec.hp,hp:delay?0:spec.hp,
-      garden:garden,start:start,at:start,x:start.x,z:start.z,respawnAt:battleTime+delay,fleeUntil:0,paceOffset:i*.11,life:0};
+      garden:garden,start:start,at:start,prev:start.neighbors[1],x:start.x,z:start.z,respawnAt:battleTime+delay,fleeUntil:0,life:0};
   });
   structures=battleMap.structures.map(function(spec){
     var pos=plotPos(spec.cell),saved=structureProgress[battleMap.id]?.[spec.cell];
@@ -1181,24 +1182,31 @@ function mountTarget(site){
     buildTargets.appendChild(site.vitals);
   }
 }
-function tickResidents(dt,waveStart){
+function tickResidents(dt){
+  var returned=false;
   for(var npc of residents){
     if(!npc.hp){
-      if(!waveStart&&battleTime<npc.respawnAt)continue;
-      npc.life++;npc.hp=npc.maxHp;npc.fleeUntil=0;npc.at=npc.start;npc.prev=npc.next=null;
-      npc.lastHit=undefined;
-      npc.x=npc.at.x;npc.z=npc.at.z;
-      npc.lastX=npc.lastZ=undefined;
+      if(battleTime+1e-7<npc.respawnAt)continue;
+      var spec=TD.residentRebirth(npc.kind,residents.filter(other=>other!==npc).map(other=>other.kind));
+      if(spec.kind!==npc.kind){
+        npc.actor.removeFromParent();
+        npc.kind=spec.kind;mountActor(npc);npc.button.dataset.kind=npc.kind;
+      }
+      var spawn=npc.garden.find(node=>residents.every(other=>other===npc||!other.hp||Math.hypot(other.x-node.x,other.z-node.z)>.8))||npc.start;
+      Object.assign(npc,spec,{life:npc.life+1,id:++battleEntityId,maxHp:spec.hp,
+        fleeUntil:0,at:spawn,prev:spawn.neighbors[1],next:null,x:spawn.x,z:spawn.z,lastHit:undefined,
+        lastX:undefined,lastZ:undefined,stride:0,movedAt:undefined});
+      returned=true;
     }
     if(!npc.next){
       var choices=npc.at.neighbors.filter(n=>n!==npc.prev);
       if(battleTime<npc.fleeUntil)npc.next=npc.at.neighbors.reduce(function(best,n){
         return Math.hypot(n.x-npc.fromX,n.z-npc.fromZ)>Math.hypot(best.x-npc.fromX,best.z-npc.fromZ)?n:best;
       });
-      else npc.next=choices[Math.floor(Math.random()*choices.length)]||npc.at.neighbors[0];
+      else npc.next=choices[0]||npc.at.neighbors[0];
     }
     var dx=npc.next.x-npc.x,dz=npc.next.z-npc.z,dist=Math.hypot(dx,dz);
-    var step=dt*(.67+npc.paceOffset)*(battleTime<npc.fleeUntil?2:1);
+    var step=dt*.67*(battleTime<npc.fleeUntil?2:1);
     if(step>=dist){
       npc.x=npc.next.x;npc.z=npc.next.z;
       npc.prev=npc.at;npc.at=npc.next;npc.next=null;
@@ -1206,6 +1214,7 @@ function tickResidents(dt,waveStart){
       npc.x+=dx*step/dist;npc.z+=dz*step/dist;
     }
   }
+  if(returned)saveGame();
 }
 function damageResident(npc,damage,x,z){
   if(!npc.hp)return false;
@@ -1217,7 +1226,7 @@ function damageResident(npc,damage,x,z){
       [npc.at,npc.next]=[npc.next,npc.at];
   }else{
     retireTarget(npc);
-    npc.actor.visible=false;npc.respawnAt=battleTime+45;
+    npc.actor.visible=false;npc.respawnAt=battleTime+TD.residentRespawn;
     showToast('residentDefeated',npc.kind);saveGame();
   }
   return true;
@@ -1408,11 +1417,11 @@ function startRaidWave(){
   var rank=1+(run?.level?TD.band(run.level):Math.min(3,Math.floor((number-1)/3)));
   raid={number:number,rank:rank,batches:TD.wavePlan(number,rank),batch:0,nextBatch:battleTime,defeated:0,earned:0,bossDrop:null,bossWon:false};
   raidWarning=false;raidFlash.className='';raidBanner.hidden=true;
-  raidWrapper.classList.add('raid-active');tickResidents(0,true);persistRaid();
+  raidWrapper.classList.add('raid-active');persistRaid();
 }
 function spawnRaidBatch(pace){
   var kinds=raid.batches[raid.batch++],boss=kinds.includes('boss');
-  raid.nextBatch=battleTime+4;
+  raid.nextBatch=battleTime+3;
   kinds.forEach(function(kind,i){
     var imp=TD.enemy(kind,raid.number,raid.rank,mode==='levels'?battleMap:undefined),el=document.createElement('div');
     el.className='imp imp-'+kind;el.dataset.kind=kind;el.setAttribute('aria-hidden','true');
@@ -1420,9 +1429,10 @@ function spawnRaidBatch(pace){
     imp.id=++battleEntityId;imp.enemy=true;imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
     // Classic's additional raiders use the same combat classes as the trial roster.
     imp.combatKind=({raven:'flying',zombie:'heavy'})[kind]||(['heavy','flying','elite','boss'].includes(kind)?kind:'imp');
+    imp.speed=TD.classicRaidSpeed(kind,imp.speed,battleMap,raid.number);
     imp.possessionBadge=el.querySelector('.imp-possession');
     imp.possessionBadge.firstElementChild.src=pieceIcon(3);
-    imp.arrivesAt=battleTime+i*.62/pace.cadence;
+    imp.arrivesAt=battleTime+i*.46/pace.cadence;
     imp.spawnsAt=imp.arrivesAt+RAID_ENTRY_SECONDS;
     imp.progress=-battleMap.leadIn;pathPosition(imp);
     el.dataset.arrival='house';
@@ -1464,7 +1474,7 @@ function tickRaid(dt,now=combatNow,draw=true,deadline=false){
   var pace=finalRush((run?.deadline??Infinity)-now);
   if(!draw||combatUnpaused()){
     battleTime+=dt;
-    tickResidents(dt,false);
+    tickResidents(dt);
     var rushTime=dt*(pace.cadence-1);
     if(raid)raid.nextBatch-=rushTime;
     else raidNextAt-=rushTime;
@@ -1790,23 +1800,10 @@ function drawActor(site,x,z,held,bite){
   }
   site.wasHeld=held;
   site.lastX=x;site.lastZ=z;
-  var ground=site.resident?residentGround(site):0;
+  var ground=site.resident?-.19:0;
   actor.position.set(x,ground,z);
   if(!site.enemy||battleTime>=site.spawnsAt)actor.visible=true;
   ClassicArt.poseActor(rig,site.stride||0,battleTime,battleTime-(site.movedAt??-1)<.09,!reducedMotion.matches,bite);
-}
-var groundProbe=new THREE.Raycaster(),groundDown=new THREE.Vector3(0,-1,0);
-function residentGround(npc){
-  function height(node){
-    if(node.groundY!==undefined)return node.groundY;
-    var terrain=scenery?.getObjectByName('Terrain island');
-    if(!terrain)return -.19;
-    groundProbe.set(new THREE.Vector3(node.x,1,node.z),groundDown);
-    return node.groundY=(groundProbe.intersectObject(terrain,false)[0]?.point.y??-.22)+.028;
-  }
-  if(!npc.next)return height(npc.at);
-  var left=Math.hypot(npc.x-npc.next.x,npc.z-npc.next.z),total=Math.hypot(npc.at.x-npc.next.x,npc.at.z-npc.next.z);
-  return lerp(height(npc.next),height(npc.at),Math.min(1,left/total));
 }
 function sceneTargets(){return structures.concat(residents,raidImps);}
 function drawSelection(point,width,height){
@@ -2269,7 +2266,12 @@ function defaultCameraRadius(){
   var house=entranceProp(),entry=plotPos(battleMap.path[0]),axis=house.clone().sub(entry).normalize();
   var outerWidth=Math.max(width,Math.abs(house.x)+.9*Math.abs(axis.x)+.84*Math.abs(axis.z));
   var outerDepth=Math.max(depth,Math.abs(house.z)+.9*Math.abs(axis.z)+.84*Math.abs(axis.x));
-  return depth*Math.sin(CAM_THETA)+Math.max(outerDepth*Math.cos(CAM_THETA)/(frustum*.88),
+  for(var node of TD.residentGardens(battleMap).flat()){
+    var pos=cellPos(node.r,node.c);
+    outerWidth=Math.max(outerWidth,Math.abs(pos.x)+.32);
+    outerDepth=Math.max(outerDepth,Math.abs(pos.z)+.32);
+  }
+  return (outerDepth-.4)*Math.sin(CAM_THETA)+Math.max(outerDepth*Math.cos(CAM_THETA)/(frustum*.88),
     outerWidth/(frustum*camera.aspect*.94));
 }
 

@@ -169,32 +169,53 @@ var HauntedDefense = (function(){
     scarecrow:[45,.82,7,1],specter:[39,1.34,8,1],vampire:[46,1.19,9,1]};
   var residents=[['cat',20,5],['raven',22,6],['skeleton',28,8],['zombie',40,15],
     ['scarecrow',34,11],['specter',25,7],['vampire',36,12]];
-  function residentPlan(map){
-    return [0,3].map(function(offset){
-      var [kind,hp,coins]=residents[(map.id+offset)%residents.length];
-      return {kind:kind,hp:hp,coins:coins};
-    });
+  var residentRespawn=45;
+  function residentSpec(kind){
+    var entry=residents.find(entry=>entry[0]===kind);
+    if(entry)return {kind,hp:entry[1],coins:entry[2]};
+  }
+  function residentPlan(map,preferred=[]){
+    var rotated=residents.map((_,i)=>residents[(map.id+i*3)%residents.length][0]);
+    return [...new Set([...preferred,...rotated])].slice(0,4).map(residentSpec);
+  }
+  function residentRebirth(kind,taken,random=Math.random){
+    var available=residents.filter(entry=>entry[0]!==kind&&!taken.includes(entry[0]));
+    return residentSpec(available.length&&random()<.35?available[Math.floor(random()*available.length)][0]:kind);
   }
   function roadDistance(r,c,from,to){
     var dr=to.r-from.r,dc=to.c-from.c;
     var t=Math.max(0,Math.min(1,((r-from.r)*dr+(c-from.c)*dc)/(dr*dr+dc*dc||1)));
     return Math.hypot(r-from.r-dr*t,c-from.c-dc*t);
   }
+  var gardenCache=new WeakMap();
   function residentGardens(map){
-    var candidates=[];
-    var entry=routePoint(map,0),door=routePoint(map,-map.leadIn-1.12);
-    function garden(r,c,dr,dc){
-      if([0,.5,1].some(t=>roadDistance(r+t*dr,c+t*dc,entry,door)<1.6))return;
-      candidates.push([{r,c},{r:r+dr,c:c+dc}]);
-    }
-    for(var r=1;r<map.height-2;r++){garden(r,-1,1,0);garden(r,map.width,1,0);}
-    for(var c=1;c<map.width-2;c++){garden(-1,c,0,1);garden(map.height,c,0,1);}
-    var first=candidates[(map.id*7+1)%candidates.length];
-    return [first,candidates.reduce((best,pair)=>
-      roadDistance(first[0].r,first[0].c,...pair)>roadDistance(first[0].r,first[0].c,...best)?pair:best)];
+    if(gardenCache.has(map))return gardenCache.get(map);
+    var entry=routePoint(map,0),door=routePoint(map,-map.leadIn-1.12),shore=.95;
+    var gardens=[true,false].map(function(side){
+      var along=side?map.height:map.width,across=side?map.width:map.height,candidates=[];
+      for(var edge of [-1,1])for(var i=1;i<=along-4;i++){
+        var inner=edge<0?-shore:across-1+shore;
+        var loop=[[0,0],[1,0],[2,0],[2,1],[1,1],[0,1]].map(function([a,b]){
+          return side?{r:i+a,c:inner+edge*b}:{r:inner+edge*b,c:i+a};
+        });
+        if(loop.every(function(node,j){
+          var next=loop[(j+1)%loop.length];
+          return [0,.5,1].every(t=>roadDistance(node.r+(next.r-node.r)*t,node.c+(next.c-node.c)*t,entry,door)>=1.45);
+        }))candidates.push(loop);
+      }
+      return candidates[(map.id*7+Number(side))%candidates.length];
+    });
+    gardenCache.set(map,gardens);
+    return gardens;
   }
   function inGarden(r,c,garden){
-    return roadDistance(r,c,...garden)<=.25;
+    return garden.some((p,i)=>roadDistance(r,c,p,garden[(i+1)%garden.length])<=.25);
+  }
+  function classicRaidSpeed(kind,speed,map,wave){
+    if(kind==='boss')return speed;
+    var distance=map.path.length-1+map.leadIn;
+    var relative=Math.max(.65,Math.min(1.18,speed/1.21));
+    return Math.max(speed,distance/(wave===1?22:20.5)*relative);
   }
   function onRoad(map,progress,r,c){
     var first=Math.max(0,Math.floor(progress)-2),last=Math.min(map.path.length-1,Math.ceil(progress)+2);
@@ -382,7 +403,8 @@ var HauntedDefense = (function(){
   return {maps:maps,classicMaps:classicMaps,chooseMap:chooseMap,band:band,row:row,col:col,index:index,distance:distance,nearest:nearest,
     routePoint:routePoint,speedCap:speedCap,funding:funding,recycleValue:recycleValue,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
-    enemy:enemy,wavePlan:wavePlan,residentPlan:residentPlan,residentGardens:residentGardens,inGarden:inGarden,onRoad:onRoad,actorTraffic:actorTraffic,
+    enemy:enemy,wavePlan:wavePlan,classicRaidSpeed:classicRaidSpeed,residentPlan:residentPlan,residentRespawn:residentRespawn,
+    residentSpec:residentSpec,residentRebirth:residentRebirth,residentGardens:residentGardens,inGarden:inGarden,onRoad:onRoad,actorTraffic:actorTraffic,
     waveSettlement:waveSettlement,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
     attackRange:attackRange,inRange:inRange,towerTarget:towerTarget,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();

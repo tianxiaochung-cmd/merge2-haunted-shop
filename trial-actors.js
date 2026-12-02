@@ -1,6 +1,6 @@
 var TrialActors = (function(THREE, Scenery){
   const tau = Math.PI*2;
-  const skins = {imp:'skeleton',heavy:'zombie',flying:'ghost',elite:'vampire',boss:'vampire'};
+  const skins = {imp:'skeleton',heavy:'zombie',flying:'ghost',elite:'vampire',boss:'vampire',specter:'ghost'};
   const cube = new THREE.BoxGeometry(1,1,1), disk = new THREE.CircleGeometry(1,16), inks = new Map();
   const shade = new THREE.MeshBasicMaterial({color:0x121117,transparent:true,opacity:.37,depthWrite:false});
   const ink = (color,lit) => {

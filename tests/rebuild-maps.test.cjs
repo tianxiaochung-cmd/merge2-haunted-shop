@@ -118,21 +118,21 @@ test('new enemy families rotate through existing wave slots without changing Bos
   for(const kind of ['cat','raven','skeleton','zombie','scarecrow','specter','vampire'])assert.ok(seen.has(kind),kind);
 });
 
-test('residents have two small garden routes away from the road, plots and entrance',()=>{
+test('four distinct residents share two garden loops away from the road, plots and entrance',()=>{
   const seen=new Set();
   for(const map of [...TD.maps,...TD.classicMaps]){
     const gardens=TD.residentGardens(map);
+    const door=TD.routePoint(map,-map.leadIn-1.12),entry=TD.routePoint(map,0);
     assert.equal(gardens.length,2);
     for(const nodes of gardens){
-      assert.equal(nodes.length,2);
-      const [n,next]=nodes;
-      assert.equal(Math.hypot(n.r-next.r,n.c-next.c),1);
-      if(n.r>=0&&n.r<map.height&&n.c>=0&&n.c<map.width){
-        const cell=TD.index(n.r,n.c,map);
-        assert.ok(!map.pathIndex.has(cell)&&!map.buildSet.has(cell)&&!map.structures.some(s=>s.cell===cell),
+      assert.ok(nodes.length>=4&&nodes.length<=6);
+      assert.ok(Math.max(...nodes.map(n=>n.r))-Math.min(...nodes.map(n=>n.r))>=1-1e-6);
+      assert.ok(Math.max(...nodes.map(n=>n.c))-Math.min(...nodes.map(n=>n.c))>=1-1e-6);
+      for(const [i,n] of nodes.entries()){
+        const next=nodes[(i+1)%nodes.length];
+        assert.ok(Math.abs(Math.hypot(n.r-next.r,n.c-next.c)-1)<1e-6);
+        assert.ok(n.r<=-.9||n.r>=map.height-.1||n.c<=-.9||n.c>=map.width-.1,
           `Map ${map.id}: NPC node ${n.r},${n.c} overlaps a road or plot`);
-      }
-      const door=TD.routePoint(map,-map.leadIn-1.12),entry=TD.routePoint(map,0);
         for(const t of [0,.25,.5,.75,1]){
           const r=n.r+(next.r-n.r)*t,c=n.c+(next.c-n.c)*t;
           let clearance=Infinity;
@@ -146,8 +146,11 @@ test('residents have two small garden routes away from the road, plots and entra
             assert.ok(Math.hypot(r-road.r,c-road.c)>=.9,`Map ${map.id}: NPC edge overlaps road ${i}`);
           }
         }
+      }
     }
-    for(const spec of TD.residentPlan(map)){
+    const roster=TD.residentPlan(map);
+    assert.equal(new Set(roster.map(s=>s.kind)).size,4);
+    for(const spec of roster){
       seen.add(spec.kind);assert.ok(spec.hp>=20&&spec.hp<=40&&spec.coins>=5&&spec.coins<=15);
     }
   }

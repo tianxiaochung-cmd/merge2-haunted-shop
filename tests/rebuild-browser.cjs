@@ -152,17 +152,122 @@ async function mergePair(p){
       }
       await p.locator(canvasSelector).waitFor();
     }
+    async function useBaseline(p,ref){
+      if(!ref)return;
+      for(const file of ['td.js','battle-scenery.js','game.js']){
+        const body=require('node:child_process').execFileSync('git',['show',`${ref}:${file}`],{cwd:root,encoding:'utf8'});
+        await p.route(`**/${file}`,route=>route.fulfill({contentType:'text/javascript',body}));
+      }
+      await p.reload();await p.waitForFunction(()=>window.actorFrames?.customer&&window.renderer);
+    }
+    if(process.env.CLASSIC_PACE_ONLY){
+      for(const ref of ['70f2652',null]){
+        const p=await open({width:1366,height:768});
+        await useBaseline(p,ref);
+        await p.emulateMedia({reducedMotion:'reduce'});await endless(p);
+        const records=await p.evaluate(()=>{
+          const rows=[],original=reachShop,round=n=>Number(n.toFixed(2));
+          try{
+            for(const map of TD.classicMaps)for(const wave of [1,2,3,4]){
+              resetRaid(Infinity);itemGroup.clear();hero.hp=1000;
+              battleMap=map;board=newBoard();raidWave=wave-1;loadStructures();enterBoard();startRaidWave();
+              const start=battleTime,entered=new Map(),crossed=[],simul=[];
+              let current=0,longestGap=0,gap=0;
+              reachShop=e=>{crossed.push([e.kind,battleTime-entered.get(e.id)]);original(e);};
+              for(let i=0;raid&&i<2400;i++){
+                tickRaid(.05,combatNow,false);
+                current=0;
+                for(const e of raidImps)if(e.progress>=0){
+                  if(!entered.has(e.id))entered.set(e.id,battleTime);
+                  current++;
+                }
+                if(current){simul.push(current);longestGap=Math.max(longestGap,gap);gap=0;}
+                else if(entered.size)gap+=.05;
+              }
+              const range=list=>[round(Math.min(...list)),round(Math.max(...list))];
+              rows.push({id:map.id,wave,route:map.path.length,count:crossed.length,
+                imp:range(crossed.filter(([k])=>k==='imp').map(([,s])=>s)),all:range(crossed.map(([,s])=>s)),
+                mean:round(simul.reduce((a,b)=>a+b,0)/simul.length),peak:Math.max(...simul),
+                gap:round(longestGap),duration:round(battleTime-start)});
+            }
+          }finally{reachShop=original;}
+          return rows;
+        });
+        assert.equal(records.length,48);
+        assert.ok(records.every(r=>r.count>=5&&r.gap===0));
+        if(!ref)assert.ok(records.every(r=>r.imp[0]>=18&&r.imp[1]<=24),JSON.stringify(records));
+        for(const wave of [1,2,3,4]){
+          const data=records.filter(r=>r.wave===wave);
+          const span=values=>[Math.min(...values),Math.max(...values)];
+          console.log(`${ref||'new'} W${wave}: ${JSON.stringify({imp:span(data.flatMap(r=>r.imp)),
+            all:span(data.flatMap(r=>r.all)),mean:span(data.map(r=>r.mean)),peak:span(data.map(r=>r.peak)),
+            duration:span(data.map(r=>r.duration)),gap:span(data.map(r=>r.gap))})}`);
+        }
+        await p.context().close();
+      }
+      assert.deepEqual(errors,[]);
+      return;
+    }
+    if(process.env.CLASSIC_RESIDENTS_ONLY){
+      for(const [width,height,mobile] of [[1440,900,false],[390,844,true]]){
+        const p=await open({width,height},{...legacy,board:[]},mobile);
+        await p.emulateMedia({reducedMotion:'reduce'});await endless(p);
+        const kind=await p.evaluate(()=>{
+          resetRaid(Infinity);
+          const npc=residents[0], advance=tickRaid;
+          tickRaid=()=>{};
+          window.residentQA={npc,advance,clock:()=>battleTime};
+          const cell=freePlots().reduce((a,b)=>plotPos(b).distanceTo(npc.actor.position)<plotPos(a).distanceTo(npc.actor.position)?b:a);
+          placeItemMesh(rowOf(cell),colOf(cell),8,false);drawBattle();
+          return npc.kind;
+        });
+        const press=async kind=>{
+          const target=p.locator(`.build-target[data-kind="${kind}"]`).first();
+          await target.waitFor();
+          if(mobile)await target.tap({force:true});else await target.click({force:true});
+          assert.equal(await target.getAttribute('aria-pressed'),'true');
+        };
+        await press(kind);
+        const death=await p.evaluate(()=>{
+          const {npc,advance}=residentQA;
+          for(let n=0;n<80&&npc.hp;n++)advance(.05,combatNow,false);
+          drawBattle();
+          return {hp:npc.hp,hidden:npc.button.hidden,model:npc.actor.visible,clock:battleTime,due:npc.respawnAt};
+        });
+        assert.deepEqual([death.hp,death.hidden,death.model],[0,true,false]);
+        assert.equal(Math.round((death.due-death.clock)*1000),45000);
+        const timing=await p.evaluate(()=>{
+          const {npc,advance}=residentQA,start=battleTime;
+          hero.hp=1000;raidWave=0;startRaidWave();
+          const waveBoundary=npc.hp;
+          for(let n=0;n<899;n++)advance(.05,combatNow,false);
+          drawBattle();
+          const before=[Math.round((battleTime-start)*1000),npc.hp,npc.button.hidden,npc.actor.visible];
+          const random=Math.random;Math.random=()=>0;
+          try{advance(.05,combatNow,false);}finally{Math.random=random;}
+          drawBattle();
+          return {waveBoundary,before,after:[Math.round((battleTime-start)*1000),npc.hp,npc.button.hidden,npc.actor.visible],
+            kind:npc.kind,full:npc.hp===npc.maxHp,life:npc.life};
+        });
+        assert.equal(timing.waveBoundary,0);
+        assert.deepEqual(timing.before,[44950,0,true,false]);
+        assert.deepEqual(timing.after,[45000,timing.after[1],false,true]);
+        assert.ok(timing.full&&timing.after[1]>0&&timing.life===1);
+        assert.notEqual(timing.kind,kind);
+        await press(timing.kind);
+        const screenshot=await p.locator(canvasSelector).screenshot({path:path.join(output,`resident-${width}.png`)});
+        assert.ok(palette(screenshot)>45);
+        await p.context().close();
+        console.log(`${width}x${height}: classic tower killed ${kind}; ${timing.kind} is visible and selectable at 45.00s`);
+      }
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if(process.env.CLASSIC_MAP_SPACE_ONLY){
       const baseline=process.env.MAP_BASELINE;
       for(const [width,height,mobile] of [[1440,900,false],[844,390,true]]){
         const p=await open({width,height},legacy,mobile);
-        if(baseline){
-          for(const file of ['td.js','battle-scenery.js','game.js']){
-            const body=require('node:child_process').execFileSync('git',['show',`${baseline}:${file}`],{cwd:root,encoding:'utf8'});
-            await p.route(`**/${file}`,route=>route.fulfill({contentType:'text/javascript',body}));
-          }
-          await p.reload();await p.waitForFunction(()=>window.actorFrames?.customer&&window.renderer);
-        }
+        await useBaseline(p,baseline);
         await p.emulateMedia({reducedMotion:'reduce'});
         await endless(p);
         const records=[];
@@ -199,9 +304,9 @@ async function mergePair(p){
             const friends=residents.every(unit=>unit.actor.getObjectByName('Garden resident badge'));
             const stays=gardens.length&&Array.from({length:60},()=>{
               tickRaid(.05,combatNow,false);drawBattle();
-              return residents.every((unit,i)=>{
+              return residents.every(unit=>{
                 const {x,z}=unit.actor.position;
-                return unit.actor.visible&&TD.inGarden(z+(battleMap.height-1)/2,x+(battleMap.width-1)/2,gardens[i]);
+                return unit.actor.visible&&TD.inGarden(z+(battleMap.height-1)/2,x+(battleMap.width-1)/2,unit.garden);
               });
             }).every(Boolean);
             let roadBound=true,observed=0;
@@ -529,6 +634,7 @@ async function mergePair(p){
     if(process.env.CLASSIC_CASTLE_ONLY){
       for(const [viewport,mobile] of [[{width:1366,height:768},false],[{width:844,height:390},true]]){
         const p=await open(viewport,{...legacy,levelMapIds:[]},mobile);
+        await useBaseline(p,process.env.CLASSIC_BASELINE);
         const tap=el=>mobile?el.tap():el.click();
         await p.evaluate(()=>{Math.random=()=>.01;});
         await tap(p.locator('#mode-levels'));

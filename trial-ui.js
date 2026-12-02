@@ -1,4 +1,4 @@
-(function(TD, Trial){
+(async function(TD, Trial){
   const byId = id => document.getElementById(id);
   const copy = {
     title:['Workshop Trials','工坊试炼'], back:['Classic game','经典游戏'], controls:['Battle controls','战斗操作'],
@@ -27,6 +27,7 @@
     crate:['Crate','木箱'], altar:['Altar','祭坛'], cabin:['Abandoned hut','废弃小屋'],
     skeleton:['Skeleton','骷髅'], zombie:['Zombie','僵尸'], ghost:['Ghost','幽灵'],
     cat:['Black cat','黑猫'], scarecrow:['Scarecrow','稻草人'],
+    raven:['Raven','乌鸦'], specter:['Specter','游魂'], vampire:['Vampire','吸血鬼'],
     possessed:['Possessed host','附身宿主'], reserving:['Possession windup','附身蓄势'],
     crossed:['Bypasses the blockade','可穿过堵路'], wasHost:['Immune to possession this wave','本波不会再附身'],
     wasted:['No eligible tower: this card has no effect.','没有可受益的塔：此卡无效果。']
@@ -434,9 +435,10 @@
           let a=actors.get(e.id);
           const pose=e.progress<0?TD.routePoint(map,e.progress*(1+.98/map.leadIn)):e;
           if (!a){
-            const rig=TrialActors.create(e.kind);
-            if(e.type==='resident')rig.model.add(BattleScenery.residentBadge(rig.height+.19));
-            const next=e.type ? e.to : TD.routePoint(map,e.progress+.08);
+            const rig=e.kind==='raven'?ClassicArt.actor(e.kind):TrialActors.create(e.kind);
+            if(rig.size)rig.height=rig.size.top;
+            if(e.type==='resident')rig.model.add(BattleScenery.residentBadge((rig.height+.19)/rig.model.scale.y));
+            const next=e.type ? e.garden[(e.node+1)%e.garden.length] : TD.routePoint(map,e.progress+.08);
             const heading=Math.atan2(next.c-e.c,next.r-e.r);
             a={rig,r:pose.r,c:pose.c,fromR:pose.r,fromC:pose.c,heading,angle:heading,distance:0,sample:run.time};
             group.add(rig.model); actors.set(e.id,a);
@@ -468,11 +470,12 @@
           if(stride>.0001){
             a.angle=Math.atan2(dc,dr);a.distance+=stride;a.movedAt=clock;
           }
-          a.rig.model.position.set(spot.c-cx,0,spot.r-cz);
+          a.rig.model.position.set(spot.c-cx,e.type==='resident'?-.19:0,spot.r-cz);
           const held=possession?.host===e && possession.start!=null;
           a.rig.model.rotation.y=held ? a.heading : a.angle;
           const bite=held ? TrialActors.biteMotion(possession.biteAt,run.time) : 0;
-          TrialActors.pose(a.rig,a.distance,poseTime+e.id*.27,battling&&clock-(a.movedAt??-100)<90,motion,bite);
+          const poseActor=a.rig.frames?ClassicArt.poseActor:TrialActors.pose;
+          poseActor(a.rig,a.distance,poseTime+e.id*.27,battling&&clock-(a.movedAt??-100)<90,motion,bite);
         }
         for (const [site,model] of sites) model.visible = !!site.hp;
         const selectable = run.targets(), targetableIds = new Set(selectable.map(e=>e.id));
@@ -518,7 +521,7 @@
           if(bar.value!==e.hp)bar.value=e.hp;
           const rig=actors.get(e.id)?.rig;
           if (rig){
-            v.copy(rig.model.position); v.y=rig.height+rig.body.position.y*.5+(e.type==='resident'?.29:0);
+            v.copy(rig.model.position); v.y+=rig.height+rig.body.position.y*.5+(e.type==='resident'?.29:0);
           } else {
             v.set(e.c-cx,e.kind==='cabin'?.33:e.kind==='lamppost'?.24:.12,e.r-cz);
           }
@@ -546,6 +549,7 @@
       }
     };
   }
+  if(renderer)await ClassicArt.prepareRaven();
   reset(0);
   function frame(now){
     if (last != null && !document.hidden && !display.blocked() && run.state === 'battle'){

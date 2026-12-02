@@ -310,6 +310,79 @@ async function actorCheck(p,touch,w,h){
   await p.reload();
   await p.locator('#cards button').nth(2).waitFor();
 }
+async function residentCheck(p,touch,w,h){
+  await p.evaluate(()=>{
+    const create=HauntedTrial.create,makeActor=TrialActors.create,makeClassicActor=ClassicArt.actor;
+    const qa=window.residentQA={actors:[]};
+    TrialActors.create=kind=>{
+      const rig=makeActor(kind);
+      qa.actors.push({kind,model:rig.model});return rig;
+    };
+    ClassicArt.actor=kind=>{
+      const rig=makeClassicActor(kind);
+      qa.actors.push({kind,model:rig.model});return rig;
+    };
+    HauntedTrial.create=level=>{
+      const run=qa.run=create(level), npc=qa.npc=run.worldTargets.find(e=>e.type==='resident');
+      qa.advance=run.tick;
+      run.tick=()=>{};
+      const cell=run.map.build.reduce((a,b)=>{
+        const dist=c=>Math.hypot(HauntedDefense.row(c,run.map)-npc.r,HauntedDefense.col(c,run.map)-npc.c);
+        return dist(b)<dist(a)?b:a;
+      });
+      run.board.clear();run.board.set(cell,{tier:8,id:-1,ready:0,lastFire:-Infinity});
+      const begin=run.begin;
+      run.begin=()=>{
+        if(!begin())return false;
+        run.enemies.push({id:-100,kind:'heavy',progress:0,speed:0,hp:100000,maxHp:100000,damage:0,slow:[],
+          ...HauntedDefense.routePoint(run.map,0)});
+        return true;
+      };
+      return run;
+    };
+  });
+  const press=async el=>touch?el.tap({force:true}):el.click({force:true});
+  await press(p.locator('#levels button:nth-child(2)'));
+  await press(p.getByRole('button',{name:/Opening order/}));
+  await press(p.locator('#primary'));
+  const pick=async kind=>{
+    const b=p.locator(`[data-type="resident"][data-kind="${kind}"]`);
+    await b.waitFor();await press(b);
+    await p.locator(`[data-type="resident"][data-kind="${kind}"][aria-pressed="true"]`).waitFor();
+    assert.ok(await p.evaluate(()=>residentQA.run.targetIds.has(residentQA.npc.id)));
+  };
+  const kind=await p.evaluate(()=>residentQA.npc.kind);
+  await pick(kind);
+  const death=await p.evaluate(()=>{
+    const {npc,run,advance}=residentQA;
+    for(let i=0;i<80&&npc.hp;i++)advance();
+    return {hp:npc.hp,due:npc.respawnAt,at:run.time};
+  });
+  assert.equal(death.hp,0);assert.equal(death.due-death.at,45000);
+  await p.locator(`[data-type="resident"][data-kind="${kind}"]`).waitFor({state:'detached'});
+  assert.ok(await p.evaluate(kind=>residentQA.actors.filter(r=>r.kind===kind).every(r=>!r.model.parent),kind));
+  const timing=await p.evaluate(()=>{
+    const {npc,run,advance}=residentQA;
+    const at=run.time;
+    run.pause();for(let i=0;i<60;i++)advance();const paused=run.time===at;run.pause();
+    for(let i=0;i<899;i++)advance();
+    return {paused,before:run.time-at,hp:npc.hp};
+  });
+  assert.deepEqual(timing,{paused:true,before:44950,hp:0});
+  const after=await p.evaluate(at=>{
+    const {npc,run,advance}=residentQA;
+    const random=Math.random;Math.random=()=>0;
+    try{advance();}finally{Math.random=random;}
+    return {ms:run.time-at,kind:npc.kind,full:npc.hp===npc.maxHp,life:npc.life};
+  },death.at);
+  assert.equal(after.ms,45000);assert.equal(after.life,1);assert.ok(after.full);assert.notEqual(after.kind,kind);
+  await pick(after.kind);
+  assert.ok(await p.evaluate(kind=>residentQA.actors.some(r=>r.kind===kind&&r.model.visible&&r.model.parent&&
+    r.model.getObjectByName('Garden resident badge')),after.kind));
+  const shot=await p.locator('#field').screenshot({path:path.join(output,`resident-${w}.png`)});
+  assert.ok(palette(shot)>24);
+  console.log(`${w}x${h}: trial tower killed ${kind}; ${after.kind} is visible and selectable at 45.00s; pause did not advance`);
+}
 async function combatCheck(p,touch,w,h){
   const tap=selector=>touch?p.locator(selector).tap():p.locator(selector).click();
   await p.evaluate(()=>{
@@ -375,7 +448,7 @@ async function combatCheck(p,touch,w,h){
           const door=HauntedDefense.routePoint(map,-map.leadIn-1.12),mouth=HauntedDefense.routePoint(map,0);
           qa.sill=Array.from({length:17},(_,i)=>i/16).every(t=>
             dirt(door.c+(mouth.c-door.c)*t,door.r+(mouth.r-door.r)*t));
-          qa.garden ||= active.filter(({rig})=>rig.model.getObjectByName('Garden resident badge')).length===2;
+          qa.garden ||= active.filter(({rig})=>rig.model.getObjectByName('Garden resident badge')).length===4;
           const raiders=[];
           for(const {rig} of active){
             const {x,z}=rig.model.position,r=z+(map.height-1)/2,c=x+(map.width-1)/2;
@@ -684,11 +757,12 @@ async function main(){
   const browser=await chromium.launch({channel:'chrome',args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const issues=[];
   try {
-    if (!process.env.TRIAL_ANIMATION_ONLY && !process.env.TRIAL_STEP16_ONLY && !process.env.TRIAL_CASTLE_ONLY && !process.env.TRIAL_RESULTS_ONLY)
+    if (!process.env.TRIAL_ANIMATION_ONLY && !process.env.TRIAL_STEP16_ONLY && !process.env.TRIAL_CASTLE_ONLY && !process.env.TRIAL_RESULTS_ONLY && !process.env.TRIAL_RESIDENTS_ONLY)
       await portraitFallback(browser,base,issues);
     if (process.env.TRIAL_PORTRAIT_ONLY){assert.deepEqual(issues,[]); return;}
     const records=[];
     for (const [w,h,fixture] of [[1366,768,low],[844,390,high],[568,320,high]]){
+      if(process.env.TRIAL_RESIDENTS_ONLY && w===568) continue;
       if(process.env.TRIAL_CASTLE_ONLY && w!==Number(process.env.TRIAL_CASTLE_WIDTH||1366)) continue;
       const touch=w<=900;
       const context=await browser.newContext({viewport:{width:w,height:h},hasTouch:touch,isMobile:touch});
@@ -704,6 +778,12 @@ async function main(){
       assert.equal(new URL(p.url()).pathname,'/trial.html');
       assert.equal(await p.getByRole('link',{name:'Classic game'}).getAttribute('href'),'classic.html');
       const storage=(await state(p))[0];
+      if(process.env.TRIAL_RESIDENTS_ONLY){
+        await residentCheck(p,touch,w,h);
+        assert.equal((await state(p))[0],storage);
+        await context.close();
+        continue;
+      }
       if(process.env.TRIAL_RESULTS_ONLY){
         await resultsCheck(p,touch);
         assert.equal(await p.evaluate(()=>JSON.stringify({...localStorage})),storage);

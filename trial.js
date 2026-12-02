@@ -21,9 +21,9 @@ var HauntedTrial = (function(TD){
     const gardens = TD.residentGardens(map);
     const worldTargets = [
       ...map.structures.map(site => ({...site,type:'site',r:TD.row(site.cell,map),c:TD.col(site.cell,map)})),
-      ...[['cat','ghost'],['scarecrow','skeleton'],['zombie','ghost']][level].map((kind,i) => {
-        const [from,to] = gardens[i];
-        return {kind,hp:kind === 'zombie' ? 36 : 24,type:'resident',r:from.r,c:from.c,from,to,garden:gardens[i]};
+      ...TD.residentPlan(map,[['cat','specter'],['scarecrow','skeleton'],['zombie','specter']][level]).map((spec,i) => {
+        const garden = gardens[Math.floor(i/2)], node = (i%2)*3;
+        return {...spec,type:'resident',...garden[node],node,garden,life:0};
       })
     ].map(e => ({...e,id:++id,maxHp:e.hp}));
     const tower = tier => ({tier,id:++id,ready:s.time,aim:null,lastFire:-Infinity});
@@ -92,10 +92,22 @@ var HauntedTrial = (function(TD){
       if (s.state !== 'battle') return;
       s.time += step;
       s.shots.length = 0;
-      for (const e of worldTargets) if (e.hp && e.type === 'resident'){
-        const fraction = (1-Math.cos(s.time/1500))/2;
-        e.r = e.from.r+(e.to.r-e.from.r)*fraction;
-        e.c = e.from.c+(e.to.c-e.from.c)*fraction;
+      for (const e of worldTargets) if (e.type === 'resident'){
+        if (!e.hp){
+          if (s.time < e.respawnAt) continue;
+          const others = worldTargets.filter(n=>n!==e && n.type==='resident');
+          const spec = TD.residentRebirth(e.kind,others.map(n=>n.kind));
+          const node = e.garden.findIndex(p=>others.every(n=>!n.hp || Math.hypot(p.r-n.r,p.c-n.c)>.8));
+          Object.assign(e,spec,{id:++id,life:e.life+1,maxHp:spec.hp,node,...e.garden[node],
+            lastHit:undefined,respawnAt:undefined});
+        }
+        const node = (e.node+1)%e.garden.length, next = e.garden[node];
+        const distance = Math.hypot(next.r-e.r,next.c-e.c), stride = .67*step/1000;
+        if(distance<=stride) Object.assign(e,next,{node});
+        else {
+          e.r += (next.r-e.r)*stride/distance;
+          e.c += (next.c-e.c)*stride/distance;
+        }
       }
       while (pending.length && waveStart+pending[0].at <= s.time){
         const {kind} = pending.shift(), e = TD.enemy(kind, s.wave, 1, map);
@@ -120,6 +132,8 @@ var HauntedTrial = (function(TD){
         s.hp = Math.max(0,s.hp-e.damage);
         bossEscaped ||= e.kind === 'boss';
       });
+      for(const e of worldTargets) if(e.type==='resident' && !e.hp && e.respawnAt==null)
+        e.respawnAt=s.time+TD.residentRespawn*1000;
       s.enemies = s.enemies.filter(e => e.hp && !e.escaped).sort((a,b) => b.progress-a.progress || a.id-b.id);
       if (bossEscaped || !s.hp) return endsRun(false,bossEscaped ? 'boss' : 'health');
       const cleared = s.wave > s.cleared && !pending.length && !s.enemies.length;
