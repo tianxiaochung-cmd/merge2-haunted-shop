@@ -214,6 +214,11 @@ var ShopVisuals=(function(){
   function strike(rig,at){
     rig.userData.strikeAt=at;
   }
+  function windMouth(rig,tier,out){
+    var scale=tier===8?1.14:1.04, face=rig.userData.parts.face;
+    out.set(0,.169*scale,.365*scale).sub(face.userData.rest);
+    return face.localToWorld(out);
+  }
   function pose(rig,tier,t,now,motion){
     var data=rig.userData,p=data.parts;
     if(!motion&&data.resting)return;
@@ -340,5 +345,5 @@ var ShopVisuals=(function(){
       embers.geometry.attributes.position.needsUpdate=true;
     };
   }
-  return {item:item,skin:skin,pose:pose,strike:strike,setDressing:setDressing};
+  return {item:item,skin:skin,pose:pose,strike:strike,windMouth:windMouth,setDressing:setDressing};
 })();

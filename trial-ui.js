@@ -346,7 +346,10 @@
       pad.position.copy(point(cell)); if (map.high.includes(cell)) pad.position.y = .1;
       group.add(pad); pads.set(cell,pad);
     });
-    const effects = TrialEffects.create(group,xy,camera);
+    const effects = TrialEffects.create(group,xy,camera,shot=>{
+      const model=towers.get(shot.cell);
+      return model?.userData.id===shot.source.id ? model.children[0] : null;
+    });
     const hostMarker = document.createElement('span');
     hostMarker.className='host-marker';hostMarker.hidden=true;
     const icon=document.createElement('img'), countdown=document.createElement('b');
@@ -399,6 +402,7 @@
         const seconds=run.time/1000, motion=!reduce.matches, battling=run.state==='battle';
         const possession=run.combat.possession;
         const airborne=new Set(run.combat.effects.filter(s=>s.kind==='head').map(s=>s.source));
+        const wind=TrialEffects.windHeadings(run.combat);
         for (const [cell,model] of towers) if (run.board.get(cell)?.id !== model.userData.id ||
             run.board.get(cell)?.tier !== model.userData.tier) {group.remove(model); towers.delete(cell);}
         for (const [cell,p] of run.board){
@@ -413,8 +417,8 @@
           ShopVisuals.strike(rig,p.lastFire/1000);
           ShopVisuals.pose(rig,p.tier,run.state === 'prep' ? now+cell*.08 : seconds+cell*.08,seconds,motion);
           if (p.tier===7) rig.userData.parts.skull.visible=!airborne.has(p);
-          model.rotation.y = ['battle','paused'].includes(run.state) && p.aim && p.aim.hp > 0
-            ? Math.atan2(p.aim.c-TD.col(cell,map),p.aim.r-TD.row(cell,map)) : 0;
+          model.rotation.y = wind.get(p)??(['battle','paused'].includes(run.state) && p.aim && p.aim.hp > 0
+            ? Math.atan2(p.aim.c-TD.col(cell,map),p.aim.r-TD.row(cell,map)) : 0);
           model.visible=run.available(cell);
         }
         for (const [cell,pad] of pads) pad.material=matte(!run.available(cell)?0x533c69:run.marked(cell)?0x65a98f:map.high.includes(cell)?0x889879:0x567970);

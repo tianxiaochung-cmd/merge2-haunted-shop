@@ -459,6 +459,33 @@ async function mergePair(p){
       for(const [viewport,mobile] of [[{width:1440,height:900},false],[{width:844,height:390},true]]){
         const p=await open(viewport,legacy,mobile);
         await endless(p);
+        await p.evaluate(()=>import('./trial-pixelfx.mjs').then(()=>true));
+        const gust=await p.evaluate(()=>{
+          resetRaid(Infinity);
+          itemGroup.clear();board=newBoard();
+          const road=battleMap.path.findIndex((road,i)=>i>1&&freePlots().some(cell=>TD.distance(cell,road,battleMap)===2));
+          const cell=freePlots().find(cell=>TD.distance(cell,battleMap.path[road],battleMap)===2);
+          placeItemMesh(rowOf(cell),colOf(cell),2,false);
+          startRaidWave();raid.batches=[['heavy']];spawnRaidBatch({cadence:1});
+          const [enemy]=raidImps;
+          Object.assign(enemy,{spawnsAt:0,arrivesAt:0,progress:road,hp:1000,speed:0});
+          pathPosition(enemy);fireTowers();
+          for(let i=0;i<7;i++)tickRaid(.05,combatNow,false);
+          tickIdle(0,0);drawBattle();
+          const shot=classicCombat.combat.visuals.find(s=>s.kind==='wind');
+          const fx=scene.getObjectByName('Attack FX: gust'), sprite=fx.children[0];
+          const world=ShopVisuals.windMouth(shot.source.mesh.userData.visual,2,new THREE.Vector3());
+          const point=fx.getWorldPosition(new THREE.Vector3());
+          const forward=new THREE.Vector3(1,0,0).applyQuaternion(fx.quaternion);
+          const aligned=world.distanceTo(point)<1e-6 && forward.x*shot.axis.c+forward.z*shot.axis.r>.999;
+          renderer.render(scene,camera);
+          return {onlySprite:fx.children.length===1 && !!sprite.material.map,aligned,
+            hit:[enemy.hp,enemy.wind.amount],frame:renderer.domElement.toDataURL('image/png').split(',')[1]};
+        });
+        assert.deepEqual({...gust,frame:!!gust.frame},{onlySprite:true,aligned:true,hit:[996,.50],frame:true});
+        const windImage=Buffer.from(gust.frame,'base64');
+        assert.ok(palette(windImage)>60,'the active gust renders on the WebGL battlefield');
+        fs.writeFileSync(path.join(output,`classic-pumpkin-gust-${mobile?'mobile':'desktop'}.png`),windImage);
         const pulses=await p.evaluate(()=>{
           resetRaid(Infinity);
           itemGroup.clear();board=newBoard();

@@ -1,5 +1,5 @@
 var TrialEffects = (function(){
-  const colors = {wind:0xffae6d,spray:0x9fe385,pulse:0x96edff,blast:0xff9473,
+  const colors = {spray:0x9fe385,pulse:0x96edff,blast:0xff9473,
     flame:0xff9473,ray:0xc2dcff,head:0xffc073,ward:0xe9aaff};
   let pixel;
   if (location.protocol !== 'file:') import('./trial-pixelfx.mjs').then(mod=>{pixel=mod;})
@@ -29,7 +29,15 @@ var TrialEffects = (function(){
     document.head.appendChild(script);
   }
 
-  function create(group,xy,camera){
+  function windHeadings(combat){
+    const headings=new Map();
+    for(const shot of combat.effects) if(shot.tier===2||shot.tier===8)
+      headings.set(shot.source,Math.atan2(shot.axis.c,shot.axis.r));
+    for(const shot of combat.visuals) if(shot.kind==='wind')
+      headings.set(shot.source,Math.atan2(shot.axis.c,shot.axis.r));
+    return headings;
+  }
+  function create(group,xy,camera,windTower){
     const root = new THREE.Group(), frames = new Map(), owned = [];
     group.add(root);
     const materials = {};
@@ -48,6 +56,7 @@ var TrialEffects = (function(){
       const m = new THREE.Mesh(geo,material);m.rotation.x=-Math.PI/2;return m;
     }
     function ground(m,p,y=.09){m.position.copy(xy(p));m.position.y=y;}
+    const mouth=new THREE.Vector3();
     const pixelKinds = ['flame','wind','ray','spray','pulse','blast','offer','coin'];
     function frame(shot,kind){
       const view = new THREE.Group(), mat = materials[kind];
@@ -71,14 +80,7 @@ var TrialEffects = (function(){
         if (['flame','wind','ray','pulse'].includes(kind)) sprite.rotation.x=-Math.PI/2;
         else sprite.quaternion.copy(camera.quaternion);
         view.add(sprite);
-        if (kind==='wind'){
-          marker=new THREE.Group();
-          for(const scale of [.48,.73,1]){
-            const arc=flat(wedges[shot.tier],mat);
-            arc.scale.setScalar(shot.reach*scale);marker.add(arc);
-          }
-          view.add(marker);
-        } else if (!shot.manual && !['coin','offer','flame'].includes(kind)){
+        if (!shot.manual && !['coin','offer','flame','wind'].includes(kind)){
           marker=kind==='ray' ? new THREE.Mesh(dot,mat) : flat(plotRing,mat);
           marker.scale.setScalar(kind==='ray' ? 1 : kind==='blast' ? shot.radius : shot.reach);
           view.add(marker);
@@ -155,12 +157,18 @@ var TrialEffects = (function(){
             fire ? {r:origin.r+(shot.center.r-origin.r)*travel,c:origin.c+(shot.center.c-origin.c)*travel} :
             wind ? origin : shot.center || origin;
           ground(view,pos,ray||fire ? .32 : .12);
+          if (wind){
+            const rig=windTower(shot);
+            if (rig) view.position.copy(root.worldToLocal(ShopVisuals.windMouth(rig,shot.tier,mouth)));
+            else view.position.addScaledVector(mouth.set(axis.c,.5,axis.r),.29);
+          }
           if (ray||fire||wind) view.rotation.y=-Math.atan2(axis.r,axis.c);
-          if (marker) marker.visible=!pixel || !motion && !ray && !wind;
+          if (marker) marker.visible=!pixel || !motion && !ray;
           if (pixel){
             const name=wind ? (shot.tier===8?'gale':'gust') : kind;
             const cue=pixel.cues[name], [w,h,x,y]=cue.box;
-            const unit=cue.px*(ray||fire||reward ? 1 : (shot.manual&&!wind ? .55 : shot.radius||shot.reach));
+            const unit=cue.px*(ray||fire||reward ? 1 : wind ? Math.max(.20,shot.reach-.28) :
+              shot.manual ? .55 : shot.radius||shot.reach);
             const breadth=cue.breadth||1;
             sprite.visible=true;
             sprite.scale.set(w*unit,h*unit*breadth,1);
@@ -190,5 +198,5 @@ var TrialEffects = (function(){
       group.remove(root);owned.forEach(item=>item.dispose());
     }};
   }
-  return {create};
+  return {create,windHeadings};
 })();

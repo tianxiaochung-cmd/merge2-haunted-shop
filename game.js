@@ -1538,7 +1538,8 @@ function syncClassicCombat(){
       worldTiming:spec=>({interval:1000/spec.rate,travel:spec.type==='beam'||spec.type==='gold'?0:spec.type==='homing'?360:240}),
       damage:applyTowerDamage
     });
-    classicEffects=TrialEffects.create(scene,({r,c})=>cellPos(r,c),camera);
+    classicEffects=TrialEffects.create(scene,({r,c})=>cellPos(r,c),camera,
+      shot=>shot.source.mesh.parent&&shot.source.mesh.userData.visual);
   }
   classicCombat.time=Math.round(battleTime*1000);
   classicCombat.enemies=raidImps.slice();
@@ -2310,6 +2311,7 @@ function doMerge(r1,c1,r2,c2){
 function tickIdle(dt,elapsed=dt){
   idleT+=elapsed;
   var thrown=new Set((classicCombat?.combat.effects||[]).filter(shot=>shot.kind==='head').map(shot=>shot.source));
+  var wind=classicCombat&&TrialEffects.windHeadings(classicCombat.combat);
   itemGroup.children.forEach(function(mesh){
     var d=mesh.userData,cell=board[d.r][d.c];
     if(!cell||cell.mesh!==mesh)return;
@@ -2320,7 +2322,8 @@ function tickIdle(dt,elapsed=dt){
     mesh.position.y=BOARD_Y+(motion?d.drop+d.pop:0);
     if(d.tier){
       var delta=d.yaw-d.heading.rotation.y;
-      d.heading.rotation.y=motion?d.heading.rotation.y+Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*14):d.yaw;
+      d.heading.rotation.y=wind?.get(cell)??(motion?
+        d.heading.rotation.y+Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*14):d.yaw);
       ShopVisuals.pose(d.visual,d.tier,idleT+(d.r*7+d.c)*.19,idleT,motion);
       if(d.tier===7)d.visual.userData.parts.skull.visible=!motion||!thrown.has(cell);
     }

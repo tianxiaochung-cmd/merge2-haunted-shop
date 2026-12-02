@@ -373,6 +373,17 @@ async function combatCheck(p,touch,w,h){
           if(run.enemies.find(e=>e.id===-99)?.slow.some(s=>s.amount===.2)) qa.slow=true;
         }
         qa.names=root.children.map(s=>s.name);
+        if(qa.tier===2||qa.tier===8){
+          const wind=run.combat.visuals.find(s=>s.kind==='wind'), rig=wind&&args[3](wind);
+          const fx=root.getObjectByName(`Attack FX: ${qa.tier===2?'gust':'gale'}`);
+          if(rig && fx?.children[0]?.material.map){
+            const mouth=ShopVisuals.windMouth(rig,qa.tier,new THREE.Vector3());
+            const origin=fx.getWorldPosition(new THREE.Vector3());
+            const forward=new THREE.Vector3(1,0,0).applyQuaternion(fx.quaternion);
+            qa.wind=fx.children.length===1&&mouth.distanceTo(origin)<1e-6&&
+              forward.x*wind.axis.c+forward.z*wind.axis.r>.999;
+          }
+        }
         const bat=root.getObjectByName('Attack FX: bat');
         if(bat){
           const angle=bat.children[0].userData.parts.left.rotation.z;
@@ -394,7 +405,7 @@ async function combatCheck(p,touch,w,h){
     await p.evaluate((tier)=>{
       const qa=window.step16QA;qa.tier=tier;qa.hits=0;qa.names=[];qa.batPose=[];qa.host=false;
       Object.assign(qa,{rig:null,run:null,startAt:null,markerAt:null,reverse:false,walking:false,
-        strike:false,rearFacing:false,markStrike:false,slow:false});
+        strike:false,rearFacing:false,markStrike:false,slow:false,wind:false});
     },tier);
     await tap('#levels button:nth-child(2)');
     await tap('#levels button:nth-child(1)');
@@ -407,6 +418,7 @@ async function combatCheck(p,touch,w,h){
     await tap('#primary');
     // Effects can expire sooner than a screenshot (especially on software GL).
     await p.waitForFunction(kind=>window.step16QA.names.includes(`Attack FX: ${kind}`),expected[tier]);
+    if(tier===2||tier===8) await p.waitForFunction(()=>window.step16QA.wind);
     if (tier===3){
       const marker=p.locator('.host-marker:not([hidden])');
       await marker.waitFor();
