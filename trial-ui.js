@@ -365,7 +365,7 @@
       pickup(kind,cell){effects.pickup(kind,{r:TD.row(cell,map),c:TD.col(cell,map)});},
       selectBox(x1,y1,x2,y2){
         run.selectTargets([...targetButtons].filter(([,b])=>{
-          if (b.hidden) return false;
+          if (b.hidden || b.disabled) return false;
           const rect = b.getBoundingClientRect(), x=rect.left+rect.width/2, y=rect.top+rect.height/2;
           return x>=Math.min(x1,x2) && x<=Math.max(x1,x2) && y>=Math.min(y1,y2) && y<=Math.max(y1,y2);
         }).map(([id])=>id));
@@ -435,7 +435,8 @@
           TrialActors.pose(a.rig,a.distance+a.stride*mix,poseTime+e.id*.27,battling&&a.stride>.0002,motion);
         }
         for (const [site,model] of sites) model.visible = !!site.hp;
-        const candidates = run.targets();
+        const selectable = run.targets(), targetableIds = new Set(selectable.map(e=>e.id));
+        const candidates = [...selectable,...run.enemies.filter(e=>e.hp>0&&!targetableIds.has(e.id))];
         const ids = new Set(candidates.map(e=>e.id));
         for (const [id,b] of targetButtons) if (!ids.has(id)){
           if (b === document.activeElement) byId('target-box').focus({preventScroll:true});
@@ -448,19 +449,30 @@
             b = button('',()=>run.selectTargets([e.id]));
             b.className = 'battle-target';
             b.dataset.kind = e.kind; b.dataset.type = e.type || 'enemy';
-            b.append(document.createElement('span'));
+            b.innerHTML='<span class="target-vitals" aria-hidden="true"><span class="target-hp-value" hidden></span><progress></progress></span>';
             targetButtons.set(e.id,b); targetLayer.append(b);
           }
+          const canSelect=targetableIds.has(e.id);
+          if(!canSelect && b===document.activeElement)byId('target-box').focus({preventScroll:true});
+          b.disabled=!canSelect;
           const status=e.possessed ? 'wasHost' : possession?.start!=null &&
             (e.kind==='flying'||e.kind==='boss') ? 'crossed' : '';
           b.dataset.status=status;
           const label = `${t(e.kind)} · ${Math.ceil(e.hp)}/${e.maxHp} ${t('hp')}${status ? ' · '+t(status) : ''}`;
           if (b.title !== label){
             b.title = label; b.setAttribute('aria-label',label);
-            b.firstChild.style.width = `${100*e.hp/e.maxHp}%`;
           }
-          const pressed = String(run.targetIds.has(e.id));
+          const selected=run.targetIds.has(e.id), pressed=String(selected);
           if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed',pressed);
+          const vitals=b.firstElementChild, value=vitals.firstElementChild, bar=vitals.lastElementChild;
+          vitals.hidden=!!e.type&&!selected&&!(e.type==='resident'&&run.time-e.lastHit<1800);
+          value.hidden=!selected;
+          if(selected){
+            const hp=`${Math.ceil(e.hp)} / ${e.maxHp}`;
+            if(value.textContent!==hp)value.textContent=hp;
+          }
+          if(bar.max!==e.maxHp)bar.max=e.maxHp;
+          if(bar.value!==e.hp)bar.value=e.hp;
           const rig=actors.get(e.id)?.rig;
           if (rig){
             v.copy(rig.model.position); v.y=rig.height+rig.body.position.y*.5;

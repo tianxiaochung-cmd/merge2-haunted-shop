@@ -71,7 +71,7 @@ async function walkFromHouse(p){
     const sample=(imp,t)=>{
       battleTime=imp.arrivesAt+t*.9;showArrivals();drawBattle();
       return {pos:imp.actor.position.clone(),visible:!imp.el.hidden&&imp.actor.visible,
-        active:activeEnemies().includes(imp),hasBar:getComputedStyle(imp.bar).visibility==='visible'};
+        active:activeEnemies().includes(imp),hasBar:!!imp.bar.getClientRects().length&&getComputedStyle(imp.bar).visibility==='visible'};
     };
     const close=(sample,t)=>sample.pos.distanceTo(prop.clone().lerp(start,t))<.002;
     const reduced=reducedMotion.matches;
@@ -93,7 +93,7 @@ async function walkFromHouse(p){
   for(const item of proof.cases){
     assert.deepEqual(item.visible,[false,!proof.reduced,!proof.reduced,true]);
     assert.deepEqual(item.active,[false,false,false,true]);
-    assert.deepEqual(item.bar,[false,true]);
+    assert.deepEqual(item.bar,[!proof.reduced,true]);
     assert.ok(item.timing&&item.grounded,JSON.stringify(item));
   }
 }
@@ -434,12 +434,17 @@ async function mergePair(p){
       });
       const cat=p.getByRole('button',{name:/Mutant cat.*5 run coins/});
       await cat.waitFor();
+      assert.equal(await p.locator('.resident-vitals:visible').count(),0);
       await pressScene(p,'cat',mobile);
+      assert.match(await p.locator('.resident-vitals.unit-selected .unit-hp-value').textContent(),/^\d+ \/ \d+$/);
       await p.screenshot({path:path.join(output,`residents-${mobile?'mobile':'desktop'}.png`)});
       await p.waitForFunction(()=>residents[0].hp===residents[0].maxHp-TD.towers[6].damage);
       const data=await p.evaluate(({r,c})=>{
         const npc=residents[0],tower=board[r][c],sameArt=npc.rig.skin==='cat'&&npc.rig.parts.legs.length===4;
         const running=npc.fleeUntil>battleTime&&focusTarget===npc;
+        clearSelection();drawBattle();
+        const linger=!npc.vitals.hidden&&npc.vitals.querySelector('.unit-hp-value').hidden;
+        chooseTarget(npc);
         let distance=0;
         for(let i=0;i<9;i++){
           const x=npc.x,z=npc.z;tickResidents(.02,false);distance+=Math.hypot(npc.x-x,npc.z-z);
@@ -455,10 +460,10 @@ async function mergePair(p){
         damageResident(npc,npc.hp,tower.mesh.position.x,tower.mesh.position.z);
         startRaidWave();
         const next=npc.hp===npc.maxHp&&raid.defeated===0&&raid.earned===0;
-        return {running,defeated,loot,intact,waiting,timed,next,sameArt,distance};
+        return {running,defeated,loot,intact,waiting,timed,next,sameArt,distance,linger};
       },spot);
       const {distance,...proof}=data;
-      assert.deepEqual(proof,{running:true,defeated:true,loot:5,intact:true,waiting:true,timed:true,next:true,sameArt:true});
+      assert.deepEqual(proof,{running:true,defeated:true,loot:5,intact:true,waiting:true,timed:true,next:true,sameArt:true,linger:true});
       assert.ok(distance>.125,'Fleeing resident did not move faster');
       if(!mobile){
         const cast=await p.evaluate(()=>{
@@ -575,17 +580,20 @@ async function mergePair(p){
       },position);
       assert.deepEqual(damage,{first:6,kept:true,zero:true,auto:true,gold:20,noCredit:true,boss:true});
       await p.evaluate(()=>{raidImps.find(e=>e.kind==='boss').speed=0;drawBattle();});
+      assert.ok(await p.locator('.imp-boss .imp-hp').isVisible());
       await pressScene(p,'boss',mobile);
+      assert.equal(await p.locator('.imp-boss.unit-selected .unit-hp-value').textContent(),'800 / 800');
       assert.equal(await p.locator('#selection-name').innerText(),'The Hollow King');
       assert.match(await p.locator('#selection-detail').innerText(),/^800 \/ 800 HP$/);
       const bossHealth=await p.evaluate(({r,c})=>{
         board[r][c].ready=0;fireTowers();
         const initial=focusTarget.hp;
         for(let i=0;i<7;i++)tickRaid(.05,combatNow,false);
-        return [initial,focusTarget.hp];
+        return [initial,focusTarget.hp,focusTarget.bar.value];
       },position);
-      assert.deepEqual(bossHealth,[800,800-72]);
+      assert.deepEqual(bossHealth,[800,800-72,800-72]);
       await pressScene(p,'graves',mobile);
+      assert.ok(await p.locator('.imp-boss .imp-hp').isVisible());
       await p.evaluate(({r,c})=>{for(let i=0;i<2;i++){board[r][c].ready=0;fireTowers();}},position);
       assert.deepEqual(await p.evaluate(()=>[toolStock('shuffle'),shopState.inventory.shuffle]),[1,0]);
       if(!mobile){

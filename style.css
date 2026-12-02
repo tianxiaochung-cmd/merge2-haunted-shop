@@ -269,7 +269,7 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 }
 #salvage-coins img{width:14px;height:14px;}
 .imp-lane{position:absolute;inset:0;pointer-events:none;}
-.imp{
+.imp,.resident-vitals{
   position:absolute;left:0;top:0;pointer-events:none;
   display:flex;flex-direction:column-reverse;align-items:center;gap:1px;
   min-width:0;
@@ -282,6 +282,14 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 :is(.imp-hp,#hero-health,#hero-energy)::-webkit-progress-value{background:var(--bar);}
 :is(.imp-hp,#hero-health,#hero-energy)::-moz-progress-bar{background:var(--bar);}
 .imp-boss .imp-hp{width:48px;border-color:#d995fc;--bar:#d686fe;}
+.resident-vitals .imp-hp{border-color:#a6c38d;--bar:#98c785;}
+.unit-selected .imp-hp{outline:2px solid #ffc56e;outline-offset:1px;}
+.unit-hp-value{
+  position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);
+  padding:1px 3px;background:#231b24;color:#fff0ce;border:1px solid #b8874e;
+  white-space:nowrap;font-size:10px;font-variant-numeric:tabular-nums;
+}
+.imp.unit-selected,.resident-vitals.unit-selected{z-index:2;}
 .imp[data-status~="slow"] .imp-status,.imp[data-status~="poison"] .imp-status{position:absolute;bottom:0;width:76%;height:8px;border-radius:50%;background:#91d8fd6b;box-shadow:0 0 8px #91d8fd;}
 .imp[data-status~="poison"] .imp-status{background:#9edf786b;box-shadow:0 0 8px #9edf78;}
 .imp-possession{position:absolute;bottom:8px;display:flex;align-items:center;gap:2px;white-space:nowrap;padding:1px 3px;border:1px solid #e6b5ff;background:#22162e;color:#fff0e2;font-size:10px;font-variant-numeric:tabular-nums;}
@@ -809,7 +817,7 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 #shopkeeper[data-fear="scared"] .hero-body{animation-duration:calc(.54s / var(--battle-pace,1));}
 #shopkeeper[data-fear="trembling"] .hero-body{animation-duration:calc(.2s / var(--battle-pace,1));}
 #rotate-hint{display:none;}
-.imp[data-arrival] .imp-hp,.imp[data-arrival] .imp-status{visibility:hidden;}
+.imp[data-arrival] .imp-status{visibility:hidden;}
 
 .btn{
   --btn-height:40px;min-height:var(--btn-height);border-radius:5px;

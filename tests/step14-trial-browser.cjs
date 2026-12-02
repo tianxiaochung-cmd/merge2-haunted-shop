@@ -170,20 +170,29 @@ async function displayAndTargets(p,context,touch){
   assert.equal(await p.locator('[data-type=resident][aria-pressed=true]').count(),2);
   assert.match(await p.locator('[data-action=free]').innerText(),/3/);
   const resident=p.locator('[data-type=resident][data-kind=ghost]');
+  assert.ok(await resident.locator('progress').isVisible(),'boxed resident shows health');
   await tap(resident);
   await p.waitForFunction(()=>document.querySelector('#target-status').textContent==='1 target marked');
+  assert.equal(await resident.locator('.target-hp-value').textContent(),'24 / 24');
   const before=await resident.getAttribute('aria-label');
   await tap(p.locator('#primary'));
   await p.waitForFunction(label=>{
     const npc=document.querySelector('[data-type=resident][data-kind=ghost]');
     return !npc || npc.getAttribute('aria-label')!==label;
   },before,{timeout:6000});
-  const enemy=p.locator('[data-type=enemy]:visible').first();
+  await mouseOrTouch(...a);
+  await resident.locator('.target-hp-value').waitFor({state:'hidden'});
+  const damaged=await resident.locator('progress').evaluate(bar=>[bar.value,bar.max,bar.getBoundingClientRect().width]);
+  assert.ok(damaged[0]<damaged[1]&&damaged[2]>0,'damaged unselected resident retains visible bar');
+  const enemy=p.locator('[data-type=enemy]:visible:enabled').first();
   await enemy.waitFor();
+  assert.ok(await enemy.locator('progress').isVisible(),'unselected monster always shows a health bar');
   // Moving targets no longer have two consecutive frames at the same coordinates.
   const hit=await enemy.boundingBox();
   await mouseOrTouch(hit.x+hit.width/2,hit.y+hit.height/2);
-  await p.locator('[data-type=enemy][aria-pressed=true]').waitFor();
+  const markedEnemy=p.locator('[data-type=enemy][aria-pressed=true]');
+  await markedEnemy.locator('.target-hp-value').waitFor();
+  assert.match(await markedEnemy.locator('.target-hp-value').textContent(),/^\d+ \/ \d+$/);
   await mouseOrTouch(...a);
   await p.locator('.battle-target[aria-pressed=true]').first().waitFor({state:'detached'});
   if(touch){
@@ -338,7 +347,12 @@ async function combatCheck(p,touch,w,h){
         qa.clock=run.time;
         qa.motion=motion;
         qa.host=run.combat.possession?.start!=null;
-        qa.kinds=[...run.combat.effects.filter(s=>s.kind==='head'||s.kind==='ray'),...run.combat.visuals].map(s=>s.kind);
+        qa.names=root.children.map(s=>s.name);
+        const bat=root.getObjectByName('Attack FX: bat');
+        if(bat){
+          const angle=bat.children[0].userData.parts.left.rotation.z;
+          if(!qa.batPose.includes(angle))qa.batPose.push(angle);
+        }
         qa.hits=run.combat.stats.tiers[(qa.tier || 1)-1].hits;
       };
       return view;
@@ -350,10 +364,10 @@ async function combatCheck(p,touch,w,h){
       if(drawn<8 || !clear || tex.magFilter!==THREE.NearestFilter) throw Error('Invalid pixelfx texture');
     }
   });
-  const expected={2:'wind',4:'ray',5:'spray',6:'pulse',7:'head airborne',8:'wind'};
+  const expected={1:'flame',2:'gust',3:'bat',4:'ray',5:'spray',6:'pulse',7:'head',8:'gale'};
   for (const tier of [2,4,5,6,3,7,8,1]){
     await p.evaluate((tier)=>{
-      const qa=window.step16QA;qa.tier=tier;qa.hits=0;qa.kinds=[];qa.host=false;
+      const qa=window.step16QA;qa.tier=tier;qa.hits=0;qa.names=[];qa.batPose=[];qa.host=false;
     },tier);
     await tap('#levels button:nth-child(2)');
     await tap('#levels button:nth-child(1)');
@@ -365,7 +379,7 @@ async function combatCheck(p,touch,w,h){
     if (tier===7) await p.emulateMedia({reducedMotion:'reduce'});
     await tap('#primary');
     // Effects can expire sooner than a screenshot (especially on software GL).
-    const kind=expected[tier]?.split(' ')[0];
+    await p.waitForFunction(kind=>window.step16QA.names.includes(`Attack FX: ${kind}`),expected[tier]);
     if (tier===3){
       const marker=p.locator('.host-marker:not([hidden])');
       await marker.waitFor();
@@ -373,10 +387,12 @@ async function combatCheck(p,touch,w,h){
       const host=await marker.boundingBox(), arena=await field.boundingBox();
       assert.ok(host.x>=arena.x && host.y>=arena.y && host.x+host.width<=arena.x+arena.width &&
         host.y+host.height<=arena.y+arena.height,'host cue must stay inside the field');
-    } else if (kind) await p.waitForFunction(kind=>window.step16QA.kinds.includes(kind),kind);
+      assert.ok(await p.locator('[data-type=enemy]:disabled progress').first().isVisible(),'held enemy retains its health bar');
+      await p.waitForFunction(()=>window.step16QA.batPose.length>=2);
+    }
     if(tier===7) assert.equal(await p.evaluate(()=>window.step16QA.motion),false);
     await p.waitForFunction(()=>window.step16QA.hits>0);
-    const width={4:88,5:192,6:112,7:176}[tier];
+    const width={1:136,2:184,4:88,5:192,6:112,7:176,8:184}[tier];
     if(width) await p.waitForFunction(({width,tier})=>window.step16QA.frames?.[width]>=(tier===7?1:2),{width,tier});
     await tap('#primary');
     const after=await field.screenshot({path:path.join(output,`${w}x${h}-step16-T${tier}.png`)});
@@ -413,7 +429,7 @@ async function combatCheck(p,touch,w,h){
   const gift=await field.screenshot({path:path.join(output,`${w}x${h}-pixelfx-offer.png`)});
   assert.ok(palette(gift)>100 && !gift.equals(coin));
   assert.ok(await p.evaluate(()=>window.step16Audio>0),'sound started from a user gesture');
-  console.log(`${w}x${h}: eight attack paths, six pixelfx textures, pickups, possession, reduced motion, sound and pause`);
+  console.log(`${w}x${h}: eight themed attacks, pixel textures, bat wings, pickups, possession health, reduced motion, sound and pause`);
   await p.reload();
   await p.locator('#cards button').nth(2).waitFor();
 }

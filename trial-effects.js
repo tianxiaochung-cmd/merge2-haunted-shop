@@ -1,9 +1,33 @@
 var TrialEffects = (function(){
   const colors = {wind:0xffae6d,spray:0x9fe385,pulse:0x96edff,blast:0xff9473,
-    bite:0xdb9aff,ray:0xc2dcff,head:0xffc073,ward:0xe9aaff};
+    flame:0xff9473,ray:0xc2dcff,head:0xffc073,ward:0xe9aaff};
   let pixel;
   if (location.protocol !== 'file:') import('./trial-pixelfx.mjs').then(mod=>{pixel=mod;})
     .catch(error=>console.error('Unable to load pixelfx:',error));
+  else{
+    const script=document.createElement('script');
+    script.src='vendor/assets/attack-atlas.js';
+    script.onload=()=>{
+      const {url,width,height,samples,cues}=AttackAtlas;
+      new THREE.TextureLoader().load(url,atlas=>{
+        atlas.magFilter=atlas.minFilter=THREE.NearestFilter;
+        atlas.encoding=THREE.sRGBEncoding;atlas.generateMipmaps=false;
+        const cache=new Map();
+        pixel={cues,sample(kind,progress,motion){
+          const index=motion?Math.floor(Math.max(0,Math.min(1,progress))*(samples-1)):3;
+          const key=`${kind}:${index}`;
+          if(!cache.has(key)){
+            const {box:[w,h],top}=cues[kind], texture=atlas.clone();
+            texture.repeat.set(w/width,h/height);
+            texture.offset.set(index*w/width,1-(top+h)/height);
+            cache.set(key,texture);
+          }
+          return cache.get(key);
+        }};
+      });
+    };
+    document.head.appendChild(script);
+  }
 
   function create(group,xy,camera){
     const root = new THREE.Group(), frames = new Map(), owned = [];
@@ -24,40 +48,41 @@ var TrialEffects = (function(){
       const m = new THREE.Mesh(geo,material);m.rotation.x=-Math.PI/2;return m;
     }
     function ground(m,p,y=.09){m.position.copy(xy(p));m.position.y=y;}
-    const pixelKinds = ['ray','spray','pulse','blast','offer','coin'];
+    const pixelKinds = ['flame','wind','ray','spray','pulse','blast','offer','coin'];
     function frame(shot,kind){
       const view = new THREE.Group(), mat = materials[kind];
+      view.name=`Attack FX: ${kind==='wind' ? (shot.tier===8 ? 'gale' : 'gust') : kind}`;
       let model, marker, sprite;
       if (kind === 'head'){
         model = ShopVisuals.item(7).userData.parts.skull;
         model.position.set(0,0,0);model.scale.setScalar(.85);
-        marker = flat(plotRing,mat);ground(marker,shot.center);
-        marker.scale.setScalar(shot.radius);view.add(marker,model);
+        if(!shot.manual){
+          marker = flat(plotRing,mat);ground(marker,shot.center);
+          marker.scale.setScalar(shot.radius);view.add(marker);
+        }
+        view.add(model);
+      } else if (kind === 'bat'){
+        model=ShopVisuals.item(3);
+        view.scale.setScalar(.54);view.add(model);
       } else if (pixelKinds.includes(kind)){
         const fxMat=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide});
         sprite=new THREE.Mesh(plane,fxMat);
         sprite.visible=false;
-        if (kind==='ray' || kind==='pulse') sprite.rotation.x=-Math.PI/2;
+        if (['flame','wind','ray','pulse'].includes(kind)) sprite.rotation.x=-Math.PI/2;
         else sprite.quaternion.copy(camera.quaternion);
         view.add(sprite);
-        if (kind!=='coin' && kind!=='offer'){
+        if (kind==='wind'){
+          marker=new THREE.Group();
+          for(const scale of [.48,.73,1]){
+            const arc=flat(wedges[shot.tier],mat);
+            arc.scale.setScalar(shot.reach*scale);marker.add(arc);
+          }
+          view.add(marker);
+        } else if (!shot.manual && !['coin','offer','flame'].includes(kind)){
           marker=kind==='ray' ? new THREE.Mesh(dot,mat) : flat(plotRing,mat);
           marker.scale.setScalar(kind==='ray' ? 1 : kind==='blast' ? shot.radius : shot.reach);
           view.add(marker);
         }
-      } else if (kind === 'wind'){
-        for (const scale of [.48,.73,1]){
-          const arc = flat(wedges[shot.tier],mat);
-          arc.rotation.z=-Math.atan2(shot.axis.r,shot.axis.c);
-          arc.scale.setScalar(shot.reach*scale);view.add(arc);
-        }
-        ground(view,shot.origin);
-      } else if (kind === 'bite'){
-        model = new THREE.Mesh(trail,mat);view.add(model);
-        const to = xy(shot.center), from = xy(shot.origin);
-        model.position.copy(from.clone().lerp(to,.5));model.position.y=.38;
-        model.rotation.y = Math.atan2(to.x-from.x,to.z-from.z);
-        model.scale.z = from.distanceTo(to);
       }
       root.add(view);
       return {view,model,sprite,marker};
@@ -111,27 +136,38 @@ var TrialEffects = (function(){
           model.position.copy(xy(shot.origin)).lerp(xy(shot.center),f);
           model.position.y=.38+(.85*4*f*(1-f));
           model.rotation.y=f*6;
+        } else if (shot.kind==='bat'){
+          const f=motion ? Math.min(1,age/(shot.until-shot.start)) : .65;
+          ground(view,{r:shot.origin.r+(shot.center.r-shot.origin.r)*f,c:shot.origin.c+(shot.center.c-shot.origin.c)*f},
+            .27+.24*Math.sin(Math.PI*f));
+          view.rotation.y=Math.atan2(shot.center.c-shot.origin.c,shot.center.r-shot.origin.r);
+          ShopVisuals.pose(model,3,age/550,-Infinity,motion);
         } else if (sprite){
-          const {kind,origin,axis}=shot, flying=kind==='ray', reward=kind==='offer'||kind==='coin';
+          const {kind,origin,axis}=shot, ray=kind==='ray', fire=kind==='flame', wind=kind==='wind';
+          const reward=kind==='offer'||kind==='coin';
           const elapsed=reward ? rewardTime-shot.start : age;
-          const duration=flying ? shot.reach/.008 : shot.until-shot.start;
+          const duration=ray ? Math.max(50,shot.reach/.008) : shot.until-shot.start;
           const f=Math.max(0,Math.min(1,elapsed/duration));
-          const d=flying ? shot.reach*f : 0;
-          const pos=flying ? {r:origin.r+axis.r*d,c:origin.c+axis.c*d} : shot.center || origin;
-          ground(view,pos,flying ? .26 : .09);
-          if (flying) view.rotation.y=-Math.atan2(axis.r,axis.c);
-          if (marker) marker.visible=!pixel || !motion && !flying;
+          const d=shot.reach*f, travel=fire ? (motion?Math.min(1,f*1.67):.7) : 0;
+          const pos=ray ? {r:origin.r+axis.r*d,c:origin.c+axis.c*d} :
+            fire ? {r:origin.r+(shot.center.r-origin.r)*travel,c:origin.c+(shot.center.c-origin.c)*travel} :
+            wind ? origin : shot.center || origin;
+          ground(view,pos,ray||fire ? .32 : .12);
+          if (ray||fire||wind) view.rotation.y=-Math.atan2(axis.r,axis.c);
+          if (marker) marker.visible=!pixel || !motion && !ray && !wind;
           if (pixel){
-            const cue=pixel.cues[kind], [w,h,x,y]=cue.box;
-            const unit=cue.px*(flying || reward ? 1 : shot.radius || shot.reach);
+            const name=wind ? (shot.tier===8?'gale':'gust') : kind;
+            const cue=pixel.cues[name], [w,h,x,y]=cue.box;
+            const unit=cue.px*(ray||fire||reward ? 1 : (shot.manual&&!wind ? .55 : shot.radius||shot.reach));
+            const breadth=cue.breadth||1;
             sprite.visible=true;
-            sprite.scale.set(w*unit,h*unit,1);
-            if (cue.flat) sprite.position.set((x+w/2)*unit,0,(y+h/2)*unit);
+            sprite.scale.set(w*unit,h*unit*breadth,1);
+            if (cue.flat) sprite.position.set((x+w/2)*unit,0,(y+h/2)*unit*breadth);
             else {
               sprite.quaternion.copy(camera.quaternion);
               sprite.position.set((x+w/2)*unit,-(y+h/2)*unit,0).applyQuaternion(camera.quaternion);
             }
-            const texture=pixel.sample(kind,f,motion);
+            const texture=pixel.sample(name,f,motion);
             if (sprite.material.map!==texture){
               if (!sprite.material.map) sprite.material.needsUpdate=true;
               sprite.material.map=texture;

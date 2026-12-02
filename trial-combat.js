@@ -52,6 +52,7 @@ var TrialCombat = (function(TD){
       const taken = Math.min(e.hp,n);
       if (profile.damage) profile.damage(e,taken,tier,shot);
       else e.hp -= taken;
+      if (e.type === 'resident' && taken > 0) e.lastHit = s.time;
       if (tier && !e.type){
         stats.tiers[tier-1].damage += taken;
         stats.tiers[tier-1].hits++;
@@ -65,6 +66,14 @@ var TrialCombat = (function(TD){
     }
     function signal(shot,kind,duration,index=0){
       visuals.push({...shot,id:++id,kind,start:s.time,until:s.time+duration,index});
+    }
+    function worldCue(shot){
+      const {tier,origin,target,at} = shot, center = point(target);
+      const travel = Math.max(100,at-s.time), reach = Math.sqrt(distance2(origin,target));
+      const cue = [null,'flame','wind','bat','ray','spray','pulse','head','wind'][tier];
+      signal({...shot,center,reach,at:s.time+travel,manual:true},cue,
+        tier===4 ? Math.max(step,reach/rules[4].speed*1000) :
+          tier===2||tier===5||tier===6||tier===8 ? 280 : travel);
     }
     function release(){
       if (!hold) return;
@@ -120,7 +129,7 @@ var TrialCombat = (function(TD){
       const {host} = hold, age = s.time-hold.start;
       if (age > 0 && age%400 === 0){
         const target = behind(host,1.20)[0];
-        if (target){bite(target);stats.bites++;signal({...hold,origin:point(host),target,center:point(target)},'bite',180);}
+        if (target){bite(target);stats.bites++;signal({...hold,origin:point(host),target,center:point(target)},'bat',180);}
       }
       if (age > 0 && age%500 === 0){
         for (const e of behind(host,.65).slice(0,2)){
@@ -164,7 +173,11 @@ var TrialCombat = (function(TD){
     }
     function impact(shot,winds){
       const {tier,target,origin,reach} = shot;
-      if (shot.kind === 'world') return target.life === shot.life && hit(target,TD.towers[tier].damage,tier,false,shot);
+      if (shot.kind === 'world'){
+        const landed=target.life === shot.life && hit(target,TD.towers[tier].damage,tier,false,shot);
+        if(landed && tier===7)signal({...shot,center:point(target),radius:.42,manual:true},'blast',280);
+        return landed;
+      }
       if (shot.needsSource && !source(shot)) return;
       if (tier === 1){
         if (inside(origin,target,reach)) direct(shot,target,4.5,true);
@@ -285,6 +298,7 @@ var TrialCombat = (function(TD){
           p.ready = s.time+roundTime(timing.interval);
           Object.assign(shot,{kind:'world',at:s.time+roundTime(timing.travel),life:target.life});
           emit();
+          worldCue(shot);
           if (shot.at === s.time) impact(shot);
           else effects.push(shot);
           continue;
@@ -294,6 +308,7 @@ var TrialCombat = (function(TD){
           if (host){
             p.aim = host;
             hold = {...shot,host,start:null,at:s.time+rule.windup};
+            signal({...shot,center:point(host)},'bat',rule.windup);
             emit();
             stats.tiers[2].casts++;
             continue;
@@ -303,6 +318,7 @@ var TrialCombat = (function(TD){
         emit();
         stats.tiers[tier-1].casts++;
         if (tier === 3){
+          signal({...shot,center:point(target)},'bat',180);
           direct(shot,target,6,true);
           if (target.hp) slows(target,target.kind === 'boss' ? .05 : .20,600);
         } else if (tier === 4){
@@ -320,6 +336,7 @@ var TrialCombat = (function(TD){
           effects.push({...shot,kind:'head',center,at:s.time+flight});
         } else {
           effects.push({...shot,at:s.time+rule.windup,needsSource:tier !== 1});
+          if (tier===1)signal({...shot,center:point(target)},'flame',rule.windup+100);
         }
       }
     }

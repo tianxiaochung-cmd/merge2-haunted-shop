@@ -17,13 +17,14 @@
 | `polyhaven/moonlit_golf/moonlit_golf_2k.hdr` | [Moonlit Golf](https://polyhaven.com/a/moonlit_golf)，Greg Zaal | CC0 1.0 | Three.js HDR 环境光和反射 |
 | `spooky-bits/Spooky-Bits-16x16/` | [Spooky Bits](https://leckie1989.itch.io/spooky-bits-free-16x16-halloween-pixel-pack)，Leckie Pixel Studio（leckie1989） | CC0 1.0，见 `LICENCE.txt` | 经典八阶 `64×64` 像素表面的原图；动作参考；`singles/1x/creatures/black_cat.png` 为两种模式的四足黑猫模型造型参考 |
 | `trial-actors.js`、`classic-art.js` | 项目内制作，角色模型及浮雕原图来源见本表 | 项目 MIT，见仓库 `LICENSE` | 两种模式共用关节模型与步态；经典地图怪物、居民渲染可转向的实时模型，订单顾客仍使用预烘 `64×64` 像素帧 |
-| `vendor/pixelfx/` | [pixelfx](https://github.com/patch-gg/pixelfx)，Patch、Hugo Duprez；固定上游提交 `5294518` | MIT，见 [LICENSE](vendor/pixelfx/LICENSE) 和 [NOTICE.md](vendor/pixelfx/NOTICE.md) | 试炼专用：Laser bolt（T4）、Poison cloud（T5）、Sunburst（T6）、Plasma explosion（T7）、Collect burst（上供）、Coin spin（交单金币）。本项目用原生模块读取，按现有色板调色 |
+| `vendor/pixelfx/` | [pixelfx](https://github.com/patch-gg/pixelfx)，Patch、Hugo Duprez；固定上游提交 `5294518` | MIT，见 [LICENSE](vendor/pixelfx/LICENSE) 和 [NOTICE.md](vendor/pixelfx/NOTICE.md) | 经典和试炼共用 Fireball（T1）和 Frost breath（T2 青风、T8 金风），并继续使用 Laser bolt（T4）、Poison cloud（T5）、Sunburst（T6）、Plasma explosion（T7）。试炼上供及交单使用 Collect burst、Coin spin。均从本地按游戏色板调色渲染 |
 | `vendor/assets/classic-{collect-burst,plasma-explosion}.png` | 同上 pixelfx 上游提交 `5294518`，Patch、Hugo Duprez | MIT，见 `vendor/pixelfx/LICENSE` | 按经典色板导出的 12 FPS 透明图集：合成、献礼、普通击退闪光和 Boss 爆炸；从本地 PNG 播放，无新增运行时依赖 |
+| `vendor/assets/attack-atlas.js` | 同上 pixelfx 源码和游戏配色 | MIT，见 `vendor/pixelfx/LICENSE` | 双击 HTML 时播放的本地内嵌图集；用 `node vendor/tools/build-attack-atlas.mjs` 从相同动画帧重建（仅生成时使用 FFmpeg） |
 | `garebear/halloween-pack/` | [Halloween Asset & Audio SFX Pack (FREE)](https://garebearproductionz.itch.io/halloween-asset-audio-sfx-pack-free)，GareBearProductionz 发布，包内署名 TizWildin Entertainment | 包内 `LICENSE.txt` 的自定义许可：可商用、修改及随成品发行，不得作为独立素材包、素材库或训练数据集再分发，也不得冒称原创 | 原顾客四帧及飞怪蝙蝠两帧转成逐像素浮雕，使用统一灯光和调色；未再下载素材包 |
 | `garebear/halloween-pack/audio/music/haunted_hollow_full_song.ogg` | 同一 itch.io 页面单独提供的《Haunted Hollow》完整版，TizWildin Entertainment / GareBearProductionz | 同页发布的素材使用条款；不是 CC0，不单独再分发 | 本地循环背景音乐 |
 | `willosuna/LICENSE.txt` | [Pixel Halloween Pack Lite](https://willosuna.itch.io/pixel-halloween-pack-lite)，Willosuna | 包内 `LICENSE.txt` 的自定义许可：个人及商用项目免版税，可修改；不得将图像本身作为素材包、素材库或合集再分发 | 本版未引用，只保留许可记录 |
 | `haunted-night.svg`、`haunted-outskirts.svg`、`haunted-fog.svg`、`shop-visuals.js` | 本项目原创 | 本项目 MIT 许可证 | 血月夜景、雾、八级 3D 模型与棋盘装饰；旧光标和皇冠 SVG 现已停用 |
-| `pixel-art.js`、`game.js` | 本项目原创像素画、模型渲染 | 本项目 MIT 许可证 | 地表材质、Kenney 店主的四档表情叠层、功能图标、光标、皇冠、命中火花；物品、皮肤、彩虹棋和石台的透明缩略图直接从游戏模型生成 |
+| `pixel-art.js`、`game.js`、`shop-visuals.js` | 本项目原创像素画、模型渲染 | 本项目 MIT 许可证；Spooky Bits 参考素材见本表对应条目 | 地表材质、Kenney 店主四档表情、功能图标、光标、皇冠；T3 攻击复用原塔模型和四帧翅膀姿态，T7 飞行复用原骷髅头；物品、皮肤、彩虹棋和石台的透明缩略图由游戏模型生成 |
 | Spooky Bits `animations/1x/creatures/bat_fly_strip4.png`、`animations/1x/ghosts/ghost_shy_float_strip4.png` | Leckie Pixel Studio（同上） | CC0 1.0 | 两组四帧的翅膀和漂浮轮廓转译为 `shop-visuals.js` 的 T3/T4 关节关键姿势；3D 网格和其余动作是本项目原创 |
 | `battle-scenery.js`、`pixel-art.js` 怪物屋 | 本项目原创 3D 网格与像素材质 | 本项目 MIT 许可证 | 涵洞、墓室、庄园门房、晶石岩口、古堡符文门；复用原创石砖与碎岩贴图，新增木纹贴图 |
 

@@ -1173,12 +1173,19 @@ function mountTarget(site){
   site.button.dataset.kind=site.kind;site.button.hidden=true;
   site.button.addEventListener('click',()=>chooseTarget(site));
   buildTargets.appendChild(site.button);
+  if(site.resident){
+    site.vitals=document.createElement('div');site.vitals.className='resident-vitals';site.vitals.hidden=true;
+    site.vitals.setAttribute('aria-hidden','true');
+    site.vitals.innerHTML='<progress class="imp-hp"></progress><span class="unit-hp-value" hidden></span>';
+    buildTargets.appendChild(site.vitals);
+  }
 }
 function tickResidents(dt,waveStart){
   for(var npc of residents){
     if(!npc.hp){
       if(!waveStart&&battleTime<npc.respawnAt)continue;
       npc.life++;npc.hp=npc.maxHp;npc.fleeUntil=0;npc.at=npc.start;npc.prev=npc.next=null;
+      npc.lastHit=undefined;
       npc.x=npc.at.x;npc.z=npc.at.z;
       npc.lastX=npc.lastZ=undefined;
     }
@@ -1397,7 +1404,7 @@ function spawnRaidBatch(pace){
   kinds.forEach(function(kind,i){
     var imp=TD.enemy(kind,raid.number,raid.rank,mode==='levels'?battleMap:undefined),el=document.createElement('div');
     el.className='imp imp-'+kind;el.dataset.kind=kind;el.setAttribute('aria-hidden','true');
-    el.innerHTML='<progress class="imp-hp"></progress><span class="imp-status"></span><span class="imp-possession" hidden><img alt=""><span></span></span>';
+    el.innerHTML='<progress class="imp-hp"></progress><span class="unit-hp-value" hidden></span><span class="imp-status"></span><span class="imp-possession" hidden><img alt=""><span></span></span>';
     imp.id=++battleEntityId;imp.enemy=true;imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
     // Classic's additional raiders use the same combat classes as the trial roster.
     imp.combatKind=({raven:'flying',zombie:'heavy'})[kind]||(['heavy','flying','elite','boss'].includes(kind)?kind:'imp');
@@ -1560,8 +1567,6 @@ function applyTowerDamage(target,damage,tier,shot){
     damageResident(target,damage,origin.x,origin.z);
   }else damageStructure(target,damage);
   if(tier&&!muted)TowerAudio.hit(raidAudio,tier,battleSpeed);
-  if(tier&&(!target.enemy||tier===1||tier===3)&&!reducedMotion.matches)
-    spawnParticles(target.x,.3,target.z,TD.towers[tier].color,4,'pixelHit');
 }
 function damageEnemy(imp,damage){
   if(!imp.el)return;
@@ -1649,8 +1654,24 @@ function drawBattle(){
   }
   var finish=plotPos(battleMap.path.at(-1)),prop=entranceProp();
   at(heroButton,finish.x,.42,finish.z,true);
+  function vitals(el,unit){
+    var selected=focusTarget===unit,bar=el.firstElementChild,value=bar.nextElementSibling;
+    el.classList.toggle('unit-selected',selected);
+    if(bar.max!==unit.maxHp)bar.max=unit.maxHp;
+    if(bar.value!==unit.hp)bar.value=unit.hp;
+    value.hidden=!selected;
+    if(selected){
+      var label=Math.ceil(unit.hp)+' / '+unit.maxHp;
+      if(value.textContent!==label)value.textContent=label;
+    }
+  }
   for(var npc of residents){
     if(npc.hp)drawActor(npc,npc.x,npc.z);
+    npc.vitals.hidden=!(npc.hp&&(focusTarget===npc||now-npc.lastHit<1800));
+    if(!npc.vitals.hidden){
+      vitals(npc.vitals,npc);
+      at(npc.vitals,npc.x,npc.actor.position.y+npc.rig.size.top+.07,npc.z,false);
+    }
   }
   var furthest=0;
   raidImps.forEach(function(imp){
@@ -1665,6 +1686,7 @@ function drawBattle(){
     }
     var held=possession?.host===imp&&possession.start!=null;
     drawActor(imp,x,z,held);
+    vitals(imp.el,imp);
     var status=(imp.wind?.until>now||imp.slow.some(f=>f.until>now)?'slow':'')+(imp.poison?' poison':'');
     if(imp.el.dataset.status!==status)imp.el.dataset.status=status;
     var badge=imp.possessionBadge;
@@ -1676,7 +1698,7 @@ function drawBattle(){
       var value=held?(remaining/1000).toFixed(1):'…';
       if(badge.lastElementChild.textContent!==value)badge.lastElementChild.textContent=value;
     }
-    at(imp.el,x,imp.rig.size.top+.05,z,false);
+    at(imp.el,x,imp.actor.position.y+imp.rig.size.top+.07,z,false);
   });
   drawSelection(point,width,height);
   var selectedCell=selected?plotIndex(selected.r,selected.c):null;
