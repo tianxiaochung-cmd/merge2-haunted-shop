@@ -118,38 +118,36 @@ test('new enemy families rotate through existing wave slots without changing Bos
   for(const kind of ['cat','raven','skeleton','zombie','scarecrow','specter','vampire'])assert.ok(seen.has(kind),kind);
 });
 
-test('four distinct residents share two garden loops away from the road, plots and entrance',()=>{
+test('four distinct residents can roam around and through the field without walking on the road',()=>{
   const seen=new Set();
   for(const map of [...TD.maps,...TD.classicMaps]){
-    const gardens=TD.residentGardens(map);
+    const nodes=TD.residentRoutes(map);
     const door=TD.routePoint(map,-map.leadIn-1.12),entry=TD.routePoint(map,0);
-    assert.equal(gardens.length,2);
-    for(const nodes of gardens){
-      assert.ok(nodes.length>=4&&nodes.length<=6);
-      assert.ok(Math.max(...nodes.map(n=>n.r))-Math.min(...nodes.map(n=>n.r))>=1-1e-6);
-      assert.ok(Math.max(...nodes.map(n=>n.c))-Math.min(...nodes.map(n=>n.c))>=1-1e-6);
-      for(const [i,n] of nodes.entries()){
-        const next=nodes[(i+1)%nodes.length];
-        assert.ok(Math.abs(Math.hypot(n.r-next.r,n.c-next.c)-1)<1e-6);
-        assert.ok(n.r<=-.9||n.r>=map.height-.1||n.c<=-.9||n.c>=map.width-.1,
-          `Map ${map.id}: NPC node ${n.r},${n.c} overlaps a road or plot`);
+    const reachable=new Set([nodes[0]]);
+    for(const node of reachable)for(const next of node.neighbors)reachable.add(next);
+    const across=(axis,size)=>Math.max(...nodes.map(n=>n[axis]))-Math.min(...nodes.map(n=>n[axis]))>=size-1;
+    assert.ok(across('r',map.height)&&across('c',map.width)&&reachable.size>60,`Map ${map.id}: route does not span the field`);
+    assert.ok(nodes.some(n=>n.r>=1&&n.r<map.height-1&&n.c>=1&&n.c<map.width-1),
+      `Map ${map.id}: residents can only circle the outside`);
+    for(const n of nodes){
+      assert.ok(n.neighbors.length);
+      for(const next of n.neighbors){
+        assert.equal(Math.hypot(n.r-next.r,n.c-next.c),.5);
         for(const t of [0,.25,.5,.75,1]){
           const r=n.r+(next.r-n.r)*t,c=n.c+(next.c-n.c)*t;
-          let clearance=Infinity;
-          for(let i=0;i<=20;i++){
-            const s=i/20;
-            clearance=Math.min(clearance,Math.hypot(r-door.r-(entry.r-door.r)*s,c-door.c-(entry.c-door.c)*s));
-          }
-          assert.ok(clearance>=.9,`Map ${map.id}: NPC edge crosses the monster entrance`);
-          for(let i=0;i<map.path.length;i++){
-            const road=TD.routePoint(map,i);
-            assert.ok(Math.hypot(r-road.r,c-road.c)>=.9,`Map ${map.id}: NPC edge overlaps road ${i}`);
-          }
+          assert.ok(!map.path.some(cell=>Math.abs(r-TD.row(cell,map))<.5&&Math.abs(c-TD.col(cell,map))<.5),
+            `Map ${map.id}: NPC edge crosses a road tile`);
+          assert.ok(Array.from({length:21},(_,i)=>i/20).every(s=>
+            Math.hypot(r-door.r-(entry.r-door.r)*s,c-door.c-(entry.c-door.c)*s)>=.6),
+            `Map ${map.id}: NPC edge crosses the monster entrance`);
         }
       }
     }
     const roster=TD.residentPlan(map);
     assert.equal(new Set(roster.map(s=>s.kind)).size,4);
+    const starts=TD.residentStarts(nodes,map);
+    assert.equal(starts.length,4);
+    assert.ok(starts.some(n=>n.r>=1&&n.r<map.height-1&&n.c>=1&&n.c<map.width-1));
     for(const spec of roster){
       seen.add(spec.kind);assert.ok(spec.hp>=20&&spec.hp<=40&&spec.coins>=5&&spec.coins<=15);
     }

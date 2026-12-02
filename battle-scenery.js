@@ -204,7 +204,7 @@ var BattleScenery=(function(){
     mesh.name=name;mesh.receiveShadow=true;
     return mesh;
   }
-  function terrain(map,seed,color,prop,gardens){
+  function terrain(map,seed,color,prop){
     var count=64,positions=[0,-.219,0],colors=[.84,.84,.84],indices=[];
     var bands=[.28,.52,.74,.87,1,1.035];
     var xRadius=map.width/2+3.05,zRadius=map.height/2+2.65,xCenter=0,zCenter=0;
@@ -212,10 +212,6 @@ var BattleScenery=(function(){
       var xPad=(map.width-1)/2+1.40,zPad=(map.height-1)/2+1.40;
       var west=Math.min(-xPad,prop.x-1.07),east=Math.max(xPad,prop.x+1.07);
       var north=Math.min(-zPad,prop.z-1.07),south=Math.max(zPad,prop.z+1.07);
-      for(var {x,z} of gardens.flat()){
-        west=Math.min(west,x-.19);east=Math.max(east,x+.19);
-        north=Math.min(north,z-.19);south=Math.max(south,z+.19);
-      }
       xRadius=(east-west)/2;zRadius=(south-north)/2;
       xCenter=(east+west)/2;zCenter=(south+north)/2;
       positions[0]=xCenter;positions[2]=zCenter;
@@ -364,8 +360,27 @@ var BattleScenery=(function(){
       friendlySign=new THREE.SpriteMaterial({map:friendlySign,depthWrite:false});
     }
     var marker=new THREE.Sprite(friendlySign);
-    marker.name='Garden resident badge';marker.position.y=y;marker.scale.set(.24,.24,1);
+    marker.name='Friendly resident badge';marker.position.y=y;marker.scale.set(.24,.24,1);
     return marker;
+  }
+  var residentMaterials=new WeakMap(),residentTint=new THREE.Color(0x7de0af);
+  function tintResident(body){
+    body.traverse(mesh=>{
+      if(!mesh.isMesh)return;
+      var base=mesh.material,friendly=residentMaterials.get(base);
+      if(!friendly){
+        friendly=base.clone();friendly.color.lerp(residentTint,.36);
+        friendly.name='Resident palette';residentMaterials.set(base,friendly);
+      }
+      mesh.material=friendly;
+    });
+  }
+  var groundRay=new THREE.Raycaster(),groundOrigin=new THREE.Vector3(),groundDown=new THREE.Vector3(0,-1,0);
+  function residentGround(scenery,x,z){
+    var ground=scenery?.getObjectByName('Terrain island');
+    if(!ground)return -.19;
+    groundRay.set(groundOrigin.set(x,1,z),groundDown);
+    return (groundRay.intersectObject(ground,false)[0]?.point.y??-.22)+.028;
   }
   function build(map,prop,point,lighting){
     var id=map.id,compact=!!map.legacyHeight;
@@ -375,27 +390,9 @@ var BattleScenery=(function(){
     var [land,shoulder,road,plot]=terrainColors[kind];
     if(id===0){land=0x425d52;shoulder=0x624639;road=0xb78355;}
     var samples=routeSamples(map,prop,point),start=point(map.path[0]),beams=[];
-    var gardens=HauntedDefense.residentGardens(map).map(garden=>garden.map(({r,c})=>({
-      x:c-(map.width-1)/2,z:r-(map.height-1)/2
-    })));
-    var gardenBounds=gardens.map(g=>{
-      var xs=g.map(n=>n.x),zs=g.map(n=>n.z);
-      return [Math.min(...xs)-.32,Math.max(...xs)+.32,Math.min(...zs)-.32,Math.max(...zs)+.32];
-    });
-    function nearGarden(x,z){return gardenBounds.some(([left,right,back,front])=>
-      x>=left-.24&&x<=right+.24&&z>=back-.24&&z<=front+.24);}
     function edgeFree(x,z){
-      return !nearHouse(x,z)&&!nearGarden(x,z)&&!samples.some(s=>Math.hypot(s.x-x,s.z-z)<.67);
+      return !nearHouse(x,z)&&!samples.some(s=>Math.hypot(s.x-x,s.z-z)<.67);
     }
-    gardenBounds.forEach(function([left,right,back,front]){
-      var x=(left+right)/2,z=(back+front)/2,w=right-left,h=front-back;
-      p('brick',0x627850,x,-.23,z,w,.075,h);
-      for(var gz of [back,front])p('plank',0x495341,x,-.125,gz,w,.14,.065);
-      for(var gx of [left,right])for(var gz of [back,front]){
-        p('plank',0x9b8d72,gx,-.058,gz,.09,.24,.09);
-        pumpkin(p,gx,-.17,gz,.14);
-      }
-    });
     function roadLamp(x,z,h){
       lamp(p,x,z,lighting?h*1.37:h,light,lighting?beams:null,lighting?lampHeading(samples,x,z):0);
     }
@@ -483,7 +480,7 @@ var BattleScenery=(function(){
       else if(front%2===0)pumpkin(p,fx,-.32,fz,.38+(front%3)*.06);
       else roadLamp(fx,fz,.52);
     }
-    var island=terrain(map,id,land,prop,gardens),landmarks=[];
+    var island=terrain(map,id,land,prop),landmarks=[];
     if(compact){
       island.geometry.computeBoundingBox();
       var rim=island.geometry.boundingBox,probe=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0);
@@ -573,5 +570,6 @@ var BattleScenery=(function(){
     return draw;
   }
   return {build:build,destructible:destructible,lampHeading:lampHeading,character:character,residentBadge:residentBadge,
+    tintResident:tintResident,residentGround:residentGround,
     atlasReady:atlasReady,dispose:dispose,home:home};
 })();

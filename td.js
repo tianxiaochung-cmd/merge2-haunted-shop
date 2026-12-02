@@ -187,29 +187,74 @@ var HauntedDefense = (function(){
     var t=Math.max(0,Math.min(1,((r-from.r)*dr+(c-from.c)*dc)/(dr*dr+dc*dc||1)));
     return Math.hypot(r-from.r-dr*t,c-from.c-dc*t);
   }
-  var gardenCache=new WeakMap();
-  function residentGardens(map){
-    if(gardenCache.has(map))return gardenCache.get(map);
-    var entry=routePoint(map,0),door=routePoint(map,-map.leadIn-1.12),shore=.95;
-    var gardens=[true,false].map(function(side){
-      var along=side?map.height:map.width,across=side?map.width:map.height,candidates=[];
-      for(var edge of [-1,1])for(var i=1;i<=along-4;i++){
-        var inner=edge<0?-shore:across-1+shore;
-        var loop=[[0,0],[1,0],[2,0],[2,1],[1,1],[0,1]].map(function([a,b]){
-          return side?{r:i+a,c:inner+edge*b}:{r:inner+edge*b,c:i+a};
-        });
-        if(loop.every(function(node,j){
-          var next=loop[(j+1)%loop.length];
-          return [0,.5,1].every(t=>roadDistance(node.r+(next.r-node.r)*t,node.c+(next.c-node.c)*t,entry,door)>=1.45);
-        }))candidates.push(loop);
-      }
-      return candidates[(map.id*7+Number(side))%candidates.length];
-    });
-    gardenCache.set(map,gardens);
-    return gardens;
+  function residentCanStand(map,r,c){
+    if(r< -1||r>map.height||c< -1||c>map.width)return false;
+    // The compact island bevels its corners; no shortcut over water between shore lanes.
+    if(Math.max(-r,r-map.height+1)>.5&&Math.max(-c,c-map.width+1)>.5)return false;
+    for(var rowAt=Math.max(0,Math.ceil(r-.60));rowAt<=Math.min(map.height-1,Math.floor(r+.60));rowAt++)
+      for(var colAt=Math.max(0,Math.ceil(c-.60));colAt<=Math.min(map.width-1,Math.floor(c+.60));colAt++)
+        if(map.pathIndex.has(index(rowAt,colAt,map)))return false;
+    var entry=routePoint(map,0),door=routePoint(map,-map.leadIn-1.12);
+    return roadDistance(r,c,entry,door)>=.66&&Math.hypot(r-door.r,c-door.c)>=.94&&
+      !map.structures.some(site=>Math.hypot(r-row(site.cell,map),c-col(site.cell,map))<.60);
   }
-  function inGarden(r,c,garden){
-    return garden.some((p,i)=>roadDistance(r,c,p,garden[(i+1)%garden.length])<=.25);
+  var residentRouteCache=new WeakMap();
+  function residentRoutes(map){
+    if(residentRouteCache.has(map))return residentRouteCache.get(map);
+    var nodes=new Map(),key=(r,c)=>r+','+c;
+    for(var r=-1;r<=map.height;r+=.5)for(var c=-1;c<=map.width;c+=.5)
+      if(residentCanStand(map,r,c))nodes.set(key(r,c),{r,c,neighbors:[]});
+    for(var node of nodes.values())node.neighbors=[[0,.5],[0,-.5],[.5,0],[-.5,0]]
+      .map(([dr,dc])=>nodes.get(key(node.r+dr,node.c+dc)))
+      .filter(next=>next&&residentCanStand(map,(node.r+next.r)/2,(node.c+next.c)/2));
+    var remaining=new Set(nodes.values()),parts=[];
+    while(remaining.size){
+      var connected=new Set([remaining.values().next().value]);
+      for(var node of connected)for(var next of node.neighbors)connected.add(next);
+      for(var node of connected)remaining.delete(node);
+      if(connected.size>=8)parts.push([...connected]);
+    }
+    // A road can physically isolate an interior pocket. Keep it navigable without bridging the road.
+    var routes=parts.sort((a,b)=>b.length-a.length).flat();
+    residentRouteCache.set(map,routes);
+    return routes;
+  }
+  function residentStarts(nodes,map){
+    var result=[];
+    var near=(node,i)=>Math.hypot(node.r-(i<2?map.height*.25:map.height*.72),
+      node.c-(i%2===0?map.width*.27:map.width*.70));
+    for(var i=0;i<4;i++){
+      var choices=nodes.filter(node=>result.every(p=>Math.hypot(p.r-node.r,p.c-node.c)>1.2));
+      result.push(choices.reduce((a,b)=>near(b,i)<near(a,i)?b:a));
+    }
+    return result;
+  }
+  function spawnResident(npc,node){
+    Object.assign(npc,{r:node.r,c:node.c,at:node,prev:null,next:null,steps:0,fleeUntil:0});
+  }
+  function residentReturn(npc,start,nodes,others){
+    var open=node=>others.every(other=>other===npc||!other.hp||Math.hypot(other.r-node.r,other.c-node.c)>.9);
+    if(open(start))return start;
+    return nodes.filter(open).reduce((a,b)=>Math.hypot(b.r-start.r,b.c-start.c)<Math.hypot(a.r-start.r,a.c-start.c)?b:a);
+  }
+  function walkResident(npc,dt,now){
+    if(!npc.next){
+      var choices=npc.at.neighbors.filter(n=>n!==npc.prev);
+      if(!choices.length)choices=npc.at.neighbors;
+      if(now<npc.fleeUntil)npc.next=choices.reduce((a,b)=>
+        Math.hypot(b.r-npc.fromR,b.c-npc.fromC)>Math.hypot(a.r-npc.fromR,a.c-npc.fromC)?b:a);
+      else{
+        var pick=Math.imul(++npc.steps+(npc.slot+1)*4099+(npc.life+1)*257,0x9e3779b9);
+        npc.next=choices[((pick^(pick>>>16))>>>0)%choices.length];
+      }
+    }
+    var dr=npc.next.r-npc.r,dc=npc.next.c-npc.c,dist=Math.hypot(dr,dc);
+    var step=dt*.67*(now<npc.fleeUntil?2:1);
+    if(step>=dist){
+      npc.r=npc.next.r;npc.c=npc.next.c;npc.prev=npc.at;npc.at=npc.next;npc.next=null;
+    }else{
+      npc.r+=dr*step/dist;npc.c+=dc*step/dist;
+    }
   }
   function classicRaidSpeed(kind,speed,map,wave){
     if(kind==='boss')return speed;
@@ -404,7 +449,8 @@ var HauntedDefense = (function(){
     routePoint:routePoint,speedCap:speedCap,funding:funding,recycleValue:recycleValue,
     layoutPieces:layoutPieces,pool:pool,towers:towers,
     enemy:enemy,wavePlan:wavePlan,classicRaidSpeed:classicRaidSpeed,residentPlan:residentPlan,residentRespawn:residentRespawn,
-    residentSpec:residentSpec,residentRebirth:residentRebirth,residentGardens:residentGardens,inGarden:inGarden,onRoad:onRoad,actorTraffic:actorTraffic,
+    residentSpec:residentSpec,residentRebirth:residentRebirth,residentRoutes:residentRoutes,residentCanStand:residentCanStand,
+    residentStarts:residentStarts,spawnResident:spawnResident,residentReturn:residentReturn,walkResident:walkResident,onRoad:onRoad,actorTraffic:actorTraffic,
     waveSettlement:waveSettlement,wavesFor:wavesFor,offeringRecipe:offeringRecipe,craftOffering:craftOffering,
     attackRange:attackRange,inRange:inRange,towerTarget:towerTarget,fear:fear,vitals:vitals,blockedPlots:blockedPlots};
 })();

@@ -18,12 +18,13 @@ var HauntedTrial = (function(TD){
     let id = 0, nextWave = 0, pending = [], waveStart = 0;
     let firstGift, crafted, recycled, usedShock = false, mark;
     const targetIds = new Set();
-    const gardens = TD.residentGardens(map);
+    const paths = TD.residentRoutes(map), starts = TD.residentStarts(paths,map);
     const worldTargets = [
       ...map.structures.map(site => ({...site,type:'site',r:TD.row(site.cell,map),c:TD.col(site.cell,map)})),
       ...TD.residentPlan(map,[['cat','specter'],['scarecrow','skeleton'],['zombie','specter']][level]).map((spec,i) => {
-        const garden = gardens[Math.floor(i/2)], node = (i%2)*3;
-        return {...spec,type:'resident',...garden[node],node,garden,life:0};
+        const npc={...spec,type:'resident',slot:i,start:starts[i],life:0};
+        TD.spawnResident(npc,npc.start);
+        return npc;
       })
     ].map(e => ({...e,id:++id,maxHp:e.hp}));
     const tower = tier => ({tier,id:++id,ready:s.time,aim:null,lastFire:-Infinity});
@@ -97,17 +98,10 @@ var HauntedTrial = (function(TD){
           if (s.time < e.respawnAt) continue;
           const others = worldTargets.filter(n=>n!==e && n.type==='resident');
           const spec = TD.residentRebirth(e.kind,others.map(n=>n.kind));
-          const node = e.garden.findIndex(p=>others.every(n=>!n.hp || Math.hypot(p.r-n.r,p.c-n.c)>.8));
-          Object.assign(e,spec,{id:++id,life:e.life+1,maxHp:spec.hp,node,...e.garden[node],
-            lastHit:undefined,respawnAt:undefined});
+          TD.spawnResident(e,TD.residentReturn(e,e.start,paths,others));
+          Object.assign(e,spec,{id:++id,life:e.life+1,maxHp:spec.hp,lastHit:undefined,respawnAt:undefined});
         }
-        const node = (e.node+1)%e.garden.length, next = e.garden[node];
-        const distance = Math.hypot(next.r-e.r,next.c-e.c), stride = .67*step/1000;
-        if(distance<=stride) Object.assign(e,next,{node});
-        else {
-          e.r += (next.r-e.r)*stride/distance;
-          e.c += (next.c-e.c)*stride/distance;
-        }
+        TD.walkResident(e,step/1000,s.time/1000);
       }
       while (pending.length && waveStart+pending[0].at <= s.time){
         const {kind} = pending.shift(), e = TD.enemy(kind, s.wave, 1, map);

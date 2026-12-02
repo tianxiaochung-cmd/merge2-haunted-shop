@@ -166,19 +166,19 @@ async function displayAndTargets(p,context,touch){
     await p.locator('#target-marquee').waitFor();
     await p.mouse.up();
   }
-  await p.waitForFunction(()=>document.querySelector('#target-status').textContent==='5 targets marked');
+  await p.waitForFunction(()=>document.querySelector('#target-status').textContent==='7 targets marked');
   assert.equal(await p.locator('[data-type=site][aria-pressed=true]').count(),3);
-  assert.equal(await p.locator('[data-type=resident][aria-pressed=true]').count(),2);
+  assert.equal(await p.locator('[data-type=resident][aria-pressed=true]').count(),4);
   assert.match(await p.locator('[data-action=free]').innerText(),/3/);
-  const resident=p.locator('[data-type=resident][data-kind=ghost]');
+  const resident=p.locator('[data-type=resident][data-kind=specter]');
   assert.ok(await resident.locator('progress').isVisible(),'boxed resident shows health');
   await tap(resident);
   await p.waitForFunction(()=>document.querySelector('#target-status').textContent==='1 target marked');
-  assert.equal(await resident.locator('.target-hp-value').textContent(),'24 / 24');
+  assert.equal(await resident.locator('.target-hp-value').textContent(),'25 / 25');
   const before=await resident.getAttribute('aria-label');
   await tap(p.locator('#primary'));
   await p.waitForFunction(label=>{
-    const npc=document.querySelector('[data-type=resident][data-kind=ghost]');
+    const npc=document.querySelector('[data-type=resident][data-kind=specter]');
     return !npc || npc.getAttribute('aria-label')!==label;
   },before,{timeout:6000});
   await mouseOrTouch(...a);
@@ -378,7 +378,7 @@ async function residentCheck(p,touch,w,h){
   assert.equal(after.ms,45000);assert.equal(after.life,1);assert.ok(after.full);assert.notEqual(after.kind,kind);
   await pick(after.kind);
   assert.ok(await p.evaluate(kind=>residentQA.actors.some(r=>r.kind===kind&&r.model.visible&&r.model.parent&&
-    r.model.getObjectByName('Garden resident badge')),after.kind));
+    r.model.getObjectByName('Friendly resident badge')&&r.model.getObjectByProperty('isMesh',true)?.material),after.kind));
   const shot=await p.locator('#field').screenshot({path:path.join(output,`resident-${w}.png`)});
   assert.ok(palette(shot)>24);
   console.log(`${w}x${h}: trial tower killed ${kind}; ${after.kind} is visible and selectable at 45.00s; pause did not advance`);
@@ -444,17 +444,16 @@ async function combatCheck(p,touch,w,h){
             ray.set(new THREE.Vector3(c-(map.width-1)/2,2,r-(map.height-1)/2),down);
             return ray.intersectObject(terrain,false).length>0;
           };
-          const gardens=HauntedDefense.residentGardens(map);
           const door=HauntedDefense.routePoint(map,-map.leadIn-1.12),mouth=HauntedDefense.routePoint(map,0);
           qa.sill=Array.from({length:17},(_,i)=>i/16).every(t=>
             dirt(door.c+(mouth.c-door.c)*t,door.r+(mouth.r-door.r)*t));
-          qa.garden ||= active.filter(({rig})=>rig.model.getObjectByName('Garden resident badge')).length===4;
+          qa.friends ||= active.filter(({rig})=>rig.model.getObjectByName('Friendly resident badge')).length===4;
           const raiders=[];
           for(const {rig} of active){
             const {x,z}=rig.model.position,r=z+(map.height-1)/2,c=x+(map.width-1)/2;
-            const resident=!!rig.model.getObjectByName('Garden resident badge');
+            const resident=!!rig.model.getObjectByName('Friendly resident badge');
             if(!resident)raiders.push(rig.model.position);
-            if(!(resident?gardens.some(g=>HauntedDefense.inGarden(r,c,g)):dirt(c,r)))
+            if(resident?!HauntedDefense.residentCanStand(map,r,c)||dirt(c,r):!dirt(c,r))
               qa.outside??={r,c,time:run.time,resident};
           }
           if(raiders.length>=4&&run.time>950)qa.roadsObserved=true;
@@ -508,7 +507,7 @@ async function combatCheck(p,touch,w,h){
       const qa=window.step16QA;qa.tier=tier;qa.hits=0;qa.names=[];qa.batPose=[];qa.host=false;
       Object.assign(qa,{rig:null,run:null,startAt:null,markerAt:null,reverse:false,walking:false,
         strike:false,rearFacing:false,markStrike:false,slow:false,wind:false,
-        trafficRigs:[],trafficMargin:Infinity,outside:null,roadsObserved:false,garden:false,sill:false});
+        trafficRigs:[],trafficMargin:Infinity,outside:null,roadsObserved:false,friends:false,sill:false});
     },tier);
     await tap('#levels button:nth-child(2)');
     await tap('#levels button:nth-child(1)');
@@ -525,11 +524,11 @@ async function combatCheck(p,touch,w,h){
     if(tier===2){
       await p.waitForFunction(()=>window.step16QA.roadsObserved);
       const proof=await p.evaluate(()=>{
-        const {trafficMargin,outside,garden,sill}=window.step16QA;
-        return {trafficMargin,outside,garden,sill};
+        const {trafficMargin,outside,friends,sill}=window.step16QA;
+        return {trafficMargin,outside,friends,sill};
       });
-      assert.ok(proof.trafficMargin>=-.000002&&!proof.outside&&proof.garden&&proof.sill,JSON.stringify(proof));
-      console.log(`${w}x${h}: trial doorway ribbon, road-bound raiders and marked garden residents`);
+      assert.ok(proof.trafficMargin>=-.000002&&!proof.outside&&proof.friends&&proof.sill,JSON.stringify(proof));
+      console.log(`${w}x${h}: trial doorway ribbon, road-bound raiders and marked roaming residents`);
     }
     if (tier===3){
       const marker=p.locator('.host-marker:not([hidden])');

@@ -150,3 +150,9 @@ CLASSIC_PACE_ONLY=1 node tests/rebuild-browser.cjs
 CLASSIC_RESIDENTS_ONLY=1 node tests/rebuild-browser.cjs
 TRIAL_RESIDENTS_ONLY=1 node tests/step14-trial-browser.cjs
 ```
+
+### 居民范围修订
+
+取消上节的花园分区、围栏及面积限制。经典和试炼共用 `residentRoutes` 的相邻节点漫游：可走内场和岛缘，不跨主路、不穿怪物屋入口或固定建筑，不为跨越被道路隔开的地形而瞬移。每图仍有四名居民，使用绿色友方标与独立的薄荷色调材质；同种进攻怪物保留原色。原有种类轮换、45 秒战斗时间重生以及经典怪物的速度、批次间隔全部保留。
+
+12 张经典地图双端逐帧检查居民脚下地面、土路及绿色标识；经典与试炼各在桌面和模拟触屏重新验证击倒后 `44.95s` 仍隐藏、`45.00s` 模型和可点选目标一起回来。经典 W1–W4 的过路、同时在途和整波时间复测与上表相同。

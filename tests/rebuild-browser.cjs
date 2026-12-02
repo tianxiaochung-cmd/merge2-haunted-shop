@@ -217,15 +217,25 @@ async function mergePair(p){
           const npc=residents[0], advance=tickRaid;
           tickRaid=()=>{};
           window.residentQA={npc,advance,clock:()=>battleTime};
-          const cell=freePlots().reduce((a,b)=>plotPos(b).distanceTo(npc.actor.position)<plotPos(a).distanceTo(npc.actor.position)?b:a);
+          const offset=cell=>plotPos(cell).distanceTo(npc.actor.position);
+          const cell=freePlots().filter(cell=>offset(cell)>.85).reduce((a,b)=>offset(b)<offset(a)?b:a);
           placeItemMesh(rowOf(cell),colOf(cell),8,false);drawBattle();
           return npc.kind;
         });
         const press=async kind=>{
           const target=p.locator(`.build-target[data-kind="${kind}"]`).first();
           await target.waitFor();
-          if(mobile)await target.tap({force:true});else await target.click({force:true});
-          assert.equal(await target.getAttribute('aria-pressed'),'true');
+          const spot=await p.evaluate(()=>{
+            const {npc}=residentQA;
+            const pos=screenPoint(npc.hit.getWorldPosition(new THREE.Vector3()));
+            const event={clientX:pos.x,clientY:pos.y,pointerType:'mouse'};
+            pointRay(event);
+            return {x:pos.x,y:pos.y,front:document.elementFromPoint(pos.x,pos.y)?.tagName,
+              hit:targetUnderPointer(event,null)?.kind};
+          });
+          assert.deepEqual([spot.front,spot.hit],['CANVAS',kind],JSON.stringify(spot));
+          if(mobile)await p.touchscreen.tap(spot.x,spot.y);else await p.mouse.click(spot.x,spot.y);
+          await p.locator(`.build-target[data-kind="${kind}"][aria-pressed="true"]`).waitFor();
         };
         await press(kind);
         const death=await p.evaluate(()=>{
@@ -283,13 +293,12 @@ async function mergePair(p){
             const sill=entranceProp(),start=plotPos(battleMap.path[0]);
             const samples=Array.from({length:33},(_,i)=>sill.clone().lerp(start,i/32));
             const pathClear=samples.every(pos=>hits(ribbon,pos.x,pos.z));
-            const landmarks=scenery.userData.landmarks||[], gardens=TD.residentGardens?.(battleMap)||[];
+            const landmarks=scenery.userData.landmarks||[], routes=TD.residentRoutes?.(battleMap);
             const covered=(x,z)=>{
               if(hits(ribbon,x,z)||Math.hypot(x-sill.x,z-sill.z)<1.10)return true;
               const r=Math.round(z+(battleMap.height-1)/2),c=Math.round(x+(battleMap.width-1)/2);
               if(r>=0&&r<battleMap.height&&c>=0&&c<battleMap.width)return true;
-              return landmarks.some(p=>Math.hypot(x-p.x,z-p.z)<.76)||gardens.some(g=>
-                g.some(p=>Math.hypot(c-p.c,r-p.r)<1.01));
+              return landmarks.some(p=>Math.hypot(x-p.x,z-p.z)<.76);
             };
             const vacant=new Set();
             for(let z=Math.ceil(island.min.z);z<=island.max.z;z++)for(let x=Math.ceil(island.min.x);x<=island.max.x;x++)
@@ -301,19 +310,23 @@ async function mergePair(p){
                 if(Array.from({length:w*h},(_,i)=>vacant.has(`${x+i%w},${z+Math.floor(i/w)}`)).every(Boolean))gaps++;
               }
             }
-            const friends=residents.every(unit=>unit.actor.getObjectByName('Garden resident badge'));
-            const stays=gardens.length&&Array.from({length:60},()=>{
-              tickRaid(.05,combatNow,false);drawBattle();
-              return residents.every(unit=>{
-                const {x,z}=unit.actor.position;
-                return unit.actor.visible&&TD.inGarden(z+(battleMap.height-1)/2,x+(battleMap.width-1)/2,unit.garden);
-              });
-            }).every(Boolean);
+            const friends=residents.length===4&&residents.every(unit=>
+              unit.actor.getObjectByName('Friendly resident badge')&&unit.rig.body.getObjectByProperty('isMesh',true)?.material.name==='Resident palette');
+            const visited=new Set();
+            let stays=true,firstOff=null;
             let roadBound=true,observed=0;
-            if(gardens.length){
+            if(routes){
               startRaidWave();
-              for(let j=0;j<170;j++){
+              for(let j=0;j<220;j++){
                 tickRaid(.05,combatNow,false);drawBattle();
+                for(const unit of residents){
+                  const {x,z}=unit.actor.position;
+                  const land=hits(terrain,x,z),dirt=hits(ribbon,x,z);
+                  const safe=unit.actor.visible&&land&&!dirt;
+                  if(!safe)firstOff??={x,z,j,land,dirt,visible:unit.actor.visible,at:[unit.at.r,unit.at.c]};
+                  stays&&=safe;
+                  visited.add(`${unit.slot}:${unit.at.r},${unit.at.c}`);
+                }
                 for(const unit of raidImps.filter(e=>e.actor.visible)){
                   const {x,z}=unit.actor.position;
                   roadBound&&=hits(ribbon,x,z);observed++;
@@ -321,11 +334,11 @@ async function mergePair(p){
               }
             }
             return {id,path:battleMap.path.length,build:battleMap.build.length,sites:structures.length,ratio,pathClear,gaps,friends,stays,
-              roadBound,observed};
+              roadBound,observed,visited:visited.size,firstOff};
           },id);
           if(!baseline){
             assert.ok(metrics.ratio[0]>=.70&&metrics.ratio[1]>=.60&&metrics.pathClear&&metrics.gaps===0&&
-              metrics.friends&&metrics.stays&&metrics.roadBound&&metrics.observed>200,JSON.stringify(metrics));
+              metrics.friends&&metrics.stays&&metrics.roadBound&&metrics.observed>200&&metrics.visited>=20,JSON.stringify(metrics));
             await houseFrame(p);await frame(p);
             if([0,1,9].includes(id)){
               const shot=await p.locator(canvasSelector).screenshot({path:path.join(output,`shore-${width}-${id}.png`)});
@@ -1007,17 +1020,16 @@ async function mergePair(p){
         const connected=new Set([npc.at]);
         for(const node of connected)for(const next of node.neighbors)connected.add(next);
         for(const at of connected){
-          npc.at=at;npc.next=null;npc.x=at.x;npc.z=at.z;
+          TD.spawnResident(npc,at);worldPosition(npc);
           drawBattle();
           if(available()!==undefined&&visible())break;
         }
         const plot=available();
         if(plot===undefined||!npc.at||!visible())throw Error('No visible resident test position');
-        const pace=npc.paceOffset;npc.paceOffset=-.67;
         const r=rowOf(plot),c=colOf(plot);placeItemMesh(r,c,6,false);
         fireTowers();
         if(npc.hp!==npc.maxHp||board[r][c].ready!==0)throw Error('Automatic tower targeted a resident');
-        return {r,c,pace};
+        return {r,c};
       });
       const cat=p.getByRole('button',{name:/Mutant cat/});
       await cat.waitFor();
@@ -1026,9 +1038,8 @@ async function mergePair(p){
       assert.match(await p.locator('.resident-vitals.unit-selected .unit-hp-value').textContent(),/^\d+ \/ \d+$/);
       await p.screenshot({path:path.join(output,`residents-${mobile?'mobile':'desktop'}.png`)});
       await p.waitForFunction(()=>residents[0].hp===residents[0].maxHp-TD.towers[6].damage);
-      const data=await p.evaluate(({r,c,pace})=>{
+      const data=await p.evaluate(({r,c})=>{
         const npc=residents[0],tower=board[r][c],sameArt=npc.rig.skin==='cat'&&npc.rig.parts.legs.length===4;
-        npc.paceOffset=pace;
         const running=npc.fleeUntil>battleTime&&focusTarget===npc;
         clearSelection();drawBattle();
         const linger=!npc.vitals.hidden&&npc.vitals.querySelector('.unit-hp-value').hidden;
@@ -1047,7 +1058,7 @@ async function mergePair(p){
         const timed=npc.hp===npc.maxHp;
         damageResident(npc,npc.hp,tower.mesh.position.x,tower.mesh.position.z);
         startRaidWave();
-        const next=npc.hp===npc.maxHp&&raid.defeated===0&&raid.earned===0;
+        const next=npc.hp===0&&raid.defeated===0&&raid.earned===0;
         return {running,defeated,intact,waiting,timed,next,sameArt,distance,linger};
       },spot);
       const {distance,...proof}=data;
@@ -1077,7 +1088,7 @@ async function mergePair(p){
         assert.ok(await p.evaluate(()=>residents.every(n=>n.hp===n.maxHp)&&workshop.balance===12));
       }
       await p.context().close();
-      console.log(`Resident ${mobile?'touch':'desktop'}: manual hit, flee, no currency, both respawn triggers`);
+      console.log(`Resident ${mobile?'touch':'desktop'}: manual hit, flee, no currency, timed respawn without an early wave reset`);
     }
     async function buildingTargets(viewport,mobile){
       const p=await open(viewport,{...legacy,board:[],coins:211,raidWave:4},mobile);

@@ -367,7 +367,7 @@
       return [b,pos];
     });
     const view = TrialCamera.create(camera,house.clone().add(end).multiplyScalar(.30),
-      [...map.build.map(point),...road,...TD.residentGardens(map).flat().map(xy),house,end],map,(half,height)=>{
+      [...map.build.map(point),...road,...TD.residentRoutes(map).map(xy),house,end],map,(half,height)=>{
       const size=Math.min(42,Math.max(16,height/half*.265));
       for (const [b,pos] of hits){
         v.copy(pos).project(camera);
@@ -437,8 +437,11 @@
           if (!a){
             const rig=e.kind==='raven'?ClassicArt.actor(e.kind):TrialActors.create(e.kind);
             if(rig.size)rig.height=rig.size.top;
-            if(e.type==='resident')rig.model.add(BattleScenery.residentBadge((rig.height+.19)/rig.model.scale.y));
-            const next=e.type ? e.garden[(e.node+1)%e.garden.length] : TD.routePoint(map,e.progress+.08);
+            if(e.type==='resident'){
+              BattleScenery.tintResident(rig.body);
+              rig.model.add(BattleScenery.residentBadge((rig.height+.19)/rig.model.scale.y));
+            }
+            const next=e.type ? e.next||e.at.neighbors[0] : TD.routePoint(map,e.progress+.08);
             const heading=Math.atan2(next.c-e.c,next.r-e.r);
             a={rig,r:pose.r,c:pose.c,fromR:pose.r,fromC:pose.c,heading,angle:heading,distance:0,sample:run.time};
             group.add(rig.model); actors.set(e.id,a);
@@ -457,7 +460,7 @@
           const mix=battling ? alpha : 1;
           return {id:e.id,r:THREE.MathUtils.lerp(a.fromR,a.r,mix),c:THREE.MathUtils.lerp(a.fromC,a.c,mix),
             heading:a.heading,radius:e.kind==='boss'?.50:['elite','heavy'].includes(e.kind)?.32:e.kind==='cat'?.24:.28,
-            canStand:e.type?(r,c)=>TD.inGarden(r,c,e.garden):(r,c)=>TD.onRoad(map,e.progress,r,c)};
+            canStand:e.type?(r,c)=>TD.residentCanStand(map,r,c):(r,c)=>TD.onRoad(map,e.progress,r,c)};
         });
         const standing=traffic(bodies,(clock-trafficAt)/1000);
         trafficAt=clock;
@@ -470,7 +473,8 @@
           if(stride>.0001){
             a.angle=Math.atan2(dc,dr);a.distance+=stride;a.movedAt=clock;
           }
-          a.rig.model.position.set(spot.c-cx,e.type==='resident'?-.19:0,spot.r-cz);
+          const x=spot.c-cx,z=spot.r-cz;
+          a.rig.model.position.set(x,e.type==='resident'?BattleScenery.residentGround(scenery,x,z):0,z);
           const held=possession?.host===e && possession.start!=null;
           a.rig.model.rotation.y=held ? a.heading : a.angle;
           const bite=held ? TrialActors.biteMotion(possession.biteAt,run.time) : 0;
