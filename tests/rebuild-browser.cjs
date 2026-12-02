@@ -373,13 +373,12 @@ async function mergePair(p){
           startChallenge(1);
           Math.random=rng;
           finishMapTransition();
-          buyItem();
-          for(let i=workshop.free;i>0;i--){
+          while(workshop.purchases){
             ensureTray();
             const reach=TrialCombat.rules[trayQueue[0]].reach;
             const cell=openingPlacement(seed,freePlots(),battleMap.path,reach,(cell,path,radius)=>
               path.reduce((n,q)=>n+Number(Math.hypot(rowOf(cell)-rowOf(q),colOf(cell)-colOf(q))<=radius),0));
-            placeTrayItem(rowOf(cell),colOf(cell));
+            buyItem(cell);
           }
           for(let i=0;i<4000&&!run.done&&run.cleared===0;i++)stepCombat(50);
           rows.push({advanced:run.cleared===1&&hero.hp>0,perfect:hero.hp===10,hp:hero.hp,kills:hero.hp-5});
@@ -389,6 +388,89 @@ async function mergePair(p){
       });
       assert.deepEqual(errors,[]);
       console.log('Classic L1 W1:',summarize(rows));
+      assert.equal(rows.filter(row=>row.advanced).length,27);
+      return;
+    }
+    if(process.env.CLASSIC_REPLAY_ONLY){
+      const p=await open({width:1366,height:768},null);
+      await p.emulateMedia({reducedMotion:'reduce'});
+      const rows=await p.evaluate(()=>{
+        const results=[],random=Math.random,chooseMap=TD.chooseMap,roles=['lead','turn','finish'];
+        for(const [name,level,map] of [['Graveyard',1,1],['Castle',16,9],['Highway',12,6]]){
+          TD.chooseMap=(level,last,rng,maps)=>chooseMap(level,last,()=>(map%3+.1)/3,maps);
+          const scores=[];
+          for(const a of roles)for(const b of roles)for(const c of roles){
+            const sequence=[a,b,c];
+            const attempts=[];
+            for(const plan of ['coverage','candle','denser','lanes','keep']){
+            lastLevelMaps=[];
+            let seed=Math.imul(1+roles.indexOf(a)*9+roles.indexOf(b)*3+roles.indexOf(c),2654435761);
+            Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/2**32;
+            startChallenge(level);finishMapTransition();
+            const coverage=(cell,tier,role)=>{
+              const {path,high}=battleMap,range=TrialCombat.rules[tier].reach+(high.includes(cell)?.5:0);
+              let result=0;
+              for(let i=0;i<path.length-1;i+=.5){
+                const {r,c}=TD.routePoint(battleMap,i);
+                const gap=Math.hypot(rowOf(cell)-r,colOf(cell)-c);
+                if(gap>range)continue;
+                const d=i/(path.length-1);
+                const weight=role==='lead'?1-d:role==='finish'?d:1-2*Math.abs(d-.5);
+                result+=(1+.26*weight)*(plan==='denser'?1-.45*gap/range:1);
+                if(plan==='lanes'&&[2,4,6].includes(tier)){
+                  const ahead=TD.routePoint(battleMap,i+.5);
+                  const offset=Math.min(Math.abs(rowOf(cell)-r),Math.abs(colOf(cell)-c));
+                  if(tier===4&&offset<.7)result+=.8;
+                  if(tier===2&&Math.abs((ahead.r-r)*(r-rowOf(cell))+(ahead.c-c)*(c-colOf(cell)))<.5)result+=.5;
+                }
+              }
+              return result;
+            };
+            const deploy=()=>{
+              const role=sequence[Math.min(2,Math.floor(run.cleared*3/TD.wavesFor(level)))];
+              while(workshop.purchases&&workshop.balance>=12&&run.moves>0&&freePlots().length){
+                const tier=trayQueue[0];
+                const site=freePlots().reduce((x,y)=>coverage(x,tier,role)>=coverage(y,tier,role)?x:y);
+                buyItem(site);
+              }
+              for(let tier=plan==='candle'||plan==='lanes'?1:2;tier<7;tier++){
+                if(plan==='keep')break;
+                const pairs=boardPieces().filter(p=>p.tier===tier&&classicTower(plotIndex(p.r,p.c)))
+                  .sort((x,y)=>coverage(plotIndex(y.r,y.c),tier+1,role)-coverage(plotIndex(x.r,x.c),tier+1,role));
+                if(pairs.length<(tier===1?3:tier===3?3:2))continue;
+                const [keep,spare]=[pairs[0],pairs.at(-1)];
+                doMerge(spare.r,spare.c,keep.r,keep.c);
+                for(let i=0;i<15&&mergeInProgress;i++)stepCombat(50);
+                if(mergeInProgress)throw new Error('Merge did not finish in replay');
+              }
+            };
+            let paid=-1;
+            for(let i=0;i<20000&&!run.done;i++){
+              if(!raid&&run.cleared!==paid){paid=run.cleared;deploy();}
+              stepCombat(50);
+            }
+            const won=run.done&&hero.hp>0&&run.cleared===TD.wavesFor(level);
+            attempts.push({plan,won,hp:hero.hp,waves:run.cleared});
+            backToModes();
+            if(won)break;
+            }
+            scores.push({sequence,attempts,...attempts.at(-1)});
+          }
+          results.push({name,level,map,scores});
+        }
+        TD.chooseMap=chooseMap;
+        Math.random=random;
+        return results;
+      });
+      assert.deepEqual(errors,[]);
+      const counts=rows.map(({name,level,map,scores})=>{
+        const won=scores.filter(row=>row.won).length;
+        console.log(`${name} L${level} map ${map}: ${won}/27, HP ${Math.min(...scores.map(s=>s.hp))}-${Math.max(...scores.map(s=>s.hp))}`,
+          won<27?scores.filter(row=>!row.won).map(({sequence,attempts})=>[sequence,attempts.map(row=>row.waves)]):'');
+        return won;
+      });
+      assert.ok(counts[0]===27&&counts[1]>=6&&counts[2]===27,JSON.stringify(counts));
+      await p.context().close();
       return;
     }
     if(process.env.CLASSIC_ECONOMY_ONLY){
@@ -399,12 +481,12 @@ async function mergePair(p){
         const ledger=p.locator('#workshop-overlay');
         const balance=()=>p.evaluate(()=>[coins,JSON.parse(localStorage.getItem(SAVE_KEY)).coins]);
         await endless(p);
-        assert.equal(await cash.textContent(),'12','a legacy wallet must not become the opening battle balance');
+        assert.equal(await cash.textContent(),'24','a legacy wallet must not become the opening battle balance');
         assert.ok(await p.locator('#open-shop').isHidden());
         assert.ok(await p.locator('[data-tool="rainbow"]').isHidden());
         await p.evaluate(()=>{resetRaid(Infinity);decree=null;renderGhosts();});
         await press(p.locator('#coins-display'));
-        assert.match(await p.locator('#workshop-ledger').innerText(),/Opening grant\s*\+12/);
+        assert.match(await p.locator('#workshop-ledger').innerText(),/Opening grant\s*\+24/);
         if(mobile)await press(p.locator('#workshop-close'));else await p.keyboard.press('Escape');
         await ledger.waitFor({state:'hidden'});
         assert.equal(await p.evaluate(()=>document.activeElement.id),'coins-display');
@@ -413,9 +495,12 @@ async function mergePair(p){
         await p.evaluate(key=>document.querySelector(`[data-lock-plot="${key}"]`).click(),lockKey);
         assert.ok(await p.evaluate(key=>lockedCells.has(key),lockKey),'wallet wealth cannot unlock a plot');
         const before=await p.evaluate(()=>boardPieces().length);
+        const plot=await p.evaluate(()=>freePlots()[0]);
+        await p.evaluate(cell=>onTileClick(rowOf(cell),colOf(cell)),plot);
+        assert.equal(await cash.textContent(),'12','an empty-plot purchase is not free');
         await press(p.locator('#btn-buy-item'));
         assert.equal(await cash.textContent(),'0');
-        assert.equal(await p.evaluate(()=>boardPieces().length),before+1);
+        assert.equal(await p.evaluate(()=>boardPieces().length),before+2);
         await p.evaluate(()=>{
           const tierOne=boardPieces().find(piece=>piece.tier===1);
           ghosts[0]=Object.assign(ghosts[0],{state:'active',tier:1,isVIP:false});
@@ -436,15 +521,29 @@ async function mergePair(p){
         });
         await press(p.locator('#td-offering'));
         assert.deepEqual(await p.evaluate(()=>[workshop.balance,hero.hp,hero.energy]),[6,9,20]);
-        await p.evaluate(()=>{
-          startRaidWave();spawnRaidBatch({cadence:1});damageEnemy(raidImps[0],100000);
+        const bounties=await p.evaluate(()=>{
+          startRaidWave();
+          raid.batches=[['imp','flying','heavy','elite','boss']];spawnRaidBatch({cadence:1});
+          const paid=[...raidImps].map(enemy=>{
+            const before=workshop.balance;damageEnemy(enemy,enemy.hp);damageEnemy(enemy,1);
+            return workshop.balance-before;
+          });
+          const npc=residents[0],before=workshop.balance,expected=npc.coins;
+          damageResident(npc,npc.hp,npc.x,npc.z);
+          const first=workshop.balance-before;
+          battleTime=npc.respawnAt;tickResidents(0);drawBattle();
+          const returned=npc.hp>0&&npc.actor.visible&&!npc.button.hidden;
+          const after=workshop.balance;
+          damageResident(npc,npc.hp,npc.x,npc.z);
+          return {paid,first,expected,repeat:workshop.balance-after,returned};
         });
-        assert.equal(await cash.textContent(),'6');
+        assert.deepEqual(bounties,{...bounties,paid:[5,8,10,20,200],first:bounties.expected,repeat:0,returned:true});
+        await p.evaluate(()=>endWave());
+        const afterWave=await cash.textContent();
         await p.evaluate(()=>{
-          while(raid.batch<raid.batches.length)spawnRaidBatch({cadence:1});
-          [...raidImps].forEach(enemy=>damageEnemy(enemy,100000));endWave();endWave();
+          endWave();
         });
-        assert.equal(await cash.textContent(),'22');
+        assert.equal(await cash.textContent(),afterWave);
         await press(p.locator('#coins-display'));
         assert.match(await ledger.innerText(),/Defense bonus\s*\+4[\s\S]*Wave supplies\s*\+12[\s\S]*Guest order\s*\+6[\s\S]*Piece purchase\s*-12/);
         await press(p.locator('#language-switch'));
@@ -455,7 +554,7 @@ async function mergePair(p){
         assert.deepEqual(await balance(),[351,351]);
 
         await p.reload();await endless(p);
-        assert.equal(await cash.textContent(),'22','continuing this Endless run restores the same ledger without a second grant');
+        assert.equal(await cash.textContent(),afterWave,'continuing this Endless run restores the same ledger without a second grant');
         await press(p.locator('#btn-modes'));
         assert.equal(await cash.textContent(),'351');
         await press(p.locator('#open-shop'));
@@ -470,27 +569,27 @@ async function mergePair(p){
 
         await startLevel(p,1);
         await p.locator('#map-veil').waitFor({state:'hidden'});
-        assert.equal(await cash.textContent(),'12');
+        assert.equal(await cash.textContent(),'24');
         await press(p.locator('#btn-buy-item'));
-        assert.equal(await cash.textContent(),'0','a low global balance cannot prevent a funded workshop purchase');
+        assert.equal(await cash.textContent(),'12','a low global balance cannot prevent a funded workshop purchase');
         await p.evaluate(()=>finishLevel());
         await press(p.locator('#challenge-actions').getByRole('button',{name:'Back to menu'}));
         await press(p.locator('#mode-blitz'));
-        assert.equal(await cash.textContent(),'12');
+        assert.equal(await cash.textContent(),'24');
         await press(p.locator('#btn-buy-item'));
         await p.evaluate(()=>{run.score=1234;tickChallenge(run.deadline);});
         assert.match(await p.locator('#challenge-dialog-content').innerText(),/1234/);
         assert.deepEqual(await p.evaluate(()=>[challengeProgress.levels.stars[1],challengeProgress.blitzBest,shopState.inventory.rainbow]),[3,1234,3]);
         assert.deepEqual(await balance(),[1,1]);
         await press(p.locator('#challenge-actions').getByRole('button',{name:'Play again'}));
-        assert.equal(await cash.textContent(),'12');
+        assert.equal(await cash.textContent(),'24');
         await press(p.locator('#btn-modes'));
         await endless(p);
-        assert.equal(await cash.textContent(),'22','a different mode cannot spend this Endless run’s coins');
+        assert.equal(await cash.textContent(),afterWave,'a different mode cannot spend this Endless run’s coins');
         await p.evaluate(()=>{hero.hp=1;startRaidWave();spawnRaidBatch({cadence:1});reachShop(raidImps[0]);});
         assert.deepEqual(await p.evaluate(()=>[workshop.balance,JSON.parse(localStorage.getItem(SAVE_KEY)).workshop.balance]),[0,0]);
         await press(p.locator('#btn-restart'));
-        assert.equal(await cash.textContent(),'12');
+        assert.equal(await cash.textContent(),'24');
         assert.deepEqual(await balance(),[1,1]);
         await p.context().close();
       }
@@ -661,7 +760,7 @@ async function mergePair(p){
             if(empty.length){
               const cell=empty.reduce((a,b)=>TD.distance(a,battleMap.path[4],battleMap)<
                 TD.distance(b,battleMap.path[4],battleMap)?a:b);
-              placeTrayItem(rowOf(cell),colOf(cell));
+              buyItem(cell);
             }
             const groups=[1,2,3].map(tier=>boardPieces().filter(p=>p.tier===tier));
             const pair=groups.find(g=>g.length>=3)||(!empty.length&&groups.find(g=>g.length>=2));
@@ -1023,7 +1122,11 @@ async function mergePair(p){
       entry.on('pageerror',e=>errors.push(e.message));
       await entry.goto(`http://127.0.0.1:${server.address().port}/index.html`);
       await entry.waitForURL('**/classic.html');
-      assert.equal(await entry.locator('a[href*="trial.html"]').count(),0);
+      const trials=entry.getByRole('link',{name:/Workshop Trials/});
+      await trials.focus();
+      await entry.keyboard.press('Enter');
+      await entry.waitForURL('**/trial.html');
+      await entry.locator('#cards button').first().waitFor();
       await entry.context().close();
       assert.deepEqual(errors,[]);
       console.log(`Classic art: zero browser errors (${output})`);
@@ -1737,15 +1840,15 @@ async function mergePair(p){
         while(workshop.purchases&&workshop.balance>=12&&freePlots().length)buyItem();
         for(let i=0;i<25;i++){
           const empty=freePlots();
-          if(empty.length&&workshop.free){
+          if(empty.length&&workshop.purchases&&workshop.balance>=12&&run.moves!==0){
             const cell=empty.reduce((a,b)=>TD.distance(a,battleMap.path[4],battleMap)<
               TD.distance(b,battleMap.path[4],battleMap)?a:b);
-            placeTrayItem(rowOf(cell),colOf(cell));
+            buyItem(cell);
           }
           const groups=[1,2,3].map(tier=>boardPieces().filter(x=>x.tier===tier));
           const pair=groups.find(x=>x.length>=3)||(!empty.length&&groups.find(x=>x.length>=2));
           if(pair){doMerge(pair[0].r,pair[0].c,pair[1].r,pair[1].c);finishAnimation();}
-          if(!pair&&(!empty.length||!workshop.free||run.moves===0))break;
+          if(!pair&&(!empty.length||!workshop.purchases||workshop.balance<12||run.moves===0))break;
         }
       }
       function defend(level,policy){

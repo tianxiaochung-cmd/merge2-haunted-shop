@@ -355,7 +355,7 @@
     const effects = TrialEffects.create(group,xy,camera,shot=>{
       const model=towers.get(shot.cell);
       return model?.userData.id===shot.source.id ? model.children[0] : null;
-    });
+    },renderer.domElement);
     const hostMarker = document.createElement('span');
     hostMarker.className='host-marker';hostMarker.hidden=true;
     const icon=document.createElement('img'), countdown=document.createElement('b');

@@ -16,9 +16,9 @@ const ritual = ['#24172d','#472d58','#654174','#8c60a4','#b382ce','#d3a6e5','#ed
 const wind = {module:tornado,box:[...tornado.meta.size,...tornado.meta.origin.map(n=>-n)],times:[0,1.52],samples:20};
 const cues = {
   flame:{module:flame, box:[136,56,-112,-28], times:[0,.65], options:{palette:ember,radius:8,light:.58}, px:.016, flat:true},
-  gust:{...wind,px:.014,options:{palette:['#112939','#20495b','#347084','#589eaa','#77cbd0','#a4ece5','#d1fff6','#f4fffa'],
-    dust:['#203746','#3e5a64','#527e85','#79abb0','#b6ddda']}},
-  gale:{...wind,px:.016,options:{palette:['#3b252d','#614034','#945c36','#bc8141','#edb053','#ffcf75','#ffe8a6','#fff8db'],
+  gust:{...wind,px:.016,options:{palette:['#153d53','#245872','#3b8caa','#65c5d3','#a1edef','#bffbff','#e1fffc','#f4fff9'],
+    dust:['#294653','#457080','#77b6c1','#a2e3e1','#d1fbef']}},
+  gale:{...wind,px:.018,options:{palette:['#3b252d','#614034','#945c36','#cd8e4f','#ffc471','#ffdc91','#ffedb4','#fff8db'],
     dust:['#3d2929','#634138','#8e6344','#bb8f5e','#f2ca8b'],seed:19}},
   ray:{module:ray, box:[88,32,-66,-16], times:[0,.48], options:{palette:cold,length:29,light:.65}, px:.016, flat:true},
   spray:{module:spray, box:[192,68,-96,-61], times:[.12,1.3], options:{palette:green,spread:.82}, px:1/108},
@@ -46,7 +46,14 @@ export function sample(kind,progress,motion){
     fx.update(time-fx.t);
     clearFrame(frame);
     fx.draw(frame);
-    textures.push(PixelArt.effectFrame(frame.w,frame.h,composite(frame,new Uint8ClampedArray(frame.w*frame.h*4))));
+    const rgba=composite(frame,new Uint8ClampedArray(frame.w*frame.h*4));
+    if(cue.module===tornado){
+      for(let j=3;j<rgba.length;j+=4){
+        const a=rgba[j]/255;
+        rgba[j]=255*(1-(1-a)**2);
+      }
+    }
+    textures.push(PixelArt.effectFrame(frame.w,frame.h,rgba));
   }
   return textures[index];
 }

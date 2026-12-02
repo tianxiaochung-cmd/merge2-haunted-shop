@@ -31,7 +31,7 @@ You run a haunted shop. Place pieces on the 3-D battlefield, merge matching piec
 **Tips:**
 - Regular ghosts ask for tiers 1–4. VIPs ask for tiers 3–5, pay 2.5×, and leave after 45 seconds.
 - Pick a decree for a shop bonus. During a night raid, use board items to repel the imps before they reach the shop.
-- Each run starts with 12 workshop coins, three free placements, and one paid purchase slot. Surviving a wave replenishes them. The shelf stores pieces but does not pay passive or offline income.
+- Classic runs start with 24 workshop coins and two purchase slots. Each piece costs 12; clicking an empty unlocked plot also buys a piece. Surviving a wave refills the slots and grants 12 coins. Raid kills and each resident's first defeat earn workshop bounties. The shelf does not pay passive or offline income.
 - Workshop coins never enter the wallet. Continuing an existing Endless run restores only that run's ledger; new runs start fresh. Your saved wallet pays for cosmetics and inventory in the menu shop. Wallet items do not enter classic battles, and Blitz scores are records, not currency.
 - Two tier-8 Golden Jack-o'-lanterns cannot merge further — they're the top tier.
 
@@ -50,7 +50,7 @@ python3 -m http.server 8080
 ```
 
 **Option B — double-click:**  
-Open `index.html` in Chrome or Safari to enter the classic game. Engine, textures and audio are bundled locally in `vendor/`. Workshop Trials remain in the branch for development only: open `trial.html` directly via Option A to include the browser's ES module effects.
+Open `index.html` in Chrome or Safari to enter the classic menu. Choose Workshop Trials there to play the three trial maps. Engine, textures and audio are bundled locally in `vendor/`.
 
 ---
 

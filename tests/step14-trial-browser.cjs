@@ -565,8 +565,12 @@ async function combatCheck(p,touch,w,h){
     const width={1:136,2:196,4:88,5:192,6:112,7:176,8:196}[tier];
     if(width) await p.waitForFunction(({width,tier})=>window.step16QA.frames?.[width]>=(tier===7?1:2),{width,tier});
     if(tier===2||tier===8){
-      await p.waitForFunction(()=>[...window.step16QA.windCasts.values()].filter(c=>c.visible).length>=2);
-      const casts=await p.evaluate(()=>[...window.step16QA.windCasts.values()].slice(0,2).map(c=>[c.start,c.duration,c.visible]));
+      const handle=await p.waitForFunction(()=>{
+        const casts=[...window.step16QA.windCasts.values()];
+        return casts.flatMap((cast,i)=>cast.visible&&casts[i+1]?.visible?[[cast,casts[i+1]]]:[])[0];
+      });
+      const casts=(await handle.jsonValue()).map(c=>[c.start,c.duration,c.visible]);
+      await handle.dispose();
       assert.equal(casts[1][0]-casts[0][0],tier===2?4000:5500);
       assert.ok(casts.every(([,ms,visible])=>visible&&ms===(tier===2?1300:1450)));
     }

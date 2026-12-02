@@ -18,7 +18,8 @@ var ITEMS = [
   { tier:8, mergeCoins:0,   orderReward:1500 },
 ];
 
-var WORKSHOP_GRANT=12,WORKSHOP_PRICE=12,WORKSHOP_FREE=3;
+var WORKSHOP_OPENING=24,WORKSHOP_GRANT=12,WORKSHOP_PRICE=12,WORKSHOP_CAP=2;
+var RAID_BOUNTY={imp:5,flying:8,heavy:10,elite:20,boss:200};
 var GHOST_NAMES  = ['Boo','Casper Jr.','Mimi','Wisp','Spooky','Luna','Pip','Nox'];
 var ORDER_WEIGHTS= [{tier:1,w:40},{tier:2,w:30},{tier:3,w:20},{tier:4,w:10}];
 var VIP_WEIGHTS  = [{tier:3,w:40},{tier:4,w:35},{tier:5,w:25}];
@@ -219,10 +220,12 @@ function restoreEndless(data){
   shelfExpandCost=data.shelfExpandCost||100;
   battleMap=TD.classicMaps[data.battleMapId]||TD.classicMaps[0];
   structureProgress=data.structureProgress&&typeof data.structureProgress==='object'?data.structureProgress:{};
-  if(Array.isArray(data.workshop?.entries)&&['balance','free','purchases'].every(function(key){
+  if(Array.isArray(data.workshop?.entries)&&['balance','purchases'].every(function(key){
     return Number.isSafeInteger(data.workshop[key])&&data.workshop[key]>=0;
   })){
-    workshop=structuredClone(data.workshop);
+    var {balance,purchases,entries,residentBounties}=data.workshop;
+    workshop={balance,purchases:Math.min(WORKSHOP_CAP,purchases),entries:structuredClone(entries),
+      residentBounties:Array.isArray(residentBounties)?residentBounties.slice():[]};
     if(Array.isArray(data.trayQueue))trayQueue=data.trayQueue.filter(t=>Number.isInteger(t)&&t>=1&&t<=8).slice(0,2);
   }
   HauntedShop.catalog.items.forEach(function(item){
@@ -1046,16 +1049,19 @@ function renderShopUI(){
 // ═══════════════════════════════════════════════════════════
 //  COIN SPENDING
 // ═══════════════════════════════════════════════════════════
-function buyItem(){
-  if(!canPlay()||mergeInProgress||armedTool||!workshop.purchases||workshop.balance<WORKSHOP_PRICE)return;
-  var target=freePlots()[0];
+function buyItem(target=freePlots()[0]){
+  if(!canPlay()||mergeInProgress||armedTool)return;
+  if(!workshop.purchases||workshop.balance<WORKSHOP_PRICE){showToast('workshopUnavailable');return;}
+  if(run?.level&&run.moves===0){showToast('noBuildMoves');return;}
   if(target===undefined){showToast('noRoom');return;}
+  if(!buildable(target)||board[rowOf(target)][colOf(target)])return;
   ensureTray();
   var tier=trayQueue.shift();
   placeItemMesh(rowOf(target),colOf(target),tier,true);
   workshop.purchases--;
+  if(run?.level&&run.moves!==undefined){run.moves--;checkLevel();}
   postWorkshop('workshopPurchase',-WORKSHOP_PRICE);
-  updateTrayUI();saveGame();
+  updateTrayUI();flashTile(rowOf(target),colOf(target));saveGame();
 }
 function plotUnlockCost(cell){return effectiveCost(battleMap.expansion.includes(cell)?50:unlockCost);}
 function syncLockButtons(){
@@ -1223,6 +1229,11 @@ function damageResident(npc,damage,x,z){
   }else{
     retireTarget(npc);
     npc.actor.visible=false;npc.respawnAt=battleTime+TD.residentRespawn;
+    var slot=battleMap.id+':'+npc.slot;
+    if(!workshop.residentBounties.includes(slot)){
+      workshop.residentBounties.push(slot);
+      postWorkshop('workshopResidentBounty',npc.coins);
+    }
     showToast('residentDefeated',npc.kind);saveGame();
   }
   return true;
@@ -1261,13 +1272,13 @@ function postWorkshop(kind,delta){
   if(workshopOverlay.classList.contains('show'))renderWorkshop();
 }
 function advanceWorkshop(qualified){
-  workshop.free+=WORKSHOP_FREE+(decree==='harvest'?1:0);
-  workshop.purchases=2;
+  workshop.purchases=WORKSHOP_CAP;
   postWorkshop('workshopSupply',WORKSHOP_GRANT);
   if(qualified)postWorkshop('workshopBonus',4);
+  if(decree==='harvest')postWorkshop('workshopHarvest',4);
 }
 function closeWorkshopAccount(){
-  workshop.free=workshop.purchases=0;
+  workshop.purchases=0;
   postWorkshop('workshopExpired',-workshop.balance);
   hideWorkshop(false);
 }
@@ -1560,7 +1571,7 @@ function syncClassicCombat(){
       damage:applyTowerDamage
     });
     classicEffects=TrialEffects.create(scene,({r,c})=>cellPos(r,c),camera,
-      shot=>shot.source.mesh.parent&&shot.source.mesh.userData.visual);
+      shot=>shot.source.mesh.parent&&shot.source.mesh.userData.visual,renderer.domElement);
   }
   classicCombat.time=Math.round(battleTime*1000);
   classicCombat.enemies=raidImps.slice();
@@ -1588,14 +1599,14 @@ function fireTowers(){
   if(!reducedMotion.matches)for(var shot of state.shots)ShopVisuals.strike(shot.source.mesh.userData.visual,idleT);
 }
 function applyTowerDamage(target,damage,tier,shot){
-  if(target.enemy)damageEnemy(target,damage);
+  if(target.enemy)damageEnemy(target,damage,tier!==0);
   else if(target.resident){
     var origin=cellPos(shot.origin.r,shot.origin.c);
     damageResident(target,damage,origin.x,origin.z);
   }else damageStructure(target,damage);
   if(tier&&!muted)TowerAudio.hit(raidAudio,tier,battleSpeed);
 }
-function damageEnemy(imp,damage){
+function damageEnemy(imp,damage,paid=true){
   if(!imp.el)return;
   var before=imp.hp;
   imp.hp=Math.max(0,imp.hp-damage);
@@ -1608,6 +1619,7 @@ function damageEnemy(imp,damage){
   }
   if(imp.hp>0)return;
   raid.defeated++;raid.earned+=imp.coins;
+  if(paid)postWorkshop('workshopRaidBounty',RAID_BOUNTY[imp.combatKind]??RAID_BOUNTY[imp.kind]);
   if(mode==='blitz')run.score+=imp.coins*10;
   dismissEnemy(imp,true);
   if(imp.kind==='boss'){
@@ -2245,7 +2257,7 @@ function onTileClick(r,c){
   if(plotLocked(index)){unlockCell(index);return;}
   if(!buildable(index))return;
   if(board[r][c]){onItemClick(r,c);return;}
-  clearSelRing();selected=null;placeTrayItem(r,c);
+  clearSelRing();selected=null;buyItem(index);
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -2274,15 +2286,6 @@ function defaultCameraRadius(){
 // ═══════════════════════════════════════════════════════════
 //  PLACE FROM TRAY
 // ═══════════════════════════════════════════════════════════
-function placeTrayItem(r,c){
-  if(board[r][c]||!buildable(plotIndex(r,c)))return;
-  if(run?.level&&run.moves===0){showToast('noBuildMoves');return;}
-  if(!workshop.free){showToast('workshopNoFree');return;}
-  ensureTray();var tier=trayQueue.shift();ensureTray();
-  workshop.free--;
-  placeItemMesh(r,c,tier,true);updateTrayUI();flashTile(r,c);saveGame();
-  if(run?.level&&run.moves!==undefined){run.moves--;checkLevel();}
-}
 function flashTile(r,c){
   var cell=plotIndex(r,c),pad=tilesByPlot.get(cell).userData.pad;
   var orig=new THREE.Color(plotColor(cell));
@@ -2432,15 +2435,15 @@ var workshopOverlay=document.getElementById('workshop-overlay'),workshopBuy=docu
 function updateWorkshopControls(){
   if(!mode||!workshop)return;
   var tier=trayQueue[0]||1;
-  updateText('tray-free',text('workshopFree',workshop.free));
+  updateText('tray-purchases',text('workshopPurchases',workshop.purchases));
   workshopBuy.textContent=text('workshopBuy',WORKSHOP_PRICE);
   workshopBuy.title=text('workshopBuyDetail',itemName(tier),WORKSHOP_PRICE,workshop.purchases);
   workshopBuy.setAttribute('aria-label',workshopBuy.title);
-  workshopBuy.disabled=defeatedShopkeeper||!!run?.done||!workshop.purchases||workshop.balance<WORKSHOP_PRICE;
+  workshopBuy.disabled=defeatedShopkeeper||!!run?.done||run?.moves===0||!workshop.purchases||workshop.balance<WORKSHOP_PRICE;
 }
 function renderWorkshop(){
   updateText('workshop-balance',text('workshopBalance',workshop.balance));
-  updateText('workshop-allowance',text('workshopAllowance',workshop.free,workshop.purchases));
+  updateText('workshop-allowance',text('workshopAllowance',workshop.purchases));
   document.getElementById('workshop-entries').replaceChildren(...workshop.entries.slice().reverse().map(function(entry){
     var row=document.createElement('li'),reason=document.createElement('span'),value=document.createElement('strong');
     reason.textContent=text(entry.kind);
@@ -2458,7 +2461,7 @@ coinsDisplay.addEventListener('click',function(){
   renderWorkshop();workshopOverlay.classList.add('show');syncGameDialog();
 });
 document.getElementById('workshop-close').addEventListener('click',()=>hideWorkshop());
-workshopBuy.addEventListener('click',buyItem);
+workshopBuy.addEventListener('click',()=>buyItem());
 function showToast(key,...args){
   var container=document.getElementById('toast-container');
   while(container.children.length>=3)container.removeChild(container.lastChild);
@@ -2814,8 +2817,8 @@ function resetBoard(){
   selected=null;mergeInProgress=false;trayQueue=[];
   preparedOffering=0;
   structureProgress={};salvage={tools:{}};
-  workshop={balance:0,free:WORKSHOP_FREE,purchases:1,entries:[]};
-  postWorkshop('workshopOpening',WORKSHOP_GRANT);
+  workshop={balance:0,purchases:WORKSHOP_CAP,entries:[],residentBounties:[]};
+  postWorkshop('workshopOpening',WORKSHOP_OPENING);
   armedTool=null;
   combatNow=combatRemainder=0;setBattleSpeed(1);
   document.getElementById('btn-modes').disabled=false;
@@ -3250,11 +3253,13 @@ function finishBlitz(){
 Object.assign(GAME_COPY.en,{
   walletTitle:'Wallet',walletBalance:n=>`Wallet: ${n} coins`,workshopTitle:'Workshop',
   workshopBalance:n=>`Workshop: ${n} coins`,workshopLedger:'Workshop ledger',workshopClose:'Close ledger',
-  workshopAllowance:(free,buy)=>`${free} free placements · ${buy} purchases left this wave`,
+  workshopAllowance:buy=>`${buy} purchases left this wave`,
   workshopOpening:'Opening grant',workshopSupply:'Wave supplies',workshopBonus:'Defense bonus',
   workshopOrder:'Guest order',workshopPurchase:'Piece purchase',workshopPlot:'Plot unlocked',
   workshopShelf:'Shelf expansion',workshopExpired:'Unused coins expired',
-  workshopFree:n=>`${n} free`,workshopNoFree:'No free placements left. More arrive after the wave.',
+  workshopPurchases:n=>`${n} left`,workshopUnavailable:'You need 12 workshop coins and a purchase slot.',
+  workshopRaidBounty:'Raid bounty',workshopResidentBounty:'Resident bounty',workshopHarvest:'Decree supplies',
+  trialsMode:'Workshop Trials',trialsDesc:'Three tactical maps with stage cards.',trialsBadge:'3 trials',
   workshopBuy:n=>`Buy · ${n}`,workshopBuyDetail:(name,price,left)=>`Buy ${name} for ${price} workshop coins · ${left} purchases left this wave`,
   walletToolStorage:'Saved inventory · unavailable in classic battles',
   gameSettings:'Settings',screenShake:'Screen shake',raidBanner:'Night raid incoming!',raidWaveLabel:(n,max)=>max?`Wave ${n} / ${max}`:`Wave ${n}`,
@@ -3299,11 +3304,13 @@ Object.assign(GAME_COPY.en,{
 Object.assign(GAME_COPY.zh,{
   walletTitle:'钱包',walletBalance:n=>`钱包：${n} 金币`,workshopTitle:'工坊币',
   workshopBalance:n=>`工坊币：${n}`,workshopLedger:'工坊账本',workshopClose:'关闭账本',
-  workshopAllowance:(free,buy)=>`免费放置 ${free} 次 · 本波还可采购 ${buy} 次`,
+  workshopAllowance:buy=>`本波还可采购 ${buy} 次`,
   workshopOpening:'开局配给',workshopSupply:'波后补给',workshopBonus:'防守补助',
   workshopOrder:'顾客订单',workshopPurchase:'采购棋子',workshopPlot:'解锁格子',
   workshopShelf:'扩建货架',workshopExpired:'未用工坊币已作废',
-  workshopFree:n=>`免费 ${n} 次`,workshopNoFree:'免费放置次数已用完，守过本波后补充。',
+  workshopPurchases:n=>`剩 ${n} 次`,workshopUnavailable:'需要 12 工坊币和一次采购额度。',
+  workshopRaidBounty:'夜袭赏金',workshopResidentBounty:'居民赏金',workshopHarvest:'法令补给',
+  trialsMode:'工坊试炼',trialsDesc:'三张战术地图，阶段卡三选一。',trialsBadge:'3 场试炼',
   workshopBuy:n=>`采购 · ${n}`,workshopBuyDetail:(name,price,left)=>`花 ${price} 工坊币采购${name} · 本波还可采购 ${left} 次`,
   walletToolStorage:'保存在局外库存 · 经典战斗不可用',
   gameSettings:'设置',screenShake:'屏幕震动',raidBanner:'夜袭即将来临！',raidWaveLabel:(n,max)=>max?`第 ${n} 波 / 共 ${max} 波`:`第 ${n} 波`,
@@ -3365,7 +3372,7 @@ async function startGame(){
     await initSprites();
     applyEquippedSkins();
     showView('mode-menu');
-    document.querySelectorAll('.mode-card').forEach(function(btn){btn.disabled=false;});
+    document.querySelectorAll('button.mode-card').forEach(function(btn){btn.disabled=false;});
     requestAnimationFrame(function(t){lastTime=t;animate(t);});
   }catch(e){
     console.error('Game init failed:',e);

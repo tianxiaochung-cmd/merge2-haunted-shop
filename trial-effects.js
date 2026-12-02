@@ -38,7 +38,7 @@ var TrialEffects = (function(){
       headings.set(shot.source,Math.atan2(shot.axis.c,shot.axis.r));
     return headings;
   }
-  function create(group,xy,camera,windTower){
+  function create(group,xy,camera,windTower,surface){
     const root = new THREE.Group(), frames = new Map(), owned = [];
     group.add(root);
     const materials = {};
@@ -57,7 +57,7 @@ var TrialEffects = (function(){
       const m = new THREE.Mesh(geo,material);m.rotation.x=-Math.PI/2;return m;
     }
     function ground(m,p,y=.09){m.position.copy(xy(p));m.position.y=y;}
-    const mouth=new THREE.Vector3();
+    const mouth=new THREE.Vector3(), windDepth=new THREE.Vector3();
     const pixelKinds = ['flame','wind','ray','spray','pulse','blast','offer','coin'];
     function frame(shot,kind){
       const view = new THREE.Group(), mat = materials[kind];
@@ -76,7 +76,8 @@ var TrialEffects = (function(){
         view.scale.setScalar(.54);view.add(model);
       } else if (pixelKinds.includes(kind)){
         // Keep a wind cast readable even when its muzzle is next to tall scenery.
-        const fxMat=new THREE.MeshBasicMaterial({transparent:true,depthTest:kind!=='wind',depthWrite:false,side:THREE.DoubleSide});
+        const fxMat=new THREE.MeshBasicMaterial({transparent:true,depthTest:kind!=='wind',fog:kind!=='wind',
+          depthWrite:false,side:THREE.DoubleSide});
         sprite=new THREE.Mesh(plane,fxMat);
         if (kind==='wind') sprite.renderOrder=10;
         sprite.visible=false;
@@ -173,15 +174,22 @@ var TrialEffects = (function(){
             view.position.copy(entry.launch);
             view.position.x+=axis.c*travel;view.position.z+=axis.r*travel;
             view.position.y+=(.02-entry.launch.y)*Math.min(1,progress*3.4);
-            growth=.38+.62*Math.min(1,progress*5.5);
+            growth=.62+.38*Math.min(1,progress*7);
           }
           if (ray||fire) view.rotation.y=-Math.atan2(axis.r,axis.c);
           if (marker) marker.visible=!pixel || !motion && !ray;
           if (pixel){
             const name=wind ? (shot.tier===8?'gale':'gust') : kind;
             const cue=pixel.cues[name], [w,h,x,y]=cue.box;
-            const unit=cue.px*(ray||fire||reward ? 1 : wind ? growth :
-              shot.manual ? .55 : shot.radius||shot.reach);
+            let unit=cue.px*(ray||fire||reward ? 1 : shot.manual ? .55 : shot.radius||shot.reach);
+            if(wind){
+              // Only the funnel is opaque enough to read, not the full atlas frame.
+              const depth=camera.isOrthographicCamera ? 1 :
+                -root.localToWorld(windDepth.copy(view.position)).applyMatrix4(camera.matrixWorldInverse).z;
+              const minUnit=(shot.tier===8?53:46)*2*depth/
+                (surface.clientHeight*camera.projectionMatrix.elements[5]*112);
+              unit=Math.max(cue.px,Math.min(.043,minUnit))*growth;
+            }
             sprite.visible=true;
             sprite.scale.set(w*unit,h*unit,1);
             if (cue.flat) sprite.position.set((x+w/2)*unit,0,(y+h/2)*unit);
