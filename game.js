@@ -2295,11 +2295,11 @@ function onCanvasPointerUp(e){
     }
     return;
   }
+  // The unit pressed on (residents and raiders keep walking) is a candidate, not an override: an empty
+  // plot still wins when the tap is nearer the plot's centre than the unit's body.
   var latched=pressedSite;pressedSite=null;
-  if(!target&&latched&&targetAvailable(latched)){
-    var lc=siteCenter(latched);
-    if(Math.hypot(e.clientX-lc.x,e.clientY-lc.y)<tapRadius()){chooseTarget(latched);return;}
-  }
+  if(target||!latched||!targetAvailable(latched))latched=null;
+  else{var lc=siteCenter(latched);if(Math.hypot(e.clientX-lc.x,e.clientY-lc.y)>=tapRadius())latched=null;}
   var tile=raycaster.intersectObjects(tileMeshes,false)[0]?.object.userData;
   var cell=tile&&plotIndex(tile.r,tile.c);
   // A tap whose ground point is an empty, open plot builds there, unless a piece is under the pointer
@@ -2307,7 +2307,7 @@ function onCanvasPointerUp(e){
   // centre of a resident, structure or raider it also hits than to the plot's centre. Without this,
   // tall scenery standing near a plot swallowed taps, and a stale selection only got cleared.
   if(tile&&!target&&buildable(cell)&&!board[tile.r][tile.c]){
-    var site=targetUnderPointer(e,null,false),plotAt=screenPoint(plotPos(cell));
+    var site=targetUnderPointer(e,null,false)||latched,plotAt=screenPoint(plotPos(cell));
     var plotGap=Math.hypot(e.clientX-plotAt.x,e.clientY-plotAt.y);
     if(site){
       var body=siteCenter(site);
@@ -2316,6 +2316,7 @@ function onCanvasPointerUp(e){
     if(selected||focusTarget)clearSelection();
     onTileClick(tile.r,tile.c);return;
   }
+  if(latched){chooseTarget(latched);return;}
   if(tile&&!target&&plotLocked(cell)){onTileClick(tile.r,tile.c);return;}
   var at=tile&&buildable(cell)&&screenPoint(plotPos(cell));
   var entity=targetUnderPointer(e,target,at&&Math.hypot(e.clientX-at.x,e.clientY-at.y)<9);
