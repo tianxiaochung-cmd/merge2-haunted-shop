@@ -1,4 +1,8 @@
-# Project Instructions
+---
+inclusion: always
+---
+
+# Visual effects and assets
 
 For new or revised visual effects, use the pixelfx skill and search the pixelfx
 catalog before implementing anything. Prefer an existing effect with palette,
