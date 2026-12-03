@@ -562,15 +562,12 @@ async function mergePair(p){
         assert.equal(await cash.textContent(),afterWave,'continuing this Endless run restores the same ledger without a second grant');
         await press(p.locator('#btn-modes'));
         assert.equal(await cash.textContent(),'351');
-        await press(p.locator('#open-shop'));
-        const product=p.locator('[data-offer="pumpkin"]');
-        await press(product);
-        assert.deepEqual(await balance(),[151,151]);
-        assert.ok(await p.evaluate(()=>shopState.owned.includes('pumpkin')));
-        await press(p.locator('#shop-tab-items'));
-        await press(p.locator('[data-offer="rainbow"]'));
+        // The cosmetics shop is closed in this build: no entry button and the menu wallet is not clickable.
+        assert.ok(await p.locator('#open-shop').isHidden());
+        assert.ok(await p.locator('#coins-display').isDisabled());
+        // Keep the rest of the flow on the same wallet state the old purchases produced.
+        await p.evaluate(()=>{coins=1;shopState.owned.push('pumpkin');shopState.inventory.rainbow=(shopState.inventory.rainbow||0)+1;persistGame();updateCoinsUI();});
         assert.deepEqual(await balance(),[1,1]);
-        await press(p.locator('#close-shop'));
 
         await startLevel(p,1);
         await p.locator('#map-veil').waitFor({state:'hidden'});
@@ -1358,10 +1355,12 @@ async function mergePair(p){
         const newTower=await boardPoint(p,plot.r,plot.c,true);await p.mouse.click(newTower.x,newTower.y);
         assert.deepEqual(await p.evaluate(()=>[toolStock('hammer'),workshop.balance,coins,toolStock('shuffle')]),[Infinity,0,211,1]);
         await p.locator('#btn-modes').click();
-        await p.locator('#open-shop').click();
-        await p.locator('#shop-tab-items').click();
-        assert.equal(await p.locator('[data-product="hammer"]').count(),0);
-        await p.keyboard.press('Escape');
+        if(await p.evaluate(()=>SHOP_OPEN)){
+          await p.locator('#open-shop').click();
+          await p.locator('#shop-tab-items').click();
+          assert.equal(await p.locator('[data-product="hammer"]').count(),0);
+          await p.keyboard.press('Escape');
+        }
         await p.evaluate(()=>startEndless(true));
         assert.ok(await p.evaluate(()=>structures.every(s=>s.hp===s.maxHp)&&workshop.balance===12&&toolStock('hammer')===Infinity));
       }else{
@@ -1414,7 +1413,8 @@ async function mergePair(p){
       });
       assert.deepEqual(sold,[true,true,'waiting']);
       await p.locator('#btn-modes').click();
-      await p.locator('#open-shop').click();
+      if(await p.evaluate(()=>SHOP_OPEN))await p.locator('#open-shop').click();
+      else await p.evaluate(()=>{SHOP_OPEN=true;openMetaShop();SHOP_OPEN=false;}); // shop art is still shipped, only its entry is hidden
       for(const cursor of ['pumpkin','bat','pointed','ghost']){
         await p.locator(`[data-offer="${cursor}"]`).click();
         assert.ok(await p.evaluate(id=>{
@@ -1991,13 +1991,15 @@ async function mergePair(p){
       await p.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.08&&Math.abs(camX)<.08);
       await frame(p);
       await p.locator('#btn-modes').click();
-      await p.locator('#open-shop').click();
-      await p.locator('#shop-tab-items').click();
-      await p.locator('.shop-good[data-rarity="legendary"] .shop-price').waitFor();
-      await p.screenshot({path:path.join(output,`${name}-shop.png`)});
-      await p.keyboard.press('Escape');
-      await waitDialogClosed(p,'#shop-overlay');
-      assert.equal(await p.evaluate(()=>document.activeElement.id),'open-shop');
+      if(await p.evaluate(()=>SHOP_OPEN)){
+        await p.locator('#open-shop').click();
+        await p.locator('#shop-tab-items').click();
+        await p.locator('.shop-good[data-rarity="legendary"] .shop-price').waitFor();
+        await p.screenshot({path:path.join(output,`${name}-shop.png`)});
+        await p.keyboard.press('Escape');
+        await waitDialogClosed(p,'#shop-overlay');
+        assert.equal(await p.evaluate(()=>document.activeElement.id),'open-shop');
+      }
       if(width===1920){
         await endless(p);
         const entries=new Set();

@@ -20,7 +20,7 @@ var ITEMS = [
 
 // No per-wave purchase cap: any workshop coins (including same-wave bounties) can be spent.
 var WORKSHOP_OPENING=48,WORKSHOP_GRANT=12,WORKSHOP_PRICE=12;
-var RESIDENT_SCALE=1.45;
+var RESIDENT_SCALE=1.45,RECYCLE_CONFIRM_TIER=5;
 // Tower damage multipliers vs raiders, by tier. Fitted on measured wave damage (maps 0–2, wave 3) so one
 // T(n+1) deals about 1.1x what two T(n) deal; merging two pieces is then an upgrade, not a downgrade.
 var TOWER_POWER=[0,1,3.9,3.3,3.8,7.3,2.8,13,22];
@@ -29,8 +29,12 @@ var TOWER_POWER=[0,1,3.9,3.3,3.8,7.3,2.8,13,22];
 var KILL_ENERGY={elite:20},KILL_ENERGY_BASE=10,WAVE_ENERGY_CAP=40;
 // Raider HP (boss included) in Levels mode, by level: 1–5 unchanged, then rising so stronger merged towers and
 // combat-charged shocks no longer make mid/late levels a free three-star. Fitted on real-tap replays (STEP14 §2.3.0).
-var LEVEL_HP_SCALE=[1,1,1,1,1,1.55,2.1,2.65,3.2,3.75,4.3,4.85,6,7.2,8.3,9.5,10.9,12.3,13.8,15.3];
-function levelHpScale(level){return LEVEL_HP_SCALE[Math.min(LEVEL_HP_SCALE.length,Math.max(1,level))-1];}
+var LEVEL_HP_SCALE=[1,1,1,1,1,1.55,2.1,2.65,3.2,3.75,4.3,4.85,6,7.2,8.3,9.5,10.9,11.5,11,11];
+// Map 11 covers the road unusually well, so its raiders get extra HP in Levels mode.
+var LEVEL_MAP_HP={11:1.25};
+function levelHpScale(level,map){
+  return LEVEL_HP_SCALE[Math.min(LEVEL_HP_SCALE.length,Math.max(1,level))-1]*(level>5?LEVEL_MAP_HP[map?.id]||1:1);
+}
 var RAID_BOUNTY={imp:5,flying:8,heavy:10,elite:20,boss:200};
 var GHOST_NAMES  = ['Boo','Casper Jr.','Mimi','Wisp','Spooky','Luna','Pip','Nox'];
 var ORDER_WEIGHTS= [{tier:1,w:40},{tier:2,w:30},{tier:3,w:20},{tier:4,w:10}];
@@ -1483,7 +1487,7 @@ function spawnRaidBatch(pace){
   raid.nextBatch=battleTime+3;
   kinds.forEach(function(kind,i){
     var imp=TD.enemy(kind,raid.number,raid.rank,mode==='levels'?battleMap:undefined),el=document.createElement('div');
-    if(mode==='levels'&&run?.level)imp.hp=imp.maxHp=Math.round(imp.hp*levelHpScale(run.level));
+    if(mode==='levels'&&run?.level)imp.hp=imp.maxHp=Math.round(imp.hp*levelHpScale(run.level,battleMap));
     el.className='imp imp-'+kind;el.dataset.kind=kind;el.setAttribute('aria-hidden','true');
     el.innerHTML='<progress class="imp-hp"></progress><span class="unit-hp-value" hidden></span><span class="unit-name" hidden></span><span class="imp-status"></span><span class="imp-possession" hidden><img alt=""><span></span></span>';
     imp.id=++battleEntityId;imp.enemy=true;imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
@@ -1915,6 +1919,14 @@ function drawSelection(point,width,height){
     updateText('selection-detail','');
   }
 }
+// Opens the nearest locked (not crack-blocked, not structure-occupied) plot so a displaced piece keeps a place.
+function reopenPlotFor(from){
+  var standing=new Set(structures.filter(site=>site.hp>0).map(site=>site.cell));
+  var spare=buildPlots().filter(cell=>plotLocked(cell)&&!blockedPlots.has(cell)&&!standing.has(cell)&&!board[rowOf(cell)][colOf(cell)]);
+  var cell=TD.nearest(spare,from,battleMap);
+  if(cell!==undefined)lockedCells.delete(plotKey(cell));
+  return cell;
+}
 function fixTowerPlots(animate){
   if(selected)clearSelRing();selected=null;
   for(var i of buildPlots()){
@@ -1922,7 +1934,15 @@ function fixTowerPlots(animate){
     if(!tower||buildable(i))continue;
     board[row][col]=null;
     var dest=TD.nearest(freePlots(),i,battleMap);
-    if(dest===undefined){removeFromScene(tower.mesh);showToast('relocationLost');continue;}
+    if(dest===undefined)dest=reopenPlotFor(i);
+    if(dest===undefined){
+      // No room left on the board: keep the piece on the shelf instead of destroying it.
+      var slot=mode==='endless'&&tower.tier?shelf.indexOf(null):-1;
+      removeFromScene(tower.mesh);
+      if(slot>=0&&slot<shelfSize){shelf[slot]={tier:tower.tier,...TD.funding(tower)};renderShopUI();showToast('shiftShelved',tower.tier);}
+      else showToast('relocationLost');
+      continue;
+    }
     var r=rowOf(dest),c=colOf(dest),from=tower.mesh.position.clone();
     board[r][c]=tower;tower.mesh.userData.r=r;tower.mesh.userData.c=c;
     tower.mesh.position.copy(cellPos(r,c));
@@ -1996,6 +2016,8 @@ function disposeTower(){
   if(!canPlay()||mergeInProgress||armedTool||!selected)return;
   var {r,c}=selected,tower=board[r][c];
   if(!tower?.tier){showToast('rainbowOnly');return;}
+  // High tiers cost many merges and recycling refunds nothing, so ask first.
+  if(tower.tier>=RECYCLE_CONFIRM_TIER&&!window.confirm(text('recyclePrompt',tower.tier)))return;
   var from=screenPoint(tower.mesh.position);
   var target=centerOf(recycleButton);
   if(!reducedMotion.matches)flyTo(from,target,0,tower.tier);
@@ -2855,8 +2877,9 @@ function showView(id){
   document.getElementById('btn-modes').hidden=id==='mode-menu';
   document.getElementById('shop-panel').hidden=mode!=='endless';
   document.getElementById('challenge-hud').hidden=!run;
-  shopEntry.hidden=id==='play-area';
+  shopEntry.hidden=!SHOP_OPEN||id==='play-area';
   coinsDisplay.setAttribute('aria-controls',id==='play-area'?'workshop-overlay':'shop-overlay');
+  coinsDisplay.disabled=id!=='play-area'&&!SHOP_OPEN;
   updateCoinsUI();
   if(renderer){
     var mount=document.getElementById(id==='play-area'?'canvas-wrapper':'home-scenery');
@@ -2984,12 +3007,14 @@ function startEndless(restart){
 var shopOverlay=document.getElementById('shop-overlay'),shopTab='cursor',shopReturnFocus,shopNotice;
 var shopTabs=document.getElementById('shop-tabs'),shopGoods=document.getElementById('shop-goods');
 var powerTools=document.getElementById('power-tools'),shopEntry=document.getElementById('open-shop');
+// The menu wallet has no income in this build, so the cosmetics shop stays closed (planned after submission).
+var SHOP_OPEN=false;
 var shopClose=document.getElementById('close-shop'),toolButtons={};
 var shopTabKeys={cursor:'shopCursor',board:'shopBoard',ghosts:'shopGhosts',pieces:'shopPieces',items:'shopItems'};
 function shopName(id){return text('shopNames')[id];}
 function getTotalStars(){return HauntedShop.totalStars(challengeProgress.levels.stars);}
 function openMetaShop(){
-  if(mode)return;
+  if(mode||!SHOP_OPEN)return;
   shopNotice=null;shopReturnFocus=document.activeElement;
   armTool(null);renderMetaShop();
   shopOverlay.classList.add('show');syncGameDialog();
@@ -3400,6 +3425,8 @@ Object.assign(GAME_COPY.en,{
   offerReward:(hp,energy)=>`Offering accepted. +${hp} HP · ${energy}% charge`,
   offerWait:n=>`Next offering in ${n}s.`,
   offerFull:'Health and charge are full. Keep the offering for later.',
+  shiftShelved:tier=>`No room after the shake-up: tier ${tier} moved to the shelf.`,
+  recyclePrompt:tier=>`Recycle this tier ${tier} piece? It is gone for good and returns no coins.`,
   recycleEmpty:'Piece recycled. No coins returned.',relocationLost:'No room to relocate a piece.',
   selectionLabel:'Selection',clearSelection:'Clear selection',selectionRange:n=>`Range: ${n.toFixed(2).replace(/\.?0+$/,'')} tiles`,
   attackCooldown:n=>`${n}s cooldown`,possessionTiming:'5s hold · 7s skill cooldown · 1.6s peck',
@@ -3451,7 +3478,7 @@ Object.assign(GAME_COPY.zh,{
   noBuildMoves:'放置步数已用完，仍可合成和防守。',defendWaves:n=>`守住 ${n} 波入侵。`,
   offerReward:(hp,energy)=>`上供成功。+${hp} 生命 · 能量 ${energy}%`,
   offerWait:n=>`还需 ${n} 秒才能再次上供。`,
-  offerFull:'生命和能量都已满，先留着这份供品。',recycleEmpty:'已回收棋子，不返还工坊币。',relocationLost:'没有空位可搬迁，已移除棋子。',
+  offerFull:'生命和能量都已满，先留着这份供品。',shiftShelved:tier=>`战场变动后没有空位：${tier} 阶棋子已放上货架。`,recyclePrompt:tier=>`确定回收这枚 ${tier} 阶棋子？回收后无法找回，也不返还工坊币。`,recycleEmpty:'已回收棋子，不返还工坊币。',relocationLost:'没有空位可搬迁，已移除棋子。',
   selectionLabel:'当前选择',clearSelection:'取消选择',selectionRange:n=>`射程：${n.toFixed(2).replace(/\.?0+$/,'')} 格`,
   attackCooldown:n=>`冷却 ${n} 秒`,possessionTiming:'附身 5 秒 · 技能冷却 7 秒 · 啄击 1.6 秒',
   possessedHost:'附身宿主',possessionWindup:'附身蓄势',

@@ -217,7 +217,8 @@ test('leaking a wave cannot farm a completion bonus or timed objective progress'
 test('only configured levels use a deadline; final rush intensifies and backs off after extra time',()=>{
   const {levels,pace}=load('levels.js','({levels:LEVELS,pace:finalRush})');
   assert.deepEqual(Array.from(levels.flatMap((level,i)=>level.seconds?[[i+1,level.seconds].join(':')]:[])),
-    ['10:135','11:120','13:120','15:120','17:110','18:90','20:90']);
+    // Same timed levels; limits widened for the raised mid/late raider HP (STEP14 §2.3.0).
+    ['10:135','11:120','13:140','15:160','17:170','18:150','20:260']);
   assert.ok(levels.every(l=>Boolean(l.moves)!==Boolean(l.seconds)));
   for(const [left,speed,cadence] of [[Infinity,1,1],[30001,1,1],[30000,1.12,1.2],
     [15000,1.22,1.4],[5000,1.35,1.7],[15001,1.12,1.2],[0,1,1]]){

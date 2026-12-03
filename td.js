@@ -142,14 +142,16 @@ var HauntedDefense = (function(){
     return candidates[Math.floor(random()*candidates.length)];
   }
   function pool(level,map){
-    var rates=level?weights[band(level)].slice():[24,22,16,13,10,7,5,3];
+    // Endless (no level): tiers 6–8 come mostly from merging; buying one is rare (2% total, was 15%).
+    var rates=level?weights[band(level)].slice():[27,25,20,16,10,1.4,.5,.1];
     if(rates.length>=5){
       var first=map.id-map.id%3,scores=routeScores.slice(first,first+3),score=routeScores[map.id];
       var ranged=score===Math.max(...scores),splash=score===Math.min(...scores);
       if(ranged!==splash){
         rates[0]-=2;
-        rates[ranged?2:1]+=rates.length===8?1:2;
-        if(rates.length===8)rates[ranged?5:6]++;
+        // Levels nudge a top tier; Endless keeps its tiny tier 6–8 odds and nudges tier 2/3 instead.
+        rates[ranged?2:1]+=rates.length===8&&level?1:2;
+        if(rates.length===8&&level)rates[ranged?5:6]++;
       }
     }
     return rates.map(function(w,i){return {tier:i+1,w:w};});
