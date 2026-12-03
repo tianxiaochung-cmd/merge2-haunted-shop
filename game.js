@@ -27,6 +27,10 @@ var TOWER_POWER=[0,1,3.9,3.3,3.8,7.3,2.8,13,22];
 // Pumpkin Shock charge from combat: each player kill +10 (elite +20), at most +40 per wave, so kills alone
 // refill it about every 2.5 waves. Offerings still charge on top. Values stay multiples of 5 (save format).
 var KILL_ENERGY={elite:20},KILL_ENERGY_BASE=10,WAVE_ENERGY_CAP=40;
+// Raider HP (boss included) in Levels mode, by level: 1–5 unchanged, then rising so stronger merged towers and
+// combat-charged shocks no longer make mid/late levels a free three-star. Fitted on real-tap replays (STEP14 §2.3.0).
+var LEVEL_HP_SCALE=[1,1,1,1,1,1.55,2.1,2.65,3.2,3.75,4.3,4.85,6,7.2,8.3,9.5,10.9,12.3,13.8,15.3];
+function levelHpScale(level){return LEVEL_HP_SCALE[Math.min(LEVEL_HP_SCALE.length,Math.max(1,level))-1];}
 var RAID_BOUNTY={imp:5,flying:8,heavy:10,elite:20,boss:200};
 var GHOST_NAMES  = ['Boo','Casper Jr.','Mimi','Wisp','Spooky','Luna','Pip','Nox'];
 var ORDER_WEIGHTS= [{tier:1,w:40},{tier:2,w:30},{tier:3,w:20},{tier:4,w:10}];
@@ -205,7 +209,8 @@ function bestTierIn(save){
 function persistGame(){
   if(progressReset)return;
   try{localStorage.setItem(SAVE_KEY,JSON.stringify(Object.assign({},endlessSave,challengeProgress,shopState,{
-    coins:coins,endlessStarted:!!endlessSave,raidWave:raidWave,raidBosses:raidBosses,raidShake:raidShake,endlessBest:endlessBest,levelMapIds:lastLevelMaps,
+    // A raid in progress is not saved, so store the wave as not yet started; leaving mid-wave replays it.
+    coins:coins,endlessStarted:!!endlessSave,raidWave:mode==='endless'&&raid?Math.max(0,raidWave-1):raidWave,raidBosses:raidBosses,raidShake:raidShake,endlessBest:endlessBest,levelMapIds:lastLevelMaps,
     offerReadyAt:Date.now()+offerRemaining
   })));}catch(e){}
 }
@@ -1226,8 +1231,6 @@ function mountActor(site){
     root.add(BattleScenery.residentBadge(top+.16),BattleScenery.residentRing(Math.max(.2,footprint*.62)));
   }
   mountTargetHit(site,root,Math.max(.47,footprint*.86),top-bottom+.05,bottom);
-  // The larger resident art must not widen its tap target over nearby pieces and plots.
-  if(site.resident){site.hit.scale.divideScalar(RESIDENT_SCALE);site.hit.position.y/=RESIDENT_SCALE;}
   if(site.kind==='boss'){
     var aura=site.aura=new THREE.Mesh(bossAuraGeometry,bossAuraMaterial);
     aura.rotation.x=-Math.PI/2;aura.position.y=.019;root.add(aura);
@@ -1292,6 +1295,7 @@ function retireTarget(site){
   if(document.activeElement===site.button)renderer.domElement.focus({preventScroll:true});
 }
 function lootCopy(reward){
+  if(reward.type==='coins')return text('salvageCoins',reward.value);
   return reward.type==='tool'?text('salvageTool',shopName(reward.value)):text('salvagePlot');
 }
 function damageStructure(site,damage){
@@ -1305,6 +1309,7 @@ function damageStructure(site,damage){
   BattleScenery.dispose(site.model);site.model=null;site.button.remove();site.vitals.remove();
   var {type,value}=site.reward;
   if(type==='tool'){salvage.tools[value]=(salvage.tools[value]||0)+1;renderTools();}
+  if(type==='coins')postWorkshop('workshopStructure',value);
   lockedCells.delete(plotKey(site.cell));
   updateTileLockedVisuals(true);
   if(!reducedMotion.matches)spawnParticles(site.x,.32,site.z,0xecc784,15,'pixelHit');
@@ -1316,6 +1321,7 @@ function postWorkshop(kind,delta){
   if(delta===0)return;
   workshop.balance+=delta;
   workshop.entries.push({kind,delta});
+  if(workshop.entries.length>200)workshop.entries.splice(0,workshop.entries.length-200);
   updateCoinsUI();
   if(workshopOverlay.classList.contains('show'))renderWorkshop();
 }
@@ -1477,6 +1483,7 @@ function spawnRaidBatch(pace){
   raid.nextBatch=battleTime+3;
   kinds.forEach(function(kind,i){
     var imp=TD.enemy(kind,raid.number,raid.rank,mode==='levels'?battleMap:undefined),el=document.createElement('div');
+    if(mode==='levels'&&run?.level)imp.hp=imp.maxHp=Math.round(imp.hp*levelHpScale(run.level));
     el.className='imp imp-'+kind;el.dataset.kind=kind;el.setAttribute('aria-hidden','true');
     el.innerHTML='<progress class="imp-hp"></progress><span class="unit-hp-value" hidden></span><span class="unit-name" hidden></span><span class="imp-status"></span><span class="imp-possession" hidden><img alt=""><span></span></span>';
     imp.id=++battleEntityId;imp.enemy=true;imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
@@ -1940,10 +1947,18 @@ function swapEndlessMap(){
   var remaining=battleMap.locks.filter(cell=>lockedCells.has(plotKey(cell))).length,previous=battleMap,pieces=boardPieces();
   clearSelection();cancelCanvasPointer();itemGroup.clear();
   clearClassicCombat();
-  battleMap=TD.chooseMap(1,battleMap.id,Math.random,TD.classicMaps);
+  // Only move to a map that can hold every piece; prefer the normal random pick among those.
+  var pool=TD.classicMaps.slice(0,3),roomy=pool.filter(m=>m.id!==battleMap.id&&m.build.length-m.structures.length>=pieces.length);
+  battleMap=roomy.length?roomy[Math.floor(Math.random()*roomy.length)]:TD.chooseMap(1,battleMap.id,Math.random,TD.classicMaps);
   loadStructures();mountStructures();
   board=newBoard();
   setPlotLocks(remaining);
+  // Open locked plots (not ones a standing structure occupies) until the pieces fit, instead of deleting them.
+  var standing=new Set(structures.filter(site=>site.hp>0).map(site=>site.cell));
+  for(var spare of buildPlots()){
+    if(freePlots().length>=pieces.length)break;
+    if(plotLocked(spare)&&!standing.has(spare))lockedCells.delete(plotKey(spare));
+  }
   putItems(pieces,previous);resetCamera();updateTileLockedVisuals();renderShopUI();
   showToast('newBattleMap',battleMap.id);saveGame();
 }
@@ -2053,6 +2068,7 @@ function deliverOffering(){
   if(!preparedOffering||!canPlay()||mergeInProgress||armedTool)return;
   var wait=offeringWait();
   if(wait){showToast('offerWait',wait);return;}
+  if(mode!=='blitz'&&hero.hp===10&&hero.energy===100){showToast('offerFull');return;}
   var recipe=offeringRecipeFor(preparedOffering),tier=preparedOffering,previous=hero.hp;
   preparedOffering=0;offerRemaining=OFFER_COOLDOWN_MS;
   hero.hp=Math.min(10,hero.hp+recipe.hp);hero.energy=Math.min(100,hero.energy+recipe.energy);
@@ -2133,7 +2149,22 @@ function itemUnderPointer(){
   }
   return null;
 }
-var tapBox=new THREE.Box3(),tapCenter=new THREE.Vector3();
+var tapBox=new THREE.Box3(),tapCenter=new THREE.Vector3(),pressedSite=null;
+function siteCenter(site){return screenPoint(tapBox.setFromObject(site.hit).getCenter(tapCenter));}
+function tapRadius(){
+  var a=screenPoint(plotPos(battleMap.build[0])),b=screenPoint(plotPos(battleMap.build[0]).add(new THREE.Vector3(CELL,0,0)));
+  return Math.max(22,Math.hypot(a.x-b.x,a.y-b.y)*.45);
+}
+// Nearest moving resident or raider whose body centre is within ~0.45 cell of the pointer on screen.
+function siteNearPointer(e){
+  var best=null,gap=tapRadius();
+  for(var site of sceneTargets()){
+    if(!site.hit||site.structure||!targetAvailable(site))continue;
+    var c=siteCenter(site),d=Math.hypot(e.clientX-c.x,e.clientY-c.y);
+    if(d<gap){best=site;gap=d;}
+  }
+  return best;
+}
 function targetUnderPointer(e,item,nearPlot){
   // With a piece under the pointer only raiders may compete for the tap; residents and scenery
   // standing in front of a piece used to steal taps meant for it.
@@ -2184,6 +2215,8 @@ function onCanvasPointerDown(e){
   pointerOrbits=e.button===2||e.shiftKey;
   pointRay(e);pointerItem=pointerOrbits?null:itemUnderPointer();
   if(pointerItem&&!armedTool&&targetUnderPointer(e,pointerItem))pointerItem=null;
+  // Residents and raiders keep walking between press and release; remember what was under the finger.
+  pressedSite=pointerItem||pointerOrbits?null:targetUnderPointer(e,null,false)||siteNearPointer(e);
   orbitDragging=pointerOrbits;
   orbitLastX=e.clientX; orbitLastY=e.clientY;
 }
@@ -2262,6 +2295,11 @@ function onCanvasPointerUp(e){
     }
     return;
   }
+  var latched=pressedSite;pressedSite=null;
+  if(!target&&latched&&targetAvailable(latched)){
+    var lc=siteCenter(latched);
+    if(Math.hypot(e.clientX-lc.x,e.clientY-lc.y)<tapRadius()){chooseTarget(latched);return;}
+  }
   var tile=raycaster.intersectObjects(tileMeshes,false)[0]?.object.userData;
   var cell=tile&&plotIndex(tile.r,tile.c);
   // A tap whose ground point is an empty, open plot builds there, unless a piece is under the pointer
@@ -2272,7 +2310,7 @@ function onCanvasPointerUp(e){
     var site=targetUnderPointer(e,null,false),plotAt=screenPoint(plotPos(cell));
     var plotGap=Math.hypot(e.clientX-plotAt.x,e.clientY-plotAt.y);
     if(site){
-      var body=screenPoint(tapBox.setFromObject(site.hit).getCenter(tapCenter));
+      var body=siteCenter(site);
       if(Math.hypot(e.clientX-body.x,e.clientY-body.y)<plotGap){chooseTarget(site);return;}
     }
     if(selected||focusTarget)clearSelection();
@@ -2863,6 +2901,7 @@ function showLevels(){
 function backToModes(){
   if(mergeInProgress&&!defeatedShopkeeper&&!run?.done)return;
   if(mapTransition)finishMapTransition();
+  if(mode==='endless'&&raid){raidWave=Math.max(0,raidWave-1);raid=null;}
   if(mode==='endless')saveGame();
   mode=null;run=null;workshop=null;
   clearSelection();
@@ -3359,12 +3398,13 @@ Object.assign(GAME_COPY.en,{
   noBuildMoves:'No placements left. You can still merge and defend.',defendWaves:n=>`Survive ${n} waves.`,
   offerReward:(hp,energy)=>`Offering accepted. +${hp} HP · ${energy}% charge`,
   offerWait:n=>`Next offering in ${n}s.`,
+  offerFull:'Health and charge are full. Keep the offering for later.',
   recycleEmpty:'Piece recycled. No coins returned.',relocationLost:'No room to relocate a piece.',
   selectionLabel:'Selection',clearSelection:'Clear selection',selectionRange:n=>`Range: ${n.toFixed(2).replace(/\.?0+$/,'')} tiles`,
   attackCooldown:n=>`${n}s cooldown`,possessionTiming:'5s hold · 7s skill cooldown · 1.6s peck',
   possessedHost:'Possessed host',possessionWindup:'Possession windup',
   hostImmune:'Cannot be possessed again this wave',
-  salvageTool:name=>`${name} ×1`,salvagePlot:'New build plot',structureHP:(n,max)=>`${n} / ${max} HP`,
+  salvageTool:name=>`${name} ×1`,salvagePlot:'New build plot',salvageCoins:n=>`+${n} workshop coins`,workshopStructure:'Structure salvage',structureHP:(n,max)=>`${n} / ${max} HP`,
   lamppost:'Lamppost',pumpkins:'Pumpkin pile',graves:'Gravestones',crate:'Supply crate',altar:'Ritual altar',cabin:'Abandoned cabin',
   tree:'Twisted tree',rocks:'Fieldstones',bush:'Thicket',
   unlockPlot:(r,c,cost)=>`Unlock plot ${r}, ${c} · ${cost} workshop coins`,
@@ -3410,12 +3450,12 @@ Object.assign(GAME_COPY.zh,{
   noBuildMoves:'放置步数已用完，仍可合成和防守。',defendWaves:n=>`守住 ${n} 波入侵。`,
   offerReward:(hp,energy)=>`上供成功。+${hp} 生命 · 能量 ${energy}%`,
   offerWait:n=>`还需 ${n} 秒才能再次上供。`,
-  recycleEmpty:'已回收棋子，不返还工坊币。',relocationLost:'没有空位可搬迁，已移除棋子。',
+  offerFull:'生命和能量都已满，先留着这份供品。',recycleEmpty:'已回收棋子，不返还工坊币。',relocationLost:'没有空位可搬迁，已移除棋子。',
   selectionLabel:'当前选择',clearSelection:'取消选择',selectionRange:n=>`射程：${n.toFixed(2).replace(/\.?0+$/,'')} 格`,
   attackCooldown:n=>`冷却 ${n} 秒`,possessionTiming:'附身 5 秒 · 技能冷却 7 秒 · 啄击 1.6 秒',
   possessedHost:'附身宿主',possessionWindup:'附身蓄势',
   hostImmune:'本波不会再次被附身',
-  salvageTool:name=>`${name} ×1`,salvagePlot:'新增建造格',structureHP:(n,max)=>`${n} / ${max} 生命`,
+  salvageTool:name=>`${name} ×1`,salvagePlot:'新增建造格',salvageCoins:n=>`+${n} 工坊币`,workshopStructure:'拆除建筑',structureHP:(n,max)=>`${n} / ${max} 生命`,
   lamppost:'灯柱',pumpkins:'南瓜堆',graves:'墓碑堆',crate:'补给木箱',altar:'仪式祭坛',cabin:'废弃小屋',
   tree:'枯树',rocks:'乱石堆',bush:'灌木丛',
   unlockPlot:(r,c,cost)=>`解锁格子 ${r}、${c} · ${cost} 工坊币`,
