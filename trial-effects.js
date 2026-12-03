@@ -2,9 +2,12 @@ var TrialEffects = (function(){
   const colors = {spray:0x9fe385,pulse:0x96edff,blast:0xff9473,
     flame:0xff9473,ray:0xc2dcff,head:0xffc073,ward:0xe9aaff};
   let pixel;
+  // Live pixelfx frames over http(s); the prebuilt atlas for file:// or whenever the module graph fails to load
+  // (e.g. a host that drops `_lib.js` files). Without one of the two, wind casts would have nothing to draw.
   if (location.protocol !== 'file:') import('./trial-pixelfx.mjs').then(mod=>{pixel=mod;})
-    .catch(error=>console.error('Unable to load pixelfx:',error));
-  else{
+    .catch(error=>{console.warn('pixelfx module unavailable, using attack atlas:',error);loadAtlas();});
+  else loadAtlas();
+  function loadAtlas(){
     const script=document.createElement('script');
     script.src='vendor/assets/attack-atlas.js';
     script.onload=()=>{

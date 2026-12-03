@@ -402,7 +402,6 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 }
 .tray-slot{display:flex;align-items:center;gap:6px;}
 .tray-label{font-size:11px;color:var(--dim);}
-#tray-purchases{display:block;color:var(--gold);white-space:nowrap;}
 .tray-item{width:34px;height:34px;border:1px solid var(--border);border-radius:4px;display:flex;align-items:center;justify-content:center;}
 .tray-item.current{border-color:#dfa676;box-shadow:inset 0 0 10px #e78c653b;}
 .tray-item .sprite{width:27px;height:27px;}
@@ -496,7 +495,6 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 }
 #workshop-ledger h2{font-size:19px;color:var(--orange);}
 #workshop-balance{color:var(--gold);font-weight:700;}
-#workshop-allowance{font-size:12px;color:var(--dim);}
 #workshop-entries{list-style:none;margin:0;padding:0;overflow:auto;}
 #workshop-entries li{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--border);}
 #workshop-close{min-height:44px;}
@@ -873,6 +871,7 @@ div[role="dialog"] h2{font-family:Kenney Future,system-ui,sans-serif;color:#ffdd
 #decree-cards{display:grid;grid-auto-rows:1fr;}
 .decree-card{min-height:46px;}
 #game-settings[open] .settings-options{animation:toast-in .18s ease both;}
+#reset-progress{display:block;width:100%;margin:4px 0 2px;min-height:28px;padding:4px 8px;font-size:12px;color:#ffb1a1;border-color:#8c4a45;}
 .toast{border-color:#b17d61;background:#292129;}
 
 [data-rarity="common"]{--rarity:#cbb3a3;}

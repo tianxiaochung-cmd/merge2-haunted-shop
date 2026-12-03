@@ -34,6 +34,7 @@
           <label id="shake-control" data-copy-title="screenShake" title="Screen shake">
             <input type="checkbox" id="raid-shake" checked><span data-copy="screenShake">Screen shake</span>
           </label>
+          <button type="button" id="reset-progress" class="btn btn-ghost" data-copy="resetProgress">Reset progress</button>
         </div>
       </details>
       <div id="language-home">
@@ -149,7 +150,7 @@
   <!-- tray -->
   <div id="tray">
     <div class="tray-slot">
-      <div class="tray-label"><span data-copy="trayCurrent">Up now</span><span id="tray-purchases"></span></div>
+      <div class="tray-label"><span data-copy="trayCurrent">Up now</span></div>
       <div class="tray-item current" id="tray-current"></div>
     </div>
     <img class="tray-arrow pixel-icon" data-pixel-icon="arrow" alt="">
@@ -190,7 +191,6 @@
   <section id="workshop-ledger">
     <h2 id="workshop-title" data-copy="workshopLedger">Workshop ledger</h2>
     <p id="workshop-balance"></p>
-    <p id="workshop-allowance"></p>
     <ol id="workshop-entries"></ol>
     <button type="button" class="btn btn-primary" id="workshop-close" data-copy="workshopClose">Close ledger</button>
   </section>

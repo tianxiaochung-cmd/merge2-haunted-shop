@@ -373,7 +373,7 @@ async function mergePair(p){
           startChallenge(1);
           Math.random=rng;
           finishMapTransition();
-          while(workshop.purchases){
+          while(workshop.balance>=WORKSHOP_PRICE&&freePlots().length){
             ensureTray();
             const reach=TrialCombat.rules[trayQueue[0]].reach;
             const cell=openingPlacement(seed,freePlots(),battleMap.path,reach,(cell,path,radius)=>
@@ -428,7 +428,7 @@ async function mergePair(p){
             };
             const deploy=()=>{
               const role=sequence[Math.min(2,Math.floor(run.cleared*3/TD.wavesFor(level)))];
-              while(workshop.purchases&&workshop.balance>=12&&run.moves>0&&freePlots().length){
+              while(workshop.balance>=12&&run.moves>0&&freePlots().length){
                 const tier=trayQueue[0];
                 const site=freePlots().reduce((x,y)=>coverage(x,tier,role)>=coverage(y,tier,role)?x:y);
                 buyItem(site);
@@ -481,12 +481,12 @@ async function mergePair(p){
         const ledger=p.locator('#workshop-overlay');
         const balance=()=>p.evaluate(()=>[coins,JSON.parse(localStorage.getItem(SAVE_KEY)).coins]);
         await endless(p);
-        assert.equal(await cash.textContent(),'24','a legacy wallet must not become the opening battle balance');
+        assert.equal(await cash.textContent(),'48','a legacy wallet must not become the opening battle balance');
         assert.ok(await p.locator('#open-shop').isHidden());
         assert.ok(await p.locator('[data-tool="rainbow"]').isHidden());
         await p.evaluate(()=>{resetRaid(Infinity);decree=null;renderGhosts();});
         await press(p.locator('#coins-display'));
-        assert.match(await p.locator('#workshop-ledger').innerText(),/Opening grant\s*\+24/);
+        assert.match(await p.locator('#workshop-ledger').innerText(),/Opening grant\s*\+48/);
         if(mobile)await press(p.locator('#workshop-close'));else await p.keyboard.press('Escape');
         await ledger.waitFor({state:'hidden'});
         assert.equal(await p.evaluate(()=>document.activeElement.id),'coins-display');
@@ -497,9 +497,9 @@ async function mergePair(p){
         const before=await p.evaluate(()=>boardPieces().length);
         const plot=await p.evaluate(()=>freePlots()[0]);
         await p.evaluate(cell=>onTileClick(rowOf(cell),colOf(cell)),plot);
-        assert.equal(await cash.textContent(),'12','an empty-plot purchase is not free');
+        assert.equal(await cash.textContent(),'36','an empty-plot purchase is not free');
         await press(p.locator('#btn-buy-item'));
-        assert.equal(await cash.textContent(),'0');
+        assert.equal(await cash.textContent(),'24');
         assert.equal(await p.evaluate(()=>boardPieces().length),before+2);
         await p.evaluate(()=>{
           const tierOne=boardPieces().find(piece=>piece.tier===1);
@@ -507,7 +507,12 @@ async function mergePair(p){
           renderGhosts(0);selected={r:tierOne.r,c:tierOne.c};
         });
         await press(p.locator('#ghost-0'));
+        assert.equal(await cash.textContent(),'30');
+        // No per-wave cap: the third and fourth purchases of the same wave go through.
+        await press(p.locator('#btn-buy-item'));
+        await press(p.locator('#btn-buy-item'));
         assert.equal(await cash.textContent(),'6');
+        assert.equal(await p.evaluate(()=>boardPieces().length),before+3,"serving used one piece; both extra buys landed");
         assert.ok(await p.locator('#btn-buy-item').isDisabled());
         await p.evaluate(()=>{
           const tierTwo=boardPieces().find(piece=>piece.tier===2);
@@ -569,27 +574,32 @@ async function mergePair(p){
 
         await startLevel(p,1);
         await p.locator('#map-veil').waitFor({state:'hidden'});
-        assert.equal(await cash.textContent(),'24');
+        assert.equal(await cash.textContent(),'48');
         await press(p.locator('#btn-buy-item'));
-        assert.equal(await cash.textContent(),'12','a low global balance cannot prevent a funded workshop purchase');
+        assert.equal(await cash.textContent(),'36','a low global balance cannot prevent a funded workshop purchase');
         await p.evaluate(()=>finishLevel());
         await press(p.locator('#challenge-actions').getByRole('button',{name:'Back to menu'}));
         await press(p.locator('#mode-blitz'));
-        assert.equal(await cash.textContent(),'24');
+        assert.equal(await cash.textContent(),'48');
         await press(p.locator('#btn-buy-item'));
         await p.evaluate(()=>{run.score=1234;tickChallenge(run.deadline);});
         assert.match(await p.locator('#challenge-dialog-content').innerText(),/1234/);
         assert.deepEqual(await p.evaluate(()=>[challengeProgress.levels.stars[1],challengeProgress.blitzBest,shopState.inventory.rainbow]),[3,1234,3]);
         assert.deepEqual(await balance(),[1,1]);
         await press(p.locator('#challenge-actions').getByRole('button',{name:'Play again'}));
-        assert.equal(await cash.textContent(),'24');
+        assert.equal(await cash.textContent(),'48');
         await press(p.locator('#btn-modes'));
         await endless(p);
         assert.equal(await cash.textContent(),afterWave,'a different mode cannot spend this Endless run’s coins');
-        await p.evaluate(()=>{hero.hp=1;startRaidWave();spawnRaidBatch({cadence:1});reachShop(raidImps[0]);});
+        await p.evaluate(()=>{raidWave=5;hero.hp=1;startRaidWave();spawnRaidBatch({cadence:1});reachShop(raidImps[0]);});
+        const bestBefore=await p.evaluate(()=>endlessBest);
         assert.deepEqual(await p.evaluate(()=>[workshop.balance,JSON.parse(localStorage.getItem(SAVE_KEY)).workshop.balance]),[0,0]);
         await press(p.locator('#btn-restart'));
-        assert.equal(await cash.textContent(),'24');
+        assert.equal(await cash.textContent(),'48');
+        assert.deepEqual(await p.evaluate(()=>[raidWave,raidBosses,hero.hp,JSON.parse(localStorage.getItem(SAVE_KEY)).raidWave]),[0,0,10,0],
+          'Play again starts Endless from wave 1');
+        assert.match(await p.locator('#raid-wave').innerText(),/Wave 1\b/);
+        assert.equal(await p.evaluate(()=>endlessBest),bestBefore,'best tier survives Play again');
         assert.deepEqual(await balance(),[1,1]);
         await p.context().close();
       }
@@ -1585,7 +1595,7 @@ async function mergePair(p){
     });
     assert.deepEqual(continued,{running:true,focus:true,dialog:false});
     await seeded(game,()=>game.evaluate(()=>{swapEndlessMap();saveGame();}));
-    assert.deepEqual(await game.evaluate(()=>[battleMap.id,board[0].length,board.length]),[1,7,7]);
+    assert.deepEqual(await game.evaluate(()=>[battleMap.id,board[0].length,board.length,TD.classicMaps[1].width,TD.classicMaps[1].height]).then(([id,w,h,mw,mh])=>[id,w===mw,h===mh]),[1,true,true]);
     assert.equal(await game.locator('#canvas-wrapper').evaluate(el=>el.classList.contains('pixel-woodland')),false);
     assert.deepEqual(await game.evaluate(()=>boardPieces().map(p=>p.tier).sort()),before);
     await game.waitForFunction(()=>Math.abs(camRadius-camTargetRadius)<.04);
@@ -1834,10 +1844,10 @@ async function mergePair(p){
         }
       }
       function deployBudget(){
-        while(workshop.purchases&&workshop.balance>=12&&freePlots().length)buyItem();
+        while(workshop.balance>=12&&freePlots().length)buyItem();
         for(let i=0;i<25;i++){
           const empty=freePlots();
-          if(empty.length&&workshop.purchases&&workshop.balance>=12&&run.moves!==0){
+          if(empty.length&&workshop.balance>=12&&run.moves!==0){
             const cell=empty.reduce((a,b)=>TD.distance(a,battleMap.path[4],battleMap)<
               TD.distance(b,battleMap.path[4],battleMap)?a:b);
             buyItem(cell);
@@ -1845,7 +1855,7 @@ async function mergePair(p){
           const groups=[1,2,3].map(tier=>boardPieces().filter(x=>x.tier===tier));
           const pair=groups.find(x=>x.length>=3)||(!empty.length&&groups.find(x=>x.length>=2));
           if(pair){doMerge(pair[0].r,pair[0].c,pair[1].r,pair[1].c);finishAnimation();}
-          if(!pair&&(!empty.length||!workshop.purchases||workshop.balance<12||run.moves===0))break;
+          if(!pair&&(!empty.length||workshop.balance<12||run.moves===0))break;
         }
       }
       function defend(level,policy){

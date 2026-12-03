@@ -18,7 +18,8 @@ var ITEMS = [
   { tier:8, mergeCoins:0,   orderReward:1500 },
 ];
 
-var WORKSHOP_OPENING=24,WORKSHOP_GRANT=12,WORKSHOP_PRICE=12,WORKSHOP_CAP=2;
+// No per-wave purchase cap: any workshop coins (including same-wave bounties) can be spent.
+var WORKSHOP_OPENING=48,WORKSHOP_GRANT=12,WORKSHOP_PRICE=12;
 var RAID_BOUNTY={imp:5,flying:8,heavy:10,elite:20,boss:200};
 var GHOST_NAMES  = ['Boo','Casper Jr.','Mimi','Wisp','Spooky','Luna','Pip','Nox'];
 var ORDER_WEIGHTS= [{tier:1,w:40},{tier:2,w:30},{tier:3,w:20},{tier:4,w:10}];
@@ -128,6 +129,8 @@ var decreeDateKey   = '';    // 'YYYY-MM-DD' of when decree was chosen
 
 // Night Raid
 var raidWave=0,raidBosses=0,raidShake=true;
+// Highest tier ever reached in Endless; survives Play again, cleared only by Reset progress.
+var endlessBest=0,progressReset=false;
 var raid=null,raidImps=[],raidNextAt=30,raidWarning=false,battleTime=0,battleWave=0;
 var endlessWaveCleared=false;
 var raidBannerUntil=0,raidShakeMotion,raidSignals=new Set();
@@ -173,12 +176,17 @@ function saveGame(){
       [i,{kind:n.kind,remaining:n.hp?0:Math.max(0,n.respawnAt-battleTime)}])),
     decree:decree, decreeDateKey:decreeDateKey,
   };
+  endlessBest=Math.max(endlessBest,bestTierIn(endlessSave));
   persistGame();
 }
 
+function bestTierIn(save){
+  return Math.max(0,...(save?.board||[]).map(piece=>piece.tier),...(save?.shelf||[]).filter(Number.isInteger));
+}
 function persistGame(){
+  if(progressReset)return;
   try{localStorage.setItem(SAVE_KEY,JSON.stringify(Object.assign({},endlessSave,challengeProgress,shopState,{
-    coins:coins,endlessStarted:!!endlessSave,raidWave:raidWave,raidBosses:raidBosses,raidShake:raidShake,levelMapIds:lastLevelMaps,
+    coins:coins,endlessStarted:!!endlessSave,raidWave:raidWave,raidBosses:raidBosses,raidShake:raidShake,endlessBest:endlessBest,levelMapIds:lastLevelMaps,
     offerReadyAt:Date.now()+offerRemaining
   })));}catch(e){}
 }
@@ -206,6 +214,8 @@ function loadSavedProgress(){
     lastLevelMaps=Array.isArray(data.levelMapIds)?data.levelMapIds.slice(0,4):[];
     document.getElementById('raid-shake').checked=raidShake;
     if(data.endlessStarted!==false&&Array.isArray(data.board))endlessSave=data;
+    // Saves from before endlessBest existed fall back to the strongest piece they still hold.
+    endlessBest=Math.max(Number.isSafeInteger(data.endlessBest)?data.endlessBest:0,bestTierIn(endlessSave));
     shopState=HauntedShop.read(data);
   }catch(e){}
 }
@@ -220,11 +230,10 @@ function restoreEndless(data){
   shelfExpandCost=data.shelfExpandCost||100;
   battleMap=TD.classicMaps[data.battleMapId]||TD.classicMaps[0];
   structureProgress=data.structureProgress&&typeof data.structureProgress==='object'?data.structureProgress:{};
-  if(Array.isArray(data.workshop?.entries)&&['balance','purchases'].every(function(key){
-    return Number.isSafeInteger(data.workshop[key])&&data.workshop[key]>=0;
-  })){
-    var {balance,purchases,entries,residentBounties}=data.workshop;
-    workshop={balance,purchases:Math.min(WORKSHOP_CAP,purchases),entries:structuredClone(entries),
+  // Older saves also carry a per-wave `purchases` count; it is ignored now that buying is uncapped.
+  if(Array.isArray(data.workshop?.entries)&&Number.isSafeInteger(data.workshop.balance)&&data.workshop.balance>=0){
+    var {balance,entries,residentBounties}=data.workshop;
+    workshop={balance,entries:structuredClone(entries),
       residentBounties:Array.isArray(residentBounties)?residentBounties.slice():[]};
     if(Array.isArray(data.trayQueue))trayQueue=data.trayQueue.filter(t=>Number.isInteger(t)&&t>=1&&t<=8).slice(0,2);
   }
@@ -1051,14 +1060,13 @@ function renderShopUI(){
 // ═══════════════════════════════════════════════════════════
 function buyItem(target=freePlots()[0]){
   if(!canPlay()||mergeInProgress||armedTool)return;
-  if(!workshop.purchases||workshop.balance<WORKSHOP_PRICE){showToast('workshopUnavailable');return;}
+  if(workshop.balance<WORKSHOP_PRICE){showToast('workshopUnavailable');return;}
   if(run?.level&&run.moves===0){showToast('noBuildMoves');return;}
   if(target===undefined){showToast('noRoom');return;}
   if(!buildable(target)||board[rowOf(target)][colOf(target)])return;
   ensureTray();
   var tier=trayQueue.shift();
   placeItemMesh(rowOf(target),colOf(target),tier,true);
-  workshop.purchases--;
   if(run?.level&&run.moves!==undefined){run.moves--;checkLevel();}
   postWorkshop('workshopPurchase',-WORKSHOP_PRICE);
   updateTrayUI();flashTile(rowOf(target),colOf(target));saveGame();
@@ -1272,13 +1280,11 @@ function postWorkshop(kind,delta){
   if(workshopOverlay.classList.contains('show'))renderWorkshop();
 }
 function advanceWorkshop(qualified){
-  workshop.purchases=WORKSHOP_CAP;
   postWorkshop('workshopSupply',WORKSHOP_GRANT);
   if(qualified)postWorkshop('workshopBonus',4);
   if(decree==='harvest')postWorkshop('workshopHarvest',4);
 }
 function closeWorkshopAccount(){
-  workshop.purchases=0;
   postWorkshop('workshopExpired',-workshop.balance);
   hideWorkshop(false);
 }
@@ -2041,6 +2047,12 @@ earlyButton.addEventListener('click',function(){
   if(!canPlay()||mode!=='endless'||!endlessWaveCleared||raid||raidWarning)return;
   raidNextAt=battleTime+5;startWarning();updateRaidHud();
 });
+document.getElementById('reset-progress').addEventListener('click',function(){
+  if(!window.confirm(text('resetProgressConfirm')))return;
+  progressReset=true;
+  try{localStorage.removeItem(SAVE_KEY);localStorage.removeItem(LEGACY_SAVE_KEY);}catch(e){}
+  location.reload();
+});
 document.getElementById('raid-shake').addEventListener('change',function(){
   raidShake=this.checked;
   if(!raidShake)raidShakeMotion?.cancel();
@@ -2435,15 +2447,13 @@ var workshopOverlay=document.getElementById('workshop-overlay'),workshopBuy=docu
 function updateWorkshopControls(){
   if(!mode||!workshop)return;
   var tier=trayQueue[0]||1;
-  updateText('tray-purchases',text('workshopPurchases',workshop.purchases));
   workshopBuy.textContent=text('workshopBuy',WORKSHOP_PRICE);
-  workshopBuy.title=text('workshopBuyDetail',itemName(tier),WORKSHOP_PRICE,workshop.purchases);
+  workshopBuy.title=text('workshopBuyDetail',itemName(tier),WORKSHOP_PRICE);
   workshopBuy.setAttribute('aria-label',workshopBuy.title);
-  workshopBuy.disabled=defeatedShopkeeper||!!run?.done||run?.moves===0||!workshop.purchases||workshop.balance<WORKSHOP_PRICE;
+  workshopBuy.disabled=defeatedShopkeeper||!!run?.done||run?.moves===0||workshop.balance<WORKSHOP_PRICE;
 }
 function renderWorkshop(){
   updateText('workshop-balance',text('workshopBalance',workshop.balance));
-  updateText('workshop-allowance',text('workshopAllowance',workshop.purchases));
   document.getElementById('workshop-entries').replaceChildren(...workshop.entries.slice().reverse().map(function(entry){
     var row=document.createElement('li'),reason=document.createElement('span'),value=document.createElement('strong');
     reason.textContent=text(entry.kind);
@@ -2670,7 +2680,7 @@ Object.assign(GAME_COPY.en,{
   offeringDeliver:'Give the offering to the shopkeeper',
   offeringDeliverNamed:name=>`Give the ${name} offering to the shopkeeper`,
   offeringBlitzReward:(points,hp,charge)=>`Offering accepted. +${points} points · +${hp} HP · ${charge}% charge`,
-  homeKicker:'The midnight shift',newRun:'New run',endlessTier:n=>`Current best: Tier ${n}`,
+  homeKicker:'The midnight shift',newRun:'New run',endlessTier:n=>`Best: Tier ${n}`,
   cameraControls:'Camera controls',zoomIn:'Zoom in',zoomOut:'Zoom out',
   rotateHint:'Turn your phone for a wider battlefield',dismissRotate:'Dismiss rotation tip',
   endlessDesc:'Merge, fill orders, and grow your shop.', levelsMode:'Levels',
@@ -2704,7 +2714,7 @@ Object.assign(GAME_COPY.zh,{
   offeringFailed:'合制失败，损失 1 枚棋子，另一枚已保留。',
   offeringDeliver:'把供品交给店主',offeringDeliverNamed:name=>`把${name}供品交给店主`,
   offeringBlitzReward:(points,hp,charge)=>`上供成功。+${points} 分 · +${hp} 生命 · 能量 ${charge}%`,
-  homeKicker:'午夜开门',newRun:'开启新局',endlessTier:n=>`当前最高：${n} 阶`,
+  homeKicker:'午夜开门',newRun:'开启新局',endlessTier:n=>`最高纪录：${n} 阶`,
   cameraControls:'视角控制',zoomIn:'放大',zoomOut:'缩小',
   rotateHint:'手机横屏可查看更多战场',dismissRotate:'关闭横屏提示',
   endlessDesc:'合成道具、招待客人，经营你的小店。', levelsMode:'关卡模式',
@@ -2751,8 +2761,7 @@ function showView(id){
   updateDecreeBadge();
 }
 function renderModeStatus(){
-  var tiers=(endlessSave?.board||[]).map(function(piece){return piece.tier;}).concat(endlessSave?.shelf||[]);
-  var bestTier=Math.max(0,...tiers);
+  var bestTier=endlessBest;
   document.getElementById('endless-status').textContent=text(bestTier?'endlessTier':endlessSave?'continueMode':'newRun',bestTier);
   document.getElementById('levels-status').textContent=text('levelCount',Object.keys(challengeProgress.levels.stars).length,LEVELS.length);
   document.getElementById('blitz-status').textContent=text('bestScore',challengeProgress.blitzBest);
@@ -2817,7 +2826,7 @@ function resetBoard(){
   selected=null;mergeInProgress=false;trayQueue=[];
   preparedOffering=0;
   structureProgress={};salvage={tools:{}};
-  workshop={balance:0,purchases:WORKSHOP_CAP,entries:[],residentBounties:[]};
+  workshop={balance:0,entries:[],residentBounties:[]};
   postWorkshop('workshopOpening',WORKSHOP_OPENING);
   armedTool=null;
   combatNow=combatRemainder=0;setBattleSpeed(1);
@@ -2853,6 +2862,7 @@ function startEndless(restart){
   if(data)restoreEndless(data);
   else{
     endlessWaveCleared=false;
+    raidWave=0;raidBosses=0;
     shelfSize=4;unlockCost=50;shelfExpandCost=100;shelf=Array(shelfSize).fill(null);
     battleMap=TD.classicMaps[0];board=newBoard();setPlotLocks(battleMap.locks.length);
     loadStructures();
@@ -3253,15 +3263,15 @@ function finishBlitz(){
 Object.assign(GAME_COPY.en,{
   walletTitle:'Wallet',walletBalance:n=>`Wallet: ${n} coins`,workshopTitle:'Workshop',
   workshopBalance:n=>`Workshop: ${n} coins`,workshopLedger:'Workshop ledger',workshopClose:'Close ledger',
-  workshopAllowance:buy=>`${buy} purchases left this wave`,
   workshopOpening:'Opening grant',workshopSupply:'Wave supplies',workshopBonus:'Defense bonus',
   workshopOrder:'Guest order',workshopPurchase:'Piece purchase',workshopPlot:'Plot unlocked',
   workshopShelf:'Shelf expansion',workshopExpired:'Unused coins expired',
-  workshopPurchases:n=>`${n} left`,workshopUnavailable:'You need 12 workshop coins and a purchase slot.',
+  workshopUnavailable:'You need 12 workshop coins.',
   workshopRaidBounty:'Raid bounty',workshopResidentBounty:'Resident bounty',workshopHarvest:'Decree supplies',
-  workshopBuy:n=>`Buy · ${n}`,workshopBuyDetail:(name,price,left)=>`Buy ${name} for ${price} workshop coins · ${left} purchases left this wave`,
+  workshopBuy:n=>`Buy · ${n}`,workshopBuyDetail:(name,price)=>`Buy ${name} for ${price} workshop coins`,
   walletToolStorage:'Saved inventory · unavailable in classic battles',
-  gameSettings:'Settings',screenShake:'Screen shake',raidBanner:'Night raid incoming!',raidWaveLabel:(n,max)=>max?`Wave ${n} / ${max}`:`Wave ${n}`,
+  gameSettings:'Settings',screenShake:'Screen shake',resetProgress:'Reset progress',
+  resetProgressConfirm:'Erase all progress: Endless run, best tier, level stars, coins and shop items? This cannot be undone.',raidBanner:'Night raid incoming!',raidWaveLabel:(n,max)=>max?`Wave ${n} / ${max}`:`Wave ${n}`,
   raidBatch:(i,total,n)=>`${i}/${total} batches · ${n} left`,raidBreak:n=>`Next wave in ${n}s`,
   impName:'Imp',heavyName:'Heavy Ghost',flyingName:'Flying Ghost',eliteName:'Horned Elite',bossName:'The Hollow King',bossIncoming:'BOSS INCOMING!',
   bossHealth:(n,max)=>`${n} / ${max} HP`,bossHealthLabel:'Boss health',bossShuffle:'The Hollow King reshaped the battlefield!',
@@ -3303,15 +3313,15 @@ Object.assign(GAME_COPY.en,{
 Object.assign(GAME_COPY.zh,{
   walletTitle:'钱包',walletBalance:n=>`钱包：${n} 金币`,workshopTitle:'工坊币',
   workshopBalance:n=>`工坊币：${n}`,workshopLedger:'工坊账本',workshopClose:'关闭账本',
-  workshopAllowance:buy=>`本波还可采购 ${buy} 次`,
   workshopOpening:'开局配给',workshopSupply:'波后补给',workshopBonus:'防守补助',
   workshopOrder:'顾客订单',workshopPurchase:'采购棋子',workshopPlot:'解锁格子',
   workshopShelf:'扩建货架',workshopExpired:'未用工坊币已作废',
-  workshopPurchases:n=>`剩 ${n} 次`,workshopUnavailable:'需要 12 工坊币和一次采购额度。',
+  workshopUnavailable:'需要 12 工坊币。',
   workshopRaidBounty:'夜袭赏金',workshopResidentBounty:'居民赏金',workshopHarvest:'法令补给',
-  workshopBuy:n=>`采购 · ${n}`,workshopBuyDetail:(name,price,left)=>`花 ${price} 工坊币采购${name} · 本波还可采购 ${left} 次`,
+  workshopBuy:n=>`采购 · ${n}`,workshopBuyDetail:(name,price)=>`花 ${price} 工坊币采购${name}`,
   walletToolStorage:'保存在局外库存 · 经典战斗不可用',
-  gameSettings:'设置',screenShake:'屏幕震动',raidBanner:'夜袭即将来临！',raidWaveLabel:(n,max)=>max?`第 ${n} 波 / 共 ${max} 波`:`第 ${n} 波`,
+  gameSettings:'设置',screenShake:'屏幕震动',resetProgress:'重置进度',
+  resetProgressConfirm:'将清除全部进度：无尽模式存档、最高纪录、关卡星级、金币和商店物品。此操作无法撤销，确定吗？',raidBanner:'夜袭即将来临！',raidWaveLabel:(n,max)=>max?`第 ${n} 波 / 共 ${max} 波`:`第 ${n} 波`,
   raidBatch:(i,total,n)=>`${i}/${total} 批 · 剩 ${n} 只`,raidBreak:n=>`下一波还有 ${n} 秒`,
   impName:'小鬼',heavyName:'胖鬼',flyingName:'飞鬼',eliteName:'长角精英',bossName:'空洞之王',bossIncoming:'BOSS 来袭！',
   bossHealth:(n,max)=>`${n} / ${max} 生命`,bossHealthLabel:'Boss 生命值',bossShuffle:'空洞之王打乱了战场！',
