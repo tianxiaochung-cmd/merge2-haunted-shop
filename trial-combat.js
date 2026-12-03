@@ -50,6 +50,8 @@ var TrialCombat = (function(TD){
     const slows = (e,amount,duration) => e.slow.push({amount,until:s.time+duration});
     function hit(e,n,tier,allowHost=false,shot){
       if (!(allowHost ? spawned(e) : targetable(e))) return false;
+      // Optional per-tier damage scaling for raiders (classic mode); scenery targets keep base damage.
+      if (tier && !e.type && profile.power) n *= profile.power(tier);
       const taken = Math.min(e.hp,n);
       if (profile.damage) profile.damage(e,taken,tier,shot);
       else {

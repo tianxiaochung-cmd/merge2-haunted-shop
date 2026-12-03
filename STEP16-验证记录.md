@@ -1,5 +1,7 @@
 # STEP16 验证记录
 
+> **状态（2026-12-03）：** 本记录中的试炼回放脚本（`step14-trial*.cjs`、`step16-replay.cjs`、`step16-castle-coverage.cjs` 等）和 `TRIAL_*` 开关已随试炼模式在 `d685f32` 移除，可从该提交之前的历史取回。现行门禁：`tests/rebuild-browser.cjs`（开局 27/27、三图 27/27、经济）、`tests/live-tornado-browser.cjs`、`tests/raid-traffic-browser.cjs`、`tests/grounding-browser.cjs`，以及 `node --test tests/*.test.cjs`（现为 36 项）。文中「800 HP」指 Boss 基础值；古堡 Boss 现为 `334`。
+
 ## 结论
 
 八阶攻击最初在 `step14-trial@440ce62` 发布到隔离试炼。本文保留首次验证、古堡覆盖专项和经典接入基线；最新结果见「古堡平衡修订」。已批准的攻击参数、试炼波表、初始塔、15 枚供货、工坊账本和经典存档均不变。

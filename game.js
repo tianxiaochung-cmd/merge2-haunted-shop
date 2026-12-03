@@ -21,6 +21,12 @@ var ITEMS = [
 // No per-wave purchase cap: any workshop coins (including same-wave bounties) can be spent.
 var WORKSHOP_OPENING=48,WORKSHOP_GRANT=12,WORKSHOP_PRICE=12;
 var RESIDENT_SCALE=1.45;
+// Tower damage multipliers vs raiders, by tier. Fitted on measured wave damage (maps 0–2, wave 3) so one
+// T(n+1) deals about 1.1x what two T(n) deal; merging two pieces is then an upgrade, not a downgrade.
+var TOWER_POWER=[0,1,3.9,3.3,3.8,7.3,2.8,13,22];
+// Pumpkin Shock charge from combat: each player kill +10 (elite +20), at most +40 per wave, so kills alone
+// refill it about every 2.5 waves. Offerings still charge on top. Values stay multiples of 5 (save format).
+var KILL_ENERGY={elite:20},KILL_ENERGY_BASE=10,WAVE_ENERGY_CAP=40;
 var RAID_BOUNTY={imp:5,flying:8,heavy:10,elite:20,boss:200};
 var GHOST_NAMES  = ['Boo','Casper Jr.','Mimi','Wisp','Spooky','Luna','Pip','Nox'];
 var ORDER_WEIGHTS= [{tier:1,w:40},{tier:2,w:30},{tier:3,w:20},{tier:4,w:10}];
@@ -1607,6 +1613,7 @@ function syncClassicCombat(){
       queue:true,moving:imp=>!imp.queued||imp.spawnsAt<=battleTime,
       entrySpeed:imp=>imp.spawnsAt===Infinity?Math.max(1.45,imp.speed):null,
       pace:()=>state.pace,
+      power:tier=>TOWER_POWER[tier]||1,
       worldTiming:spec=>({interval:1000/spec.rate,travel:spec.type==='beam'||spec.type==='gold'?0:spec.type==='homing'?360:240}),
       damage:applyTowerDamage
     });
@@ -1660,6 +1667,7 @@ function damageEnemy(imp,damage,paid=true){
   if(imp.hp>0)return;
   raid.defeated++;raid.earned+=imp.coins;
   if(paid)postWorkshop('workshopRaidBounty',RAID_BOUNTY[imp.combatKind]??RAID_BOUNTY[imp.kind]);
+  if(paid&&imp.kind!=='boss')chargeFromKill(imp);
   if(mode==='blitz')run.score+=imp.coins*10;
   dismissEnemy(imp,true);
   if(imp.kind==='boss'){
@@ -1669,6 +1677,14 @@ function damageEnemy(imp,damage,paid=true){
     raidMessage('bossDown','victory',battleTime+4);shakeRaid(true);playSound('bossDown');
   }else playSound('banish');
   persistRaid();
+}
+var shockResolving=false;
+function chargeFromKill(imp){
+  if(shockResolving)return; // a shock must not refill itself
+  var gain=Math.min(KILL_ENERGY[imp.kind]??KILL_ENERGY_BASE,WAVE_ENERGY_CAP-(raid.energy||0),100-hero.energy);
+  if(gain<=0)return;
+  raid.energy=(raid.energy||0)+gain;hero.energy+=gain;
+  if(hero.energy===100)showToast('shockCharged');
 }
 function dismissEnemy(imp,defeated){
   if(!reducedMotion.matches){
@@ -2061,7 +2077,7 @@ function pumpkinShock(){
   var targets=new Set(activeEnemies());
   targets.forEach(function(imp){
     if(!reducedMotion.matches)spawnParticles(imp.x,.36,imp.z,0xffcc60,7,'star_04');
-    state.combat.slows(imp,.5,3000);state.combat.hit(imp,60);
+    state.combat.slows(imp,.5,3000);shockResolving=true;state.combat.hit(imp,60);shockResolving=false;
   });
   var moving=raidImps.filter(e=>!e.queued&&e.hp);
   TD.raidKnockback(battleMap,moving,e=>targets.has(e)?1:0,-battleMap.leadIn);
@@ -3356,6 +3372,7 @@ Object.assign(GAME_COPY.en,{
   residentDefeated:kind=>`${text(kind)} defeated`,
   structureBroken:(kind,type,value)=>`${text(kind)} destroyed · ${lootCopy({type,value})}`,
   shockCast:'Pumpkin Shock!',shockWait:'Pumpkin Shock is charged. Wait for enemies to enter.',
+  shockCharged:'Pumpkin Shock ready! Tap the shopkeeper.',
   newBattleMap:id=>`Battlefield: ${text('mapNames',id)}`,
   mapNames:id=>['Ghost Trail','Fogwood Path','Pumpkin Maze','Graveyard Bend','Twilight Switchback','Blood Moon Arcade',
     'Lantern Causeway','Hollow Crossing','Witchlight Pass','Midnight Spiral','Crypt Ascent','The King’s Labyrinth'][id],
@@ -3405,7 +3422,7 @@ Object.assign(GAME_COPY.zh,{
   cat:'变异猫',raven:'乌鸦',skeleton:'骷髅',zombie:'僵尸',scarecrow:'稻草人',specter:'幽灵',vampire:'吸血鬼',
   residentDefeated:kind=>`${text(kind)}已击倒`,
   structureBroken:(kind,type,value)=>`${text(kind)}已摧毁 · ${lootCopy({type,value})}`,
-  shockCast:'南瓜冲击！',shockWait:'南瓜冲击已充满，等待怪物进场。',newBattleMap:id=>`战场：${text('mapNames',id)}`,
+  shockCast:'南瓜冲击！',shockWait:'南瓜冲击已充满，等待怪物进场。',shockCharged:'南瓜冲击已充满！点店主释放。',newBattleMap:id=>`战场：${text('mapNames',id)}`,
   mapNames:id=>['幽灵小径','雾林小道','南瓜迷宫','墓园弯道','暮色折径','血月回廊',
     '长灯堤道','空洞渡口','女巫隘道','午夜螺旋','地窖长坡','亡王迷宫'][id],
   endlessDesc:'布置炮塔、招待客人，守住你的小店。',blitzDesc:'连续合成、击退怪物，刷新最高分。'
