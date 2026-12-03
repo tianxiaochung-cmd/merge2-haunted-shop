@@ -306,7 +306,10 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 #shopkeeper{
   position:absolute;top:0;left:0;z-index:7;display:grid;justify-items:center;align-content:center;
   gap:2px;width:56px;min-height:56px;border:0;border-radius:6px;background:none;color:#fff0d3;
+  /* Only the keeper sprite is clickable; the vitals around it must not cover nearby build plots. */
+  pointer-events:none;
 }
+#shopkeeper .hero-body{pointer-events:auto;cursor:pointer;}
 #shopkeeper:focus-visible{outline:2px solid #ffe4a1;outline-offset:2px;}
 #shopkeeper.hero-ready,#shopkeeper.hero-offer{cursor:pointer;}
 #shopkeeper.hero-offer .hero-body,#shopkeeper:hover .hero-body{filter:brightness(1.16);}

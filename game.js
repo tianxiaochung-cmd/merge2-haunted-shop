@@ -20,6 +20,7 @@ var ITEMS = [
 
 // No per-wave purchase cap: any workshop coins (including same-wave bounties) can be spent.
 var WORKSHOP_OPENING=48,WORKSHOP_GRANT=12,WORKSHOP_PRICE=12;
+var RESIDENT_SCALE=1.45;
 var RAID_BOUNTY={imp:5,flying:8,heavy:10,elite:20,boss:200};
 var GHOST_NAMES  = ['Boo','Casper Jr.','Mimi','Wisp','Spooky','Luna','Pip','Nox'];
 var ORDER_WEIGHTS= [{tier:1,w:40},{tier:2,w:30},{tier:3,w:20},{tier:4,w:10}];
@@ -1058,7 +1059,24 @@ function renderShopUI(){
 // ═══════════════════════════════════════════════════════════
 //  COIN SPENDING
 // ═══════════════════════════════════════════════════════════
-function buyItem(target=freePlots()[0]){
+// Default spot for the Buy button: the free plot whose range reaches the most road cells for the queued
+// piece; ties go to the plot that first sees the road nearest the spawn. Tapping a plot builds exactly there.
+function bestBuildPlot(){
+  var plots=freePlots();
+  if(!plots.length)return undefined;
+  ensureTray();
+  var reach=TrialCombat.rules[trayQueue[0]].reach,path=battleMap.path,best,bestScore=-Infinity;
+  for(var cell of plots){
+    var score=0,last=-1;
+    path.forEach(function(step,i){
+      if(Math.hypot(rowOf(cell)-rowOf(step),colOf(cell)-colOf(step))<=reach){score++;last=i;}
+    });
+    score+=last/(path.length+1);
+    if(score>bestScore){best=cell;bestScore=score;}
+  }
+  return best;
+}
+function buyItem(target=bestBuildPlot()){
   if(!canPlay()||mergeInProgress||armedTool)return;
   if(workshop.balance<WORKSHOP_PRICE){showToast('workshopUnavailable');return;}
   if(run?.level&&run.moves===0){showToast('noBuildMoves');return;}
@@ -1184,10 +1202,14 @@ function mountActor(site){
   var root=site.actor=new THREE.Group();
   root.visible=false;root.add(rig.model);scene.add(root);
   if(site.resident){
+    // Residents were ~half a tower's height and blended into the flowers; scale them up and ring them.
+    root.scale.setScalar(RESIDENT_SCALE);
     BattleScenery.tintResident(rig.body);
-    root.add(BattleScenery.residentBadge(top+.16));
+    root.add(BattleScenery.residentBadge(top+.16),BattleScenery.residentRing(Math.max(.2,footprint*.62)));
   }
   mountTargetHit(site,root,Math.max(.47,footprint*.86),top-bottom+.05,bottom);
+  // The larger resident art must not widen its tap target over nearby pieces and plots.
+  if(site.resident){site.hit.scale.divideScalar(RESIDENT_SCALE);site.hit.position.y/=RESIDENT_SCALE;}
   if(site.kind==='boss'){
     var aura=site.aura=new THREE.Mesh(bossAuraGeometry,bossAuraMaterial);
     aura.rotation.x=-Math.PI/2;aura.position.y=.019;root.add(aura);
@@ -1737,7 +1759,7 @@ function drawBattle(alpha=1){
     npc.vitals.hidden=!(spot&&(focusTarget===npc||now-npc.lastHit<1800));
     if(!npc.vitals.hidden){
       vitals(npc.vitals,npc);
-      at(npc.vitals,npc.actor.position.x,npc.actor.position.y+npc.rig.size.top+.30,npc.actor.position.z,false);
+      at(npc.vitals,npc.actor.position.x,npc.actor.position.y+npc.rig.size.top*RESIDENT_SCALE+.30,npc.actor.position.z,false);
     }
   }
   for(var site of structures){
@@ -2083,8 +2105,11 @@ function itemUnderPointer(){
   }
   return null;
 }
+var tapBox=new THREE.Box3(),tapCenter=new THREE.Vector3();
 function targetUnderPointer(e,item,nearPlot){
-  var targets=sceneTargets().filter(site=>site.hit&&targetAvailable(site));
+  // With a piece under the pointer only raiders may compete for the tap; residents and scenery
+  // standing in front of a piece used to steal taps meant for it.
+  var targets=sceneTargets().filter(site=>site.hit&&targetAvailable(site)&&(!item||site.enemy));
   var hit=raycaster.intersectObjects(targets.map(site=>site.hit),false)[0];
   if(hit&&hit.distance<(item?.distance??Infinity))return hit.object.userData.site;
   if(e.pointerType!=='touch'||item||nearPlot)return null;
@@ -2211,6 +2236,20 @@ function onCanvasPointerUp(e){
   }
   var tile=raycaster.intersectObjects(tileMeshes,false)[0]?.object.userData;
   var cell=tile&&plotIndex(tile.r,tile.c);
+  // A tap whose ground point is an empty, open plot builds there, unless a piece is under the pointer
+  // (the ray through a piece's top can land on the empty plot behind it) or the tap is closer to the
+  // centre of a resident, structure or raider it also hits than to the plot's centre. Without this,
+  // tall scenery standing near a plot swallowed taps, and a stale selection only got cleared.
+  if(tile&&!target&&buildable(cell)&&!board[tile.r][tile.c]){
+    var site=targetUnderPointer(e,null,false),plotAt=screenPoint(plotPos(cell));
+    var plotGap=Math.hypot(e.clientX-plotAt.x,e.clientY-plotAt.y);
+    if(site){
+      var body=screenPoint(tapBox.setFromObject(site.hit).getCenter(tapCenter));
+      if(Math.hypot(e.clientX-body.x,e.clientY-body.y)<plotGap){chooseTarget(site);return;}
+    }
+    if(selected||focusTarget)clearSelection();
+    onTileClick(tile.r,tile.c);return;
+  }
   if(tile&&!target&&plotLocked(cell)){onTileClick(tile.r,tile.c);return;}
   var at=tile&&buildable(cell)&&screenPoint(plotPos(cell));
   var entity=targetUnderPointer(e,target,at&&Math.hypot(e.clientX-at.x,e.clientY-at.y)<9);

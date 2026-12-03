@@ -352,24 +352,34 @@ var BattleScenery=(function(){
     if(!friendlySign){
       var canvas=document.createElement('canvas');canvas.width=canvas.height=12;
       var ctx=canvas.getContext('2d');
-      ctx.fillStyle='#172d29';ctx.fillRect(1,2,10,8);ctx.fillRect(2,1,8,10);
-      ctx.fillStyle='#a8eea6';ctx.fillRect(4,3,4,2);ctx.fillRect(3,5,6,2);
+      ctx.fillStyle='#0f2a22';ctx.fillRect(1,2,10,8);ctx.fillRect(2,1,8,10);
+      ctx.fillStyle='#c8ffbe';ctx.fillRect(4,3,4,2);ctx.fillRect(3,5,6,2);
       ctx.fillRect(5,7,2,2);ctx.fillRect(8,3,1,2);
       friendlySign=new THREE.CanvasTexture(canvas);friendlySign.magFilter=THREE.NearestFilter;
       friendlySign.minFilter=THREE.NearestFilter;
       friendlySign=new THREE.SpriteMaterial({map:friendlySign,depthWrite:false});
     }
     var marker=new THREE.Sprite(friendlySign);
-    marker.name='Friendly resident badge';marker.position.y=y;marker.scale.set(.24,.24,1);
+    marker.name='Friendly resident badge';marker.position.y=y;marker.scale.set(.30,.30,1);
     return marker;
   }
   var residentMaterials=new WeakMap(),residentTint=new THREE.Color(0x7de0af);
+  // Bright ground ring that marks a neutral, roaming resident.
+  var residentRingGeometry,residentRingMaterial;
+  function residentRing(radius){
+    residentRingGeometry??=new THREE.RingGeometry(.78,1,28);
+    residentRingMaterial??=new THREE.MeshBasicMaterial({color:0x9df5b4,transparent:true,opacity:.8,depthWrite:false,side:THREE.DoubleSide});
+    var ring=new THREE.Mesh(residentRingGeometry,residentRingMaterial);
+    ring.name='Resident ground ring';ring.rotation.x=-Math.PI/2;ring.position.y=.025;ring.scale.setScalar(radius);
+    return ring;
+  }
   function tintResident(body){
     body.traverse(mesh=>{
       if(!mesh.isMesh)return;
       var base=mesh.material,friendly=residentMaterials.get(base);
       if(!friendly){
-        friendly=base.clone();friendly.color.lerp(residentTint,.36);
+        // A light touch only: residents keep their own colours so they read as characters, not scenery.
+        friendly=base.clone();friendly.color.lerp(residentTint,.12);
         friendly.name='Resident palette';residentMaterials.set(base,friendly);
       }
       mesh.material=friendly;
@@ -601,7 +611,7 @@ var BattleScenery=(function(){
     }
     return draw;
   }
-  return {build:build,destructible:destructible,lampHeading:lampHeading,character:character,residentBadge:residentBadge,
+  return {build:build,destructible:destructible,lampHeading:lampHeading,character:character,residentBadge:residentBadge,residentRing:residentRing,
     tintResident:tintResident,groundAt:groundAt,contactShadow:contactShadow,placeShadow:placeShadow,sunShadows:sunShadows,seatTower:seatTower,
     atlasReady:atlasReady,dispose:dispose,home:home};
 })();
