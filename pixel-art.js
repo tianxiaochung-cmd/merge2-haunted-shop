@@ -172,7 +172,9 @@ var PixelArt=(function(){
     settings:['.A.......','HHHHHHHHH','.A.......','.........','.......A.','HHHHHHHHH','.......A.','.........','.........'],
     shop:['..HHHHH..','.HHAHAHH.','HHAAHAAHH','AHAHHAHAH','.X.....X.','.XHHX..X.','.XHHXH.X.','.X.....X.','.XXXXXXX.'],
     'ghost-decree':['..HHHHH..','.HHHHHHH.','HHHHHHHHH','HHXHHHXHH','HHHHHHHHH','HHHHHHHHH','HHHHHHHHH','HXHHXHHXH','X.XX.XX.X'],
-    expansion:['HHHHHHHHH','H.......H','H...H...H','H...H...H','H.HHHHH.H','H...H...H','H...H...H','H.......H','HHHHHHHHH']
+    expansion:['HHHHHHHHH','H.......H','H...H...H','H...H...H','H.HHHHH.H','H...H...H','H...H...H','H.......H','HHHHHHHHH'],
+    'sound-on':['...H.....','..HH..A..','HHHH...A.','HHHH.A.A.','HHHH.A.A.','HHHH.A.A.','HHHH...A.','..HH..A..','...H.....'],
+    'sound-off':['...H.....','..HH.....','HHHH.X..X','HHHH..XX.','HHHH..XX.','HHHH..XX.','HHHH.X..X','..HH.....','...H.....']
   };
   function symbol(name,color){
     return raster(name,24,function(c){

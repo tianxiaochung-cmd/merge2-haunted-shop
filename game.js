@@ -67,20 +67,32 @@ function startMusic(){
   if(backgroundMusic.paused)backgroundMusic.play().catch(function(){});
 }
 
-var muteInput=document.getElementById('audio-muted');
-muteInput.checked=muted;
-muteInput.addEventListener('change',function(){
-  muted=muteInput.checked;
+// One mute state, two controls: the header speaker button and the checkbox in Settings stay in sync.
+var muteInput=document.getElementById('audio-muted'),soundToggle=document.getElementById('sound-toggle');
+function syncMuteControls(){
+  muteInput.checked=muted;
+  soundToggle.setAttribute('aria-pressed',muted?'true':'false');
+  soundToggle.classList.toggle('sound-muted',muted);
+  var icon=soundToggle.querySelector('img');
+  icon.dataset.pixelIcon=muted?'sound-off':'sound-on';
+  if(window.PixelArt)icon.src=PixelArt.icon(icon.dataset.pixelIcon);
+}
+function setMuted(next){
+  muted=next;
   try{localStorage.setItem('haunted-shop-muted',muted?'1':'0');}catch(e){}
+  syncMuteControls();
   if(!muted){startMusic();playSound('click');return;}
   raidSignals.forEach(function(signal){signal.stop();});raidSignals.clear();
   if(backgroundMusic)backgroundMusic.pause();
   playingSounds.forEach(function(clip){clip.pause();});playingSounds.clear();
-});
+}
+syncMuteControls();
+muteInput.addEventListener('change',function(){setMuted(muteInput.checked);});
+soundToggle.addEventListener('click',function(){setMuted(!muted);});
 document.addEventListener('click',function(e){
   var settings=document.getElementById('game-settings');
   if(settings.open&&!settings.contains(e.target))settings.open=false;
-  if(e.target.closest('#mute-control,#shake-control,#language-switch'))return;
+  if(e.target.closest('#mute-control,#sound-toggle,#shake-control,#language-switch'))return;
   startMusic();
   if(e.target.closest('button'))playSound('click');
 });

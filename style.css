@@ -108,6 +108,8 @@ body{background:var(--bg) url("vendor/assets/haunted-outskirts.svg") center/cove
 #audio-muted:checked,#raid-shake:checked{background-image:url("vendor/assets/kenney-ui/PNG/Default/check_square_color_checkmark.png");}
 #game-settings{position:relative;flex:none;z-index:22;}
 #game-settings summary{width:29px;height:28px;list-style:none;}
+#sound-toggle{display:inline-flex;align-items:center;justify-content:center;width:29px;height:28px;padding:0;}
+#sound-toggle.sound-muted{border-color:#8c4a45;background:#3a2328;}
 #game-settings summary::-webkit-details-marker{display:none;}
 .settings-options{
   position:absolute;top:calc(100% + 5px);right:0;min-width:118px;width:max-content;
@@ -645,7 +647,7 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
   #btn-modes,#game-settings summary,#language-home,#language-switch,#open-shop,
   #mute-control,#shake-control,#btn-reset-view,#power-tools .tool-btn,.btn,.shop-good button,
   #shop-tabs button,.shelf-slot,.imp{min-width:44px;min-height:44px;}
-  #game-settings summary,#btn-modes,#btn-reset-view{width:44px;height:44px;}
+  #game-settings summary,#sound-toggle,#btn-modes,#btn-reset-view{width:44px;height:44px;}
   #btn-reset-view{top:7px;bottom:auto;right:7px;}
   #raid-hud{right:57px;}
   #game-title{gap:4px;min-width:0;text-wrap:balance;}
@@ -666,8 +668,8 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
 
 @media(max-width:540px){
   #header{
-    display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;
-    grid-template-areas:"back title store settings language" "decree decree decree coins coins";
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto auto;
+    grid-template-areas:"back title store sound settings language" "decree decree decree coins coins coins";
     gap:3px 4px;
   }
   #header-right{display:contents;}
@@ -675,6 +677,7 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
   #game-title,#header:has(#btn-modes:not([hidden])) #game-title{grid-area:title;margin:0;}
   #header:not(:has(#btn-modes:not([hidden]))) #game-title{grid-column:1/3;}
   #open-shop{grid-area:store;}
+  #sound-toggle{grid-area:sound;}
   #game-settings{grid-area:settings;}
   #language-home{grid-area:language;}
   #decree-badge{grid-area:decree;justify-self:start;max-width:100%;}
@@ -697,7 +700,7 @@ html[lang="zh-CN"] #language-switch [lang="zh-CN"]{color:var(--gold);}
   #header-right{gap:8px;}
   #game-title{font-size:24px;}
   #game-title .sprite{width:25px;height:25px;}
-  #btn-modes,#game-settings summary,#language-home,#language-switch{width:42px;height:38px;}
+  #btn-modes,#game-settings summary,#sound-toggle,#language-home,#language-switch{width:42px;height:38px;}
   #open-shop{min-height:38px;font-size:13px;padding-inline:12px;}
   #coins-display{min-height:34px;font-size:15px;}
   #decree-badge{font-size:13px;}
