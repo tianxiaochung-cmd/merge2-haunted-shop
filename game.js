@@ -2409,10 +2409,8 @@ function onCanvasPointerUp(e){
   // centre of a resident, structure or raider it also hits than to the plot's centre. Without this,
   // tall scenery standing near a plot swallowed taps, and a stale selection only got cleared.
   if(tile&&!target&&buildable(cell)&&!board[tile.r][tile.c]){
-    // Tapping a unit drawn over an empty plot selects the unit; the tap must not fall through and build.
-    var direct=unitOnRay();
-    if(direct){chooseTarget(direct);return;}
-    var site=targetUnderPointer(e,null,false)||latched,plotAt=screenPoint(plotPos(cell));
+    // A unit the ray passes through is the first candidate; it still has to be nearer the tap than the plot centre.
+    var site=unitOnRay()||targetUnderPointer(e,null,false)||latched,plotAt=screenPoint(plotPos(cell));
     var plotGap=Math.hypot(e.clientX-plotAt.x,e.clientY-plotAt.y);
     if(site){
       var body=siteCenter(site);
