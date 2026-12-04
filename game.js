@@ -20,7 +20,7 @@ var ITEMS = [
 
 // No per-wave purchase cap: any workshop coins (including same-wave bounties) can be spent.
 var WORKSHOP_OPENING=48,WORKSHOP_GRANT=12,WORKSHOP_PRICE=12;
-var RESIDENT_SCALE=1.45,RECYCLE_CONFIRM_TIER=5;
+var RESIDENT_SCALE=.96,RECYCLE_CONFIRM_TIER=5;
 // Tower damage multipliers vs raiders, by tier. Fitted on measured wave damage (maps 0–2, wave 3) so one
 // T(n+1) deals about 1.1x what two T(n) deal; merging two pieces is then an upgrade, not a downgrade.
 var TOWER_POWER=[0,1,3.9,3.3,3.8,7.3,2.8,13,22];
@@ -163,6 +163,28 @@ var raid=null,raidImps=[],raidNextAt=30,raidWarning=false,battleTime=0,battleWav
 var endlessWaveCleared=false;
 var raidBannerUntil=0,raidShakeMotion,raidSignals=new Set();
 var OFFER_COOLDOWN_MS=20000,offerRemaining=0;
+// Offering request (STEP17 §1.5 minimal): a spirit asks for an offering of at least `tier` before its 20 s
+// patience runs out. Patience only drains while no raid wave is on (players are busy defending during waves).
+// Running out queues penalty raiders onto the next wave; they pay nothing when killed.
+var OFFER_PATIENCE_MS=20000,offerRequest=null,offerPenalty=null,offerRequestWave=0;
+function offerRequestTier(wave){return wave<=3?2:wave<=6?3:wave<=9?4:5;}
+function offerPenaltyKinds(tier){return tier<=2?['imp']:tier<=4?['imp','flying']:['imp','flying','heavy'];}
+function offerRequestsOn(){return mode==='levels'||mode==='endless';}
+function upcomingWave(){return mode==='endless'?raidWave+1:battleWave+1;}
+function tickOfferRequest(ms){
+  if(!offerRequestsOn()||raid||defeatedShopkeeper||run?.done||hero.hp<=0)return;
+  if(!offerRequest&&!offerPenalty&&offerRequestWave<upcomingWave()){
+    var tier=offerRequestTier(upcomingWave());
+    offerRequest={tier:tier,left:OFFER_PATIENCE_MS};offerRequestWave=upcomingWave();
+    offerRemaining=0;showToast('offerRequestOpen',tier);renderOffering();
+    return;
+  }
+  if(!offerRequest)return;
+  offerRequest.left=Math.max(0,offerRequest.left-ms);
+  if(offerRequest.left>0)return;
+  offerPenalty=offerPenaltyKinds(offerRequest.tier);offerRequest=null;
+  showToast('offerRequestLost',offerPenalty.length);playSound('warning');renderOffering();persistRaid();
+}
 var preparedOffering=0,offeringDraft=null;
 var blockedPlots=new Set(),releasedPlots=new Set(),tdMarks={};
 var classicCombat,classicEffects,battleEntityId=0;
@@ -199,6 +221,9 @@ function saveGame(){
     lockedCells:Array.from(lockedCells), battlefieldVersion:2,workshop:structuredClone(workshop),trayQueue:trayQueue.slice(),
     heroHp:hero.hp,heroEnergy:hero.energy,battleMapId:battleMap.id,battleEnded:defeatedShopkeeper,canRushWave:endlessWaveCleared,
     preparedOffering:preparedOffering,
+    // A wave in progress is replayed on reload, so its penalty raiders are stored as still pending.
+    offerRequest:offerRequest&&{...offerRequest},offerPenalty:offerPenalty||raid?.penalty||null,
+    offerRequestWave:raid?Math.min(offerRequestWave,raidWave):offerRequestWave,
     structureProgress:structureProgress,salvage:salvage,
     residentCooldowns:Object.fromEntries(residents.map((n,i)=>
       [i,{kind:n.kind,remaining:n.hp?0:Math.max(0,n.respawnAt-battleTime)}])),
@@ -254,6 +279,12 @@ function validPiece(piece,map){
     Number.isInteger(piece.tier)&&piece.tier>=0&&piece.tier<=8;
 }
 function restoreEndless(data){
+  var req=data.offerRequest;
+  offerRequest=req&&Number.isInteger(req.tier)&&req.tier>=2&&req.tier<=8&&req.left>0?
+    {tier:req.tier,left:Math.min(OFFER_PATIENCE_MS,req.left)}:null;
+  offerPenalty=Array.isArray(data.offerPenalty)&&data.offerPenalty.length&&data.offerPenalty.length<=3&&
+    data.offerPenalty.every(k=>['imp','flying','heavy'].includes(k))?data.offerPenalty.slice():null;
+  offerRequestWave=Number.isInteger(data.offerRequestWave)&&data.offerRequestWave>=0?data.offerRequestWave:0;
   shelfSize=data.shelfSize||4;
   unlockCost=data.unlockCost||50;
   shelfExpandCost=data.shelfExpandCost||100;
@@ -1230,12 +1261,14 @@ function mountActor(site){
   var root=site.actor=new THREE.Group();
   root.visible=false;root.add(rig.model);scene.add(root);
   if(site.resident){
-    // Residents were ~half a tower's height and blended into the flowers; scale them up and ring them.
+    // Residents keep the STEP13 envelope (at most ~1 road width); the tint and a small badge mark them,
+    // and the ground ring only appears when one is selected (focusRing).
     root.scale.setScalar(RESIDENT_SCALE);
     BattleScenery.tintResident(rig.body);
-    root.add(BattleScenery.residentBadge(top+.16),BattleScenery.residentRing(Math.max(.2,footprint*.62)));
-  }
-  mountTargetHit(site,root,Math.max(.47,footprint*.86),top-bottom+.05,bottom);
+    root.add(BattleScenery.residentBadge(top+.14));
+    // The tap box is wider than the slim body and reaches up over the badge, so taps on what is drawn land.
+    mountTargetHit(site,root,Math.max(.9,footprint*1.05),top-bottom+.34,bottom);
+  }else mountTargetHit(site,root,Math.max(.47,footprint*.86),top-bottom+.05,bottom);
   if(site.kind==='boss'){
     var aura=site.aura=new THREE.Mesh(bossAuraGeometry,bossAuraMaterial);
     aura.rotation.x=-Math.PI/2;aura.position.y=.019;root.add(aura);
@@ -1458,6 +1491,7 @@ function updateRaidHud(pace=RUSH_PACES[0]){
     var pending=raid.batches.slice(raid.batch).reduce(function(total,b){return total+b.length;},0);
     raidLabel('raid-left','raidBatch',raid.batch,raid.batches.length,raidImps.length+pending);
   }else raidLabel('raid-left','raidBreak',Math.max(0,Math.ceil((raidNextAt-battleTime)/pace.cadence)));
+  renderPatience();
   var boss=raidImps.find(function(imp){return imp.kind==='boss';});
   bossHud.hidden=!boss;
   if(boss){
@@ -1468,6 +1502,22 @@ function updateRaidHud(pace=RUSH_PACES[0]){
   }
   earlyButton.hidden=mode!=='endless';
   earlyButton.disabled=!endlessWaveCleared||!!raid||raidWarning||defeatedShopkeeper;
+}
+var patienceBox=document.getElementById('offer-patience');
+function renderPatience(){
+  var show=offerRequestsOn()&&!run?.done&&!defeatedShopkeeper&&(offerRequest||offerPenalty);
+  patienceBox.hidden=!show;
+  offeringButton.toggleAttribute('data-wanted',!!(show&&offerRequest));
+  if(!show)return;
+  var tier=offerRequest?.tier,secs=offerRequest?Math.ceil(offerRequest.left/1000):0;
+  var state=!offerRequest?'lost':raid?'paused':offerRequest.left<=5000?'warn':'run';
+  if(patienceBox.dataset.state!==state)patienceBox.dataset.state=state;
+  var key=state==='lost'?['patienceLost',offerPenalty.length]:[state==='paused'?'patiencePaused':'patienceWant',tier,secs];
+  raidLabel('offer-patience-text',...key);
+  var img=patienceBox.firstElementChild,src=offerRequest?pieceIcon(tier):PixelArt.icon('time');
+  if(img.getAttribute('src')!==src)img.src=src;
+  var bar=document.getElementById('offer-patience-bar'),value=offerRequest?offerRequest.left/1000:0;
+  if(Math.abs(bar.value-value)>.05)bar.value=value;
 }
 function startWarning(){
   if(defeatedShopkeeper||hero.hp<=0||run?.done)return;
@@ -1481,36 +1531,47 @@ function startRaidWave(){
   var rank=1+(run?.level?TD.band(run.level):Math.min(3,Math.floor((number-1)/3)));
   raid={number:number,rank:rank,batches:TD.wavePlan(number,rank),batch:0,nextBatch:battleTime,defeated:0,earned:0,bossDrop:null,bossWon:false};
   raidWarning=false;raidFlash.className='';raidBanner.hidden=true;
+  if(offerPenalty){raid.penalty=offerPenalty;offerPenalty=null;spawnOfferPenalty(raid.penalty);}
   raidWrapper.classList.add('raid-active');persistRaid();
 }
 function spawnRaidBatch(pace){
   var kinds=raid.batches[raid.batch++],boss=kinds.includes('boss');
   raid.nextBatch=battleTime+3;
-  kinds.forEach(function(kind,i){
-    var imp=TD.enemy(kind,raid.number,raid.rank,mode==='levels'?battleMap:undefined),el=document.createElement('div');
-    if(mode==='levels'&&run?.level)imp.hp=imp.maxHp=Math.round(imp.hp*levelHpScale(run.level,battleMap));
-    el.className='imp imp-'+kind;el.dataset.kind=kind;el.setAttribute('aria-hidden','true');
-    el.innerHTML='<progress class="imp-hp"></progress><span class="unit-hp-value" hidden></span><span class="unit-name" hidden></span><span class="imp-status"></span><span class="imp-possession" hidden><img alt=""><span></span></span>';
-    imp.id=++battleEntityId;imp.enemy=true;imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
-    // Classic's additional raiders use the same combat classes as the trial roster.
-    imp.combatKind=({raven:'flying',zombie:'heavy'})[kind]||(['heavy','flying','elite','boss'].includes(kind)?kind:'imp');
-    imp.speed=TD.classicRaidSpeed(kind,imp.speed,battleMap,raid.number);
-    imp.possessionBadge=el.querySelector('.imp-possession');
-    imp.possessionBadge.firstElementChild.src=pieceIcon(3);
-    imp.arrivesAt=battleTime+i*.46/pace.cadence;
-    imp.spawnsAt=Infinity;
-    imp.queued=true;
-    imp.progress=-battleMap.leadIn-1.10;pathPosition(imp);
-    el.dataset.arrival='house';
-    el.hidden=true;raidActors.appendChild(el);raidImps.push(imp);
-    mountActor(imp);mountTarget(imp);
-  });
+  kinds.forEach(function(kind,i){spawnRaider(kind,battleTime+i*.46/pace.cadence);});
   if(boss){
     raidBosses++;persistRaid();
     raidMessage('bossIncoming','boss',battleTime+3.2);raidFlash.className='raid-boss-flash';
     playRaidSignal(true);shakeRaid(true);shiftBattlefield(3+Math.floor(Math.random()*3));
     showToast('bossShuffle');
   }else{playSound('warning');shakeRaid(false);}
+}
+// Penalty raiders from an impatient spirit join the wave 1.2 s in, one every 0.6 s, and pay nothing.
+function spawnOfferPenalty(kinds){
+  kinds.forEach(function(kind,i){
+    var imp=spawnRaider(kind,battleTime+1.2+i*.6);
+    imp.penalty=true;imp.coins=0;imp.el.classList.add('imp-penalty');
+  });
+  showToast('offerPenaltyArrive',kinds.length);
+}
+function spawnRaider(kind,arrivesAt){
+  var imp=TD.enemy(kind,raid.number,raid.rank,mode==='levels'?battleMap:undefined),el=document.createElement('div');
+  if(mode==='levels'&&run?.level)imp.hp=imp.maxHp=Math.round(imp.hp*levelHpScale(run.level,battleMap));
+  el.className='imp imp-'+kind;el.dataset.kind=kind;el.setAttribute('aria-hidden','true');
+  el.innerHTML='<progress class="imp-hp"></progress><span class="unit-hp-value" hidden></span><span class="unit-name" hidden></span><span class="imp-status"></span><span class="imp-possession" hidden><img alt=""><span></span></span>';
+  imp.id=++battleEntityId;imp.enemy=true;imp.el=el;imp.bar=el.querySelector('progress');imp.bar.max=imp.bar.value=imp.hp;
+  // Classic's additional raiders use the same combat classes as the trial roster.
+  imp.combatKind=({raven:'flying',zombie:'heavy'})[kind]||(['heavy','flying','elite','boss'].includes(kind)?kind:'imp');
+  imp.speed=TD.classicRaidSpeed(kind,imp.speed,battleMap,raid.number);
+  imp.possessionBadge=el.querySelector('.imp-possession');
+  imp.possessionBadge.firstElementChild.src=pieceIcon(3);
+  imp.arrivesAt=arrivesAt;
+  imp.spawnsAt=Infinity;
+  imp.queued=true;
+  imp.progress=-battleMap.leadIn-1.10;pathPosition(imp);
+  el.dataset.arrival='house';
+  el.hidden=true;raidActors.appendChild(el);raidImps.push(imp);
+  mountActor(imp);mountTarget(imp);
+  return imp;
 }
 function pathPosition(imp){
   Object.assign(imp,TD.routePoint(battleMap,imp.progress));
@@ -1677,7 +1738,8 @@ function damageEnemy(imp,damage,paid=true){
     }
   }
   if(imp.hp>0)return;
-  raid.defeated++;raid.earned+=imp.coins;
+  if(imp.penalty)paid=false;
+  else{raid.defeated++;raid.earned+=imp.coins;}
   if(paid)postWorkshop('workshopRaidBounty',RAID_BOUNTY[imp.combatKind]??RAID_BOUNTY[imp.kind]);
   if(paid&&imp.kind!=='boss')chargeFromKill(imp);
   if(mode==='blitz')run.score+=imp.coins*10;
@@ -1930,6 +1992,7 @@ function reopenPlotFor(from){
 }
 function fixTowerPlots(animate){
   if(selected)clearSelRing();selected=null;
+  var kept=0;
   for(var i of buildPlots()){
     var row=rowOf(i),col=colOf(i),tower=board[row][col];
     if(!tower||buildable(i))continue;
@@ -1946,7 +2009,7 @@ function fixTowerPlots(animate){
       }
       // Board, locked plots and shelf are all full: the piece keeps its plot and the crack skips it.
       blockedPlots.delete(i);releasedPlots.delete(i);lockedCells.delete(plotKey(i));
-      board[row][col]=tower;showToast('shiftKept');
+      board[row][col]=tower;kept++;
       continue;
     }
     var r=rowOf(dest),c=colOf(dest),from=tower.mesh.position.clone();
@@ -1955,6 +2018,7 @@ function fixTowerPlots(animate){
     if(animate&&!reducedMotion.matches&&tower.tier)
       flyTo(screenPoint(from),screenPoint(tower.mesh.position),0,tower.tier);
   }
+  if(kept)showToast('shiftKept');
   classicCombat?.combat.prune();
 }
 function shiftBattlefield(count){
@@ -2096,8 +2160,10 @@ function deliverOffering(){
   if(!preparedOffering||!canPlay()||mergeInProgress||armedTool)return;
   var wait=offeringWait();
   if(wait){showToast('offerWait',wait);return;}
-  if(mode!=='blitz'&&hero.hp===10&&hero.energy===100){showToast('offerFull');return;}
+  var meets=offerRequest&&preparedOffering>=offerRequest.tier;
+  if(mode!=='blitz'&&!meets&&hero.hp===10&&hero.energy===100){showToast('offerFull');return;}
   var recipe=offeringRecipeFor(preparedOffering),tier=preparedOffering,previous=hero.hp;
+  if(meets){offerRequest=null;showToast('offerRequestMet');}
   preparedOffering=0;offerRemaining=OFFER_COOLDOWN_MS;
   hero.hp=Math.min(10,hero.hp+recipe.hp);hero.energy=Math.min(100,hero.energy+recipe.energy);
   if(mode==='blitz')run.score+=recipe.coins*10;
@@ -2194,10 +2260,13 @@ function siteNearPointer(e){
   return best;
 }
 function targetUnderPointer(e,item,nearPlot){
-  // With a piece under the pointer only raiders may compete for the tap; residents and scenery
-  // standing in front of a piece used to steal taps meant for it.
-  var targets=sceneTargets().filter(site=>site.hit&&targetAvailable(site)&&(!item||site.enemy));
-  var hit=raycaster.intersectObjects(targets.map(site=>site.hit),false)[0];
+  // With a piece under the pointer only units (raiders, residents) compete for the tap, by depth: whichever the
+  // ray reaches first wins. Scenery standing in front of a piece used to steal taps meant for it.
+  var targets=sceneTargets().filter(site=>site.hit&&targetAvailable(site)&&(!item||site.enemy||site.resident));
+  // A raider or resident on the ray wins over scenery on the same ray (scenery tap boxes are wider than the
+  // thin lampposts and trees they stand for, so they used to swallow taps on a unit drawn beside them).
+  var hits=raycaster.intersectObjects(targets.map(site=>site.hit),false);
+  var hit=hits.find(h=>!h.object.userData.site.structure)||hits[0];
   if(hit&&hit.distance<(item?.distance??Infinity))return hit.object.userData.site;
   if(e.pointerType!=='touch'||item||nearPlot)return null;
   // Keep small world models tappable without intercepting drags or pinch gestures.
@@ -2211,6 +2280,11 @@ function targetUnderPointer(e,item,nearPlot){
   return nearest;
 }
 
+// A raider or resident the ray actually passes through (not scenery, not a nearby guess).
+function unitOnRay(){
+  var units=sceneTargets().filter(site=>site.hit&&!site.structure&&targetAvailable(site));
+  return raycaster.intersectObjects(units.map(site=>site.hit),false)[0]?.object.userData.site||null;
+}
 function pointRay(e){
   var ndc=canvasNDC(e);ndcPointer.set(ndc.x,ndc.y);
   raycaster.setFromCamera(ndcPointer,camera);
@@ -2335,6 +2409,9 @@ function onCanvasPointerUp(e){
   // centre of a resident, structure or raider it also hits than to the plot's centre. Without this,
   // tall scenery standing near a plot swallowed taps, and a stale selection only got cleared.
   if(tile&&!target&&buildable(cell)&&!board[tile.r][tile.c]){
+    // Tapping a unit drawn over an empty plot selects the unit; the tap must not fall through and build.
+    var direct=unitOnRay();
+    if(direct){chooseTarget(direct);return;}
     var site=targetUnderPointer(e,null,false)||latched,plotAt=screenPoint(plotPos(cell));
     var plotGap=Math.hypot(e.clientX-plotAt.x,e.clientY-plotAt.y);
     if(site){
@@ -2526,6 +2603,7 @@ function stepCombat(wallMs){
     var before=combatNow;
     combatNow+=COMBAT_STEP;
     offerRemaining=Math.max(0,offerRemaining-COMBAT_STEP);
+    tickOfferRequest(COMBAT_STEP/battleSpeed);
     var dt=COMBAT_STEP/1000,active=animQueue;animQueue=[];
     active.forEach(function(tw){if(!tw.update(dt))animQueue.push(tw);});
     idleT+=dt;
@@ -2747,8 +2825,13 @@ function initThree(){
   renderer.setClearColor(0x13121a,0);
   wrapper.appendChild(renderer.domElement);
   scene=new THREE.Scene();
-  focusRing=new THREE.Mesh(new THREE.RingGeometry(.44,.49,40),
-    new THREE.MeshBasicMaterial({color:0xffca6c,depthWrite:false}));
+  // Selected-target ring: a bright band on a dark outline so it reads on grass, road and small phone screens.
+  focusRing=new THREE.Group();
+  var ringEdge=new THREE.Mesh(new THREE.RingGeometry(.38,.60,40),
+    new THREE.MeshBasicMaterial({color:0x1a0f1c,transparent:true,opacity:.62,depthWrite:false}));
+  var ringBand=new THREE.Mesh(new THREE.RingGeometry(.42,.55,40),
+    new THREE.MeshBasicMaterial({color:0xffd27a,depthWrite:false}));
+  ringBand.position.z=.002;focusRing.add(ringEdge,ringBand);
   focusRing.rotation.x=-Math.PI/2;focusRing.visible=false;scene.add(focusRing);
   camera=new THREE.PerspectiveCamera(52,rW/(rH||rW),0.1,100); // wider FOV = less tall
   camRadius=camTargetRadius=defaultCameraRadius();
@@ -2960,7 +3043,7 @@ function resizeBoard(){
 function resetBoard(){
   board=newBoard();itemGroup.clear();clearSelRing();cancelCanvasPointer();
   selected=null;mergeInProgress=false;trayQueue=[];
-  preparedOffering=0;
+  preparedOffering=0;offerRequest=offerPenalty=null;offerRequestWave=0;
   structureProgress={};salvage={tools:{}};
   workshop={balance:0,entries:[],residentBounties:[]};
   postWorkshop('workshopOpening',WORKSHOP_OPENING);
@@ -3410,7 +3493,7 @@ Object.assign(GAME_COPY.en,{
   walletToolStorage:'Saved inventory · unavailable in classic battles',
   gameSettings:'Settings',screenShake:'Screen shake',resetProgress:'Reset progress',
   resetProgressConfirm:'Erase all progress: Endless run, best tier, level stars, coins and shop items? This cannot be undone.',raidBanner:'Night raid incoming!',raidWaveLabel:(n,max)=>max?`Wave ${n} / ${max}`:`Wave ${n}`,
-  raidBatch:(i,total,n)=>`${i}/${total} batches · ${n} left`,raidBreak:n=>`Next wave in ${n}s`,
+  raidBatch:(i,total,n)=>`${i}/${total} batches · ${n} left`,raidBreak:n=>`Next wave in ${n}s`,patienceWant:(t,n)=>`A spirit wants a tier ${t}+ offering · ${n} s`,patiencePaused:(t,n)=>`Tier ${t}+ offering · ${n} s (paused during the raid)`,patienceLost:n=>`Patience gone: ${n} raider${n>1?'s join':' joins'} the next wave`,
   impName:'Imp',heavyName:'Heavy Ghost',flyingName:'Flying Ghost',eliteName:'Horned Elite',bossName:'The Hollow King',bossIncoming:'BOSS INCOMING!',
   bossHealth:(n,max)=>`${n} / ${max} HP`,bossHealthLabel:'Boss health',bossShuffle:'The Hollow King reshaped the battlefield!',
   bossDown:'The Hollow King is defeated!',raidVictory:'Invasion repelled!',raidSurvived:'You survived the wave.',
@@ -3430,7 +3513,7 @@ Object.assign(GAME_COPY.en,{
   noBuildMoves:'No placements left. You can still merge and defend.',defendWaves:n=>`Survive ${n} waves.`,
   offerReward:(hp,energy)=>`Offering accepted. +${hp} HP · ${energy}% charge`,
   offerWait:n=>`Next offering in ${n}s.`,
-  offerFull:'Health and charge are full. Keep the offering for later.',
+  offerFull:'Health and charge are full. Keep the offering for later.',offerRequestOpen:t=>`A spirit asks for a tier ${t}+ offering within 20 s.`,offerRequestMet:'The spirit is satisfied. No extra raiders.',offerRequestLost:n=>`The spirit lost patience: ${n} extra raider${n>1?'s':''} next wave.`,offerPenaltyArrive:n=>`${n} penalty raider${n>1?'s':''} (no reward) join the wave.`,
   shiftShelved:tier=>`No room after the shake-up: tier ${tier} moved to the shelf.`,
   recyclePrompt:tier=>`Recycle this tier ${tier} piece? It is gone for good and returns no coins.`,
   recycleEmpty:'Piece recycled. No coins returned.',relocationLost:'No room to relocate a piece.',shiftKept:'No room after the shake-up: the piece stays on its plot.',
@@ -3464,7 +3547,7 @@ Object.assign(GAME_COPY.zh,{
   walletToolStorage:'保存在局外库存 · 经典战斗不可用',
   gameSettings:'设置',screenShake:'屏幕震动',resetProgress:'重置进度',
   resetProgressConfirm:'将清除全部进度：无尽模式存档、最高纪录、关卡星级、金币和商店物品。此操作无法撤销，确定吗？',raidBanner:'夜袭即将来临！',raidWaveLabel:(n,max)=>max?`第 ${n} 波 / 共 ${max} 波`:`第 ${n} 波`,
-  raidBatch:(i,total,n)=>`${i}/${total} 批 · 剩 ${n} 只`,raidBreak:n=>`下一波还有 ${n} 秒`,
+  raidBatch:(i,total,n)=>`${i}/${total} 批 · 剩 ${n} 只`,raidBreak:n=>`下一波还有 ${n} 秒`,patienceWant:(t,n)=>`幽灵索要 ${t} 阶或更高的供品 · 剩 ${n} 秒`,patiencePaused:(t,n)=>`${t} 阶以上供品 · 剩 ${n} 秒（入侵中暂停）`,patienceLost:n=>`忍耐耗尽：下一波追加 ${n} 只追兵`,
   impName:'小鬼',heavyName:'胖鬼',flyingName:'飞鬼',eliteName:'长角精英',bossName:'空洞之王',bossIncoming:'BOSS 来袭！',
   bossHealth:(n,max)=>`${n} / ${max} 生命`,bossHealthLabel:'Boss 生命值',bossShuffle:'空洞之王打乱了战场！',
   bossDown:'空洞之王已被击败！',raidVictory:'入侵已击退！',raidSurvived:'已守过这一波。',
@@ -3484,7 +3567,7 @@ Object.assign(GAME_COPY.zh,{
   noBuildMoves:'放置步数已用完，仍可合成和防守。',defendWaves:n=>`守住 ${n} 波入侵。`,
   offerReward:(hp,energy)=>`上供成功。+${hp} 生命 · 能量 ${energy}%`,
   offerWait:n=>`还需 ${n} 秒才能再次上供。`,
-  offerFull:'生命和能量都已满，先留着这份供品。',shiftShelved:tier=>`战场变动后没有空位：${tier} 阶棋子已放上货架。`,shiftKept:'战场变动后没有空位：这枚棋子留在原地。',recyclePrompt:tier=>`确定回收这枚 ${tier} 阶棋子？回收后无法找回，也不返还工坊币。`,recycleEmpty:'已回收棋子，不返还工坊币。',relocationLost:'没有空位可搬迁，已移除棋子。',
+  offerFull:'生命和能量都已满，先留着这份供品。',offerRequestOpen:t=>`幽灵索要 ${t} 阶或更高的供品，限 20 秒。`,offerRequestMet:'幽灵满意了，不会追加怪。',offerRequestLost:n=>`幽灵失去耐心：下一波追加 ${n} 只怪。`,offerPenaltyArrive:n=>`${n} 只上供追兵加入本波（击杀无奖励）。`,shiftShelved:tier=>`战场变动后没有空位：${tier} 阶棋子已放上货架。`,shiftKept:'战场变动后没有空位：这枚棋子留在原地。',recyclePrompt:tier=>`确定回收这枚 ${tier} 阶棋子？回收后无法找回，也不返还工坊币。`,recycleEmpty:'已回收棋子，不返还工坊币。',relocationLost:'没有空位可搬迁，已移除棋子。',
   selectionLabel:'当前选择',clearSelection:'取消选择',selectionRange:n=>`射程：${n.toFixed(2).replace(/\.?0+$/,'')} 格`,
   attackCooldown:n=>`冷却 ${n} 秒`,possessionTiming:'附身 5 秒 · 技能冷却 7 秒 · 啄击 1.6 秒',
   possessedHost:'附身宿主',possessionWindup:'附身蓄势',
