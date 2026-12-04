@@ -29,9 +29,10 @@ var TOWER_POWER=[0,1,3.9,3.3,3.8,7.3,2.8,13,22];
 var KILL_ENERGY={elite:20},KILL_ENERGY_BASE=10,WAVE_ENERGY_CAP=40;
 // Raider HP (boss included) in Levels mode, by level: 1–5 unchanged, then rising so stronger merged towers and
 // combat-charged shocks no longer make mid/late levels a free three-star. Fitted on real-tap replays (STEP14 §2.3.0).
-var LEVEL_HP_SCALE=[1,1,1,1,1,1.55,2.1,2.65,3.2,3.75,4.3,4.85,6,7.2,8.3,9.5,10.9,11.5,11,11];
-// Map 11 covers the road unusually well, so its raiders get extra HP in Levels mode.
-var LEVEL_MAP_HP={11:1.25};
+var LEVEL_HP_SCALE=[1,1,1,1,1,1.55,2.1,2.65,3.2,3.75,4.3,4.85,6,6,8.3,8.9,10.9,11.5,10,11];
+// Per-map correction in Levels mode, fitted on forced-map replays: map 8 loses about twice as often as maps 6/7,
+// map 11 still covers the road a little better than maps 9/10 (×1.25 died in wave 1 on L17, so ×1.1).
+var LEVEL_MAP_HP={8:0.9,11:1.1};
 function levelHpScale(level,map){
   return LEVEL_HP_SCALE[Math.min(LEVEL_HP_SCALE.length,Math.max(1,level))-1]*(level>5?LEVEL_MAP_HP[map?.id]||1:1);
 }
