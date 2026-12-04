@@ -26,13 +26,13 @@ var RESIDENT_SCALE=1.45,RECYCLE_CONFIRM_TIER=5;
 var TOWER_POWER=[0,1,3.9,3.3,3.8,7.3,2.8,13,22];
 // Pumpkin Shock charge from combat: each player kill +10 (elite +20), at most +40 per wave, so kills alone
 // refill it about every 2.5 waves. Offerings still charge on top. Values stay multiples of 5 (save format).
-var KILL_ENERGY={elite:20},KILL_ENERGY_BASE=10,WAVE_ENERGY_CAP=40;
+var KILL_ENERGY={elite:10},KILL_ENERGY_BASE=5,WAVE_ENERGY_CAP=30;
 // Raider HP (boss included) in Levels mode, by level: 1–5 unchanged, then rising so stronger merged towers and
 // combat-charged shocks no longer make mid/late levels a free three-star. Fitted on real-tap replays (STEP14 §2.3.0).
-var LEVEL_HP_SCALE=[1,1,1,1,1,1.55,2.1,2.65,3.2,3.75,4.3,4.85,6,6,8.3,8.9,10.9,11.5,10,11];
+var LEVEL_HP_SCALE=[1,1,1,1,1,1.55,2.1,2.65,3.2,3.75,4.3,4.85,6,6,8.3,8.5,9.8,10.6,9,10];
 // Per-map correction in Levels mode, fitted on forced-map replays: map 8 loses about twice as often as maps 6/7,
-// map 11 still covers the road a little better than maps 9/10 (×1.25 died in wave 1 on L17, so ×1.1).
-var LEVEL_MAP_HP={8:0.9,11:1.1};
+// map 11 needs no correction once kill charge is +5/+10 (×1.1 left L19 merge play 0/5 on it).
+var LEVEL_MAP_HP={8:0.9};
 function levelHpScale(level,map){
   return LEVEL_HP_SCALE[Math.min(LEVEL_HP_SCALE.length,Math.max(1,level))-1]*(level>5?LEVEL_MAP_HP[map?.id]||1:1);
 }
@@ -1939,9 +1939,14 @@ function fixTowerPlots(animate){
     if(dest===undefined){
       // No room left on the board: keep the piece on the shelf instead of destroying it.
       var slot=mode==='endless'&&tower.tier?shelf.indexOf(null):-1;
-      removeFromScene(tower.mesh);
-      if(slot>=0&&slot<shelfSize){shelf[slot]={tier:tower.tier,...TD.funding(tower)};renderShopUI();showToast('shiftShelved',tower.tier);}
-      else showToast('relocationLost');
+      if(slot>=0&&slot<shelfSize){
+        removeFromScene(tower.mesh);
+        shelf[slot]={tier:tower.tier,...TD.funding(tower)};renderShopUI();showToast('shiftShelved',tower.tier);
+        continue;
+      }
+      // Board, locked plots and shelf are all full: the piece keeps its plot and the crack skips it.
+      blockedPlots.delete(i);releasedPlots.delete(i);lockedCells.delete(plotKey(i));
+      board[row][col]=tower;showToast('shiftKept');
       continue;
     }
     var r=rowOf(dest),c=colOf(dest),from=tower.mesh.position.clone();
@@ -3428,7 +3433,7 @@ Object.assign(GAME_COPY.en,{
   offerFull:'Health and charge are full. Keep the offering for later.',
   shiftShelved:tier=>`No room after the shake-up: tier ${tier} moved to the shelf.`,
   recyclePrompt:tier=>`Recycle this tier ${tier} piece? It is gone for good and returns no coins.`,
-  recycleEmpty:'Piece recycled. No coins returned.',relocationLost:'No room to relocate a piece.',
+  recycleEmpty:'Piece recycled. No coins returned.',relocationLost:'No room to relocate a piece.',shiftKept:'No room after the shake-up: the piece stays on its plot.',
   selectionLabel:'Selection',clearSelection:'Clear selection',selectionRange:n=>`Range: ${n.toFixed(2).replace(/\.?0+$/,'')} tiles`,
   attackCooldown:n=>`${n}s cooldown`,possessionTiming:'5s hold · 7s skill cooldown · 1.6s peck',
   possessedHost:'Possessed host',possessionWindup:'Possession windup',
@@ -3479,7 +3484,7 @@ Object.assign(GAME_COPY.zh,{
   noBuildMoves:'放置步数已用完，仍可合成和防守。',defendWaves:n=>`守住 ${n} 波入侵。`,
   offerReward:(hp,energy)=>`上供成功。+${hp} 生命 · 能量 ${energy}%`,
   offerWait:n=>`还需 ${n} 秒才能再次上供。`,
-  offerFull:'生命和能量都已满，先留着这份供品。',shiftShelved:tier=>`战场变动后没有空位：${tier} 阶棋子已放上货架。`,recyclePrompt:tier=>`确定回收这枚 ${tier} 阶棋子？回收后无法找回，也不返还工坊币。`,recycleEmpty:'已回收棋子，不返还工坊币。',relocationLost:'没有空位可搬迁，已移除棋子。',
+  offerFull:'生命和能量都已满，先留着这份供品。',shiftShelved:tier=>`战场变动后没有空位：${tier} 阶棋子已放上货架。`,shiftKept:'战场变动后没有空位：这枚棋子留在原地。',recyclePrompt:tier=>`确定回收这枚 ${tier} 阶棋子？回收后无法找回，也不返还工坊币。`,recycleEmpty:'已回收棋子，不返还工坊币。',relocationLost:'没有空位可搬迁，已移除棋子。',
   selectionLabel:'当前选择',clearSelection:'取消选择',selectionRange:n=>`射程：${n.toFixed(2).replace(/\.?0+$/,'')} 格`,
   attackCooldown:n=>`冷却 ${n} 秒`,possessionTiming:'附身 5 秒 · 技能冷却 7 秒 · 啄击 1.6 秒',
   possessedHost:'附身宿主',possessionWindup:'附身蓄势',
