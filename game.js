@@ -1514,6 +1514,8 @@ function renderPatience(){
   if(patienceBox.dataset.state!==state)patienceBox.dataset.state=state;
   var key=state==='lost'?['patienceLost',offerPenalty.length]:[state==='paused'?'patiencePaused':'patienceWant',tier,secs];
   raidLabel('offer-patience-text',...key);
+  var secsText=offerRequest?secs+'s':'+'+offerPenalty.length,secsEl=document.getElementById('offer-patience-secs');
+  if(secsEl.textContent!==secsText)secsEl.textContent=secsText;
   var img=patienceBox.firstElementChild,src=offerRequest?pieceIcon(tier):PixelArt.icon('time');
   if(img.getAttribute('src')!==src)img.src=src;
   var bar=document.getElementById('offer-patience-bar'),value=offerRequest?offerRequest.left/1000:0;

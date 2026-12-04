@@ -1015,3 +1015,12 @@ div[role="dialog"] h2{font-family:Kenney Future,system-ui,sans-serif;color:#ffdd
 #offer-patience[data-state="lost"] progress{display:none;}
 #td-offering[data-wanted]{border-color:#c89bf5;box-shadow:0 0 0 2px #c89bf555;}
 @media (pointer:coarse){#offer-patience{width:min(100%,230px);font-size:10.5px;}}
+#offer-patience-secs{display:none;font-variant-numeric:tabular-nums;font-weight:700;}
+/* Short landscape phones: icon, seconds and bar only, so the box does not cover the top-left of the field. */
+@media (max-height:430px){
+  #offer-patience{width:auto;max-width:118px;grid-template-columns:auto auto;gap:1px 4px;padding:2px 5px;}
+  #offer-patience img{width:18px;height:18px;}
+  #offer-patience-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+  #offer-patience-secs{display:block;}
+  #offer-patience progress{grid-column:1/-1;width:100%;}
+}
