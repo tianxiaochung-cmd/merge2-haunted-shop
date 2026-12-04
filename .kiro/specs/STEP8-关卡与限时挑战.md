@@ -42,5 +42,5 @@
 - 不要动 vendor/、.kiro/、README、ASSETS-CREDITS.md。
 - 做完先 node --check，再浏览器实测：通关第 1 关（看到星级和解锁第 2 关）、故意失败一关（看到重试）、打满 90 秒限时（看到分数和最高分）、无尽模式照常能玩；控制台 0 报错；320px 和 375px 窄屏棋盘一屏显示；然后 git add/commit/push，汇报。
 
-## English prompt for Codex
+## English implementation prompt
 Implement Step 8 per STEP8-关卡模式与限时挑战.md: add Levels mode (20 levels with goals, move/time limits, 1-3 stars, sequential unlock, saved progress) and Blitz 90s timed mode (score, combos, local best), keep Endless mode unchanged, add a mode-select screen. Reuse existing board/merge/tray/ghost/save/i18n systems. Default English, 中/EN toggle covers all new strings. Backward-compatible saves. Verify node --check + browser playtest (win level 1, fail a level, full 90s blitz, endless still works, console 0 errors, 320/375px fit), then commit + push and report.

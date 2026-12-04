@@ -37,5 +37,5 @@
 - 不要动 vendor/、.kiro/、README、ASSETS-CREDITS.md。
 - 做完先 node --check，再浏览器实测：买一件装扮并装备（切换后立刻看到变化）、买道具并在棋盘里用一次（锤子/洗牌/彩虹各至少用一次）、刷新后拥有和装备状态还在、限时分数换金币到账、三个模式照常能玩；控制台 0 报错；320px 和 375px 窄屏正常；然后 git add/commit/push，汇报。
 
-## English prompt for Codex
+## English implementation prompt
 Implement Step 9 per STEP9-游戏货币与装扮商店.md: make coins the shared meta currency earned in all three modes (Endless/Levels/Blitz, Blitz score converts 10:1 + 100 bonus for a new best), add a Shop with 5 tabs (Cursor/Board/Ghosts/Pieces/Items), cosmetics (4 cursor styles, 4 board skins, 4 ghost outfits, 3 piece skins; some rare ones also require total stars) and consumable power-ups (hammer 50, shuffle 80, rainbow tile 150, +10s Blitz 100, +5 moves Levels 100), with owned/equipped states persisted. Reuse existing board/merge/tray/ghost/save/i18n systems. Default English, 中/EN toggle covers all new strings. Backward-compatible saves. Verify node --check + browser playtest (buy + equip a cosmetic and see it change, use each power-up once, states survive refresh, Blitz score converts to coins, all modes still work, console 0 errors, 320/375px fit), then commit + push and report.

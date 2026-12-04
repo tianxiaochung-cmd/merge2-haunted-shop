@@ -28,5 +28,5 @@
 - 不要动玩法数值、存档、语言系统、游戏逻辑；不要动 vendor/、.kiro/、README、ASSETS-CREDITS.md。
 - 做完先 node --check，再浏览器实测：PC 1920×1080、1440×900、1366×768（棋盘够大、横向布局、一屏放下、无横向滚动、无溢出）；手机 390×844、375×667、320×568（一屏、无横向滚动）；控制台 0 报错；然后 git add/commit/push，汇报。
 
-## English prompt for Codex
+## English implementation prompt
 Implement Step 11 per STEP11-手机与 PC 自适应布局.md: make the layout truly responsive — PC (>=1024px) gets a horizontal layout with a much larger board (~640-720px on 1080p), ghosts + shop + items in a right sidebar, full-width top status bar, max-width ~1400px, no horizontal scroll, fits one screen on 1366x768; mobile (<768px) keeps the current vertical one-screen stacked layout with >=44px touch targets; 320/375px screens still fit the 6x6 board in one screen. Use CSS media queries + clamp/vw/vh with a --board-size variable; make the Three.js canvas follow its container with resize handling and aspect-adaptive camera. Do not change gameplay numbers, saves, i18n or game logic. Verify node --check + browser playtest (PC 1920x1080 / 1440x900 / 1366x768 and mobile 390x844 / 375x667 / 320x568, console 0 errors), then commit + push and report.
