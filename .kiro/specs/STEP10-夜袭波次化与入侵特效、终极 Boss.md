@@ -34,5 +34,5 @@
 - 不要动 vendor/、.kiro/、README、ASSETS-CREDITS.md。
 - 验证：通过 `node --check` 后实测完整波次、Boss 击杀与随机道具、怪物漏过后扣血、屏幕震动开关，以及 320px 和 375px 下预警和 Boss 横幅不遮挡 HUD（见 STEP11）。
 
-## English prompt for Codex
+## English implementation prompt
 Use the Step 12 tower-defense rules for all raids. Keep the 5-second warning, portal and smoke, blood moon, shake setting, kill effects, and payout. Every fifth wave starts with an 800-HP boss with a distinct entrance and health bar. Enemies damage the shopkeeper on arrival; towers attack automatically. Keep warning and boss notices below their HUD readings at narrow and wide widths.

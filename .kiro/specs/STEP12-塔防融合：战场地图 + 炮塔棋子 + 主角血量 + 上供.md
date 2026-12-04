@@ -1,4 +1,5 @@
 # STEP12-塔防融合：战场地图 + 炮塔棋子 + 主角血量 + 上供
+> **冻结版说明（2026-12-04）：** 本文是当时的需求记录。冻结版战场是按地图设计的 3D 战场（STEP13 重做），关卡共 20 关、其中 7 关限时，现行数值以 STEP14 §2.3.0 为准。
 
 ## 审校后的试玩默认值
 
@@ -24,7 +25,7 @@
 - 移除有损耗：手动移除棋子只返还一半价值（见“移除损耗”）。
 
 ## 战场地图
-- 6×6 棋盘改为战场：固定 S 形路线 17 格，入口 (0,0)，主角在终点 (5,5)。
+- 原方格棋盘改为战场：固定 S 形路线 17 格，入口 (0,0)，主角在终点 (5,5)。
 - 路线格（row, col）：(0,0)(0,1)(0,2)(0,3)(1,3)(2,3)(2,2)(2,1)(2,0)(3,0)(4,0)(4,1)(4,2)(4,3)(5,3)(5,4)(5,5)。
 - 路线格铺石板路 + 方向箭头，不能放棋子；其余 19 格为建造格。
 - 保留原有解锁系统：6 个建造格初始锁定，解锁 50 金币起翻倍。
@@ -91,7 +92,7 @@
   - 中等：双蛇形（两个来回，约 20 格路），建造格 17。
   - 困难：长直道 + 急弯（长直线利于远程炮塔，约 22 格路），建造格 15。
   - 噩梦：螺旋/最长路线（约 24 格路），建造格 13。
-- 中等以上地图由 Codex 按基础 S 形模式自行排布，约束：路线连续不交叉、入口 (0,0)、主角终点固定、建造格数按上面数字。
+- 中等以上地图按基础 S 形模式排布，约束：路线连续不交叉、入口 (0,0)、主角终点固定、建造格数按上面数字。
 - 棋池与地图互相配合：长直道多的图多出远程 Tier（蝙蝠糖/灯笼），弯道多的图多出溅射 Tier（南瓜/骷髅蛋糕）——权重在段位权重基础上微调即可。
 - 无尽和 Blitz：全 Tier 可用（权重按噩梦段位，T8 3%）；怪物种类随波次解锁（飞鬼 3 波后、胖鬼 5 波后、精英 8 波后）。
 
@@ -126,5 +127,5 @@
 - 不要动 vendor/、.kiro/、README、ASSETS-CREDITS.md；不要改玩法数值以外的经济数值。
 - 做完 node --check + 浏览器实测（完整一波：布塔、合并升级、怪物沿路走、炮塔自动攻击、怪物到终点扣血、主角表情变化、上供回血、大招释放、Boss 战；手动移除返还 50%；第 1 关只出 T1–T3、第 16 关能出 T8；同一段位两关地图不同、高台格加射程；Boss 进场打乱：被堵格炮塔自动搬家、至少 10 格可用、Boss 波结束地图复原；无尽/关卡/Blitz 各跑一局；控制台 0 报错；320/375px 一屏），然后提交推送，汇报。
 
-## English prompt for Codex
+## English implementation prompt
 Use the reviewed defaults above. All three modes use automatic tower combat and an 800-HP boss every fifth wave; there is no drag-to-attack combat. The 10-HP shopkeeper accepts offerings every 20 seconds across all modes, worth twice the piece's merge value up to 25 coins, plus healing and 25% charge. Pumpkin Shock deals 60 damage, pushes enemies back one tile, and slows them by 50% for three seconds. A manual sale pays half merge value, rounded down; a hammer pays nothing. Keep shop prices and order rewards unchanged. Blitz battle rewards go to score and convert once at the end of the run. Preserve the tier pools, maps, boss shuffle safeguards, old saves, and non-overlapping HUD rows described above.
