@@ -32,8 +32,9 @@ You run a haunted shop. Place pieces on the 3-D battlefield, merge matching piec
 - Regular ghosts ask for tiers 1–4. VIPs ask for tiers 3–5, pay 2.5×, and leave after 45 seconds.
 - Pick a decree for a shop bonus. During a night raid, use board items to repel the imps before they reach the shop.
 - Classic runs start with 48 workshop coins. Each piece costs 12 and there is no purchase limit; tapping an empty unlocked plot buys a piece there, and **Buy** places it on the plot that covers the most road. Each wave pays 12 supply coins (+4 if you defeat at least half the raiders). Raid kills, each resident's first defeat and destroyed structures earn workshop coins. The shelf does not pay passive or offline income.
-- Merging two equal pieces makes one stronger tower (higher tiers hit much harder). Tower kills charge Pumpkin Shock (+10, elites +20, at most +40 per wave), and offerings charge it too; tap the shopkeeper at 100% to cast it.
-- Workshop coins never enter the wallet. Continuing an existing Endless run restores only that run's ledger; new runs start fresh. Your saved wallet pays for cosmetics and inventory in the menu shop. Wallet items do not enter classic battles, and Blitz scores are records, not currency.
+- Merging two equal pieces makes one stronger tower (higher tiers hit much harder). Tower kills charge Pumpkin Shock (+5, elites +10, at most +30 per wave), and offerings charge it too; tap the shopkeeper at 100% to cast it.
+- Between waves a spirit asks for an offering of a given tier (T2 for waves 1–3, T3 for 4–6, T4 for 7–9, T5 after that) within 20 seconds. Its patience pauses while a raid is on. If it runs out, 1, 2 or 3 extra raiders join the next wave, and they pay no reward. Deliver in time and nothing happens.
+- Workshop coins never enter the wallet. Continuing an existing Endless run restores only that run's ledger; new runs start fresh. The menu shop is closed in this build, and Blitz scores are records, not currency.
 - Two tier-8 Golden Jack-o'-lanterns cannot merge further — they're the top tier.
 
 ---
@@ -51,7 +52,7 @@ python3 -m http.server 8080
 ```
 
 **Option B — double-click:**  
-Open `index.html` in Chrome or Safari to play Classic: Endless, Levels, or Blitz. Engine, textures and audio are bundled locally in `vendor/`.
+Open `index.html` in Chrome or Safari to play Classic: Endless, Levels (20 levels, 7 of them timed), or Blitz. Engine, textures and audio are bundled locally in `vendor/`.
 
 ---
 

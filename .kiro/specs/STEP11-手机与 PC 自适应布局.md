@@ -1,4 +1,5 @@
 # STEP11-手机与 PC 自适应布局
+> **冻结版说明（2026-12-04）：** 本文是当时的需求记录。冻结版战场是按地图设计的 3D 战场（STEP13 重做），关卡共 20 关、其中 7 关限时，现行数值以 STEP14 §2.3.0 为准。
 
 ## 背景
 当前游戏在 PC 上显示太小：宽屏上游戏挤在中间一条窄栏里，棋盘和按钮都小，浪费了大量屏幕空间；手机上是一屏竖向布局，基本能用。本步做真正的响应式：手机和 PC 用不同的布局，PC 上把游戏放大铺满，手机保持一屏紧凑。
@@ -16,7 +17,7 @@
 
 ## 手机布局（< 768px）
 - 保持现有竖向一屏：幽灵栏在上、棋盘居中、商店在下；棋盘随屏宽缩放，触摸目标不小于 44px。
-- 320px 和 375px 窄屏仍要一屏显示 6×6 棋盘，不出现横向滚动。
+- 320px 和 375px 窄屏仍要一屏显示整张棋盘，不出现横向滚动。
 
 ## 夜袭 HUD
 - 波次和剩余信息在第一行，地图名、Boss 血条、预警或 Boss 横幅依次占各自的行。Boss 血条只在有 Boss 时显示，重置视角按钮预留侧边空间。
@@ -29,4 +30,4 @@
 - 做完先 node --check，再浏览器实测：PC 1920×1080、1440×900、1366×768（棋盘够大、横向布局、一屏放下、无横向滚动、无溢出）；手机 390×844、375×667、320×568（一屏、无横向滚动）；控制台 0 报错；然后 git add/commit/push，汇报。
 
 ## English implementation prompt
-Implement Step 11 per STEP11-手机与 PC 自适应布局.md: make the layout truly responsive — PC (>=1024px) gets a horizontal layout with a much larger board (~640-720px on 1080p), ghosts + shop + items in a right sidebar, full-width top status bar, max-width ~1400px, no horizontal scroll, fits one screen on 1366x768; mobile (<768px) keeps the current vertical one-screen stacked layout with >=44px touch targets; 320/375px screens still fit the 6x6 board in one screen. Use CSS media queries + clamp/vw/vh with a --board-size variable; make the Three.js canvas follow its container with resize handling and aspect-adaptive camera. Do not change gameplay numbers, saves, i18n or game logic. Verify node --check + browser playtest (PC 1920x1080 / 1440x900 / 1366x768 and mobile 390x844 / 375x667 / 320x568, console 0 errors), then commit + push and report.
+Implement Step 11 per STEP11-手机与 PC 自适应布局.md: make the layout truly responsive — PC (>=1024px) gets a horizontal layout with a much larger board (~640-720px on 1080p), ghosts + shop + items in a right sidebar, full-width top status bar, max-width ~1400px, no horizontal scroll, fits one screen on 1366x768; mobile (<768px) keeps the current vertical one-screen stacked layout with >=44px touch targets; 320/375px screens still fit the whole board in one screen. Use CSS media queries + clamp/vw/vh with a --board-size variable; make the Three.js canvas follow its container with resize handling and aspect-adaptive camera. Do not change gameplay numbers, saves, i18n or game logic. Verify node --check + browser playtest (PC 1920x1080 / 1440x900 / 1366x768 and mobile 390x844 / 375x667 / 320x568, console 0 errors), then commit + push and report.
